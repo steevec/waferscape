@@ -1,6 +1,6 @@
 # Waferscape
 
-> Status: early prototype (phase 1, visual direction). Not published yet.
+> Status: early prototype (phase 1, visual direction). The demo runs on synthetic data; analysing your own project is not available yet.
 
 Waferscape turns a codebase into a 3D city etched on a silicon wafer:
 
@@ -8,7 +8,8 @@ Waferscape turns a codebase into a 3D city etched on a silicon wafer:
 - **front-end, server, data access and database** spread outward in concentric rings;
 - **each module of the project owns an angular sector** crossing every ring, so its JS, its server code and its tables stay aligned;
 - **buildings are generated procedurally from the code itself**: footprint and height follow size, the amount of modules (vents, panels, pipes, antennas) follows complexity, and some modules flag a real trait (SQL queries, routes, external calls, tests);
-- **colour lives in the lights**: white ceramic buildings, with a coloured glow per kind of element.
+- **colour lives in the lights**: ceramic and gunmetal components on a dark motherboard, with a coloured glow per kind of element;
+- **light pulses travel along the buses**, coloured by operation (read, write, delete, call, render) — simulated for now.
 
 ![Overview](docs/captures/prototype-1-ensemble.png)
 ![Close-up](docs/captures/prototype-1-proche.png)
@@ -24,7 +25,7 @@ npm run demo
 
 ## Roadmap
 
-1. Visual prototype on synthetic data ← *here*
+1. Visual prototype on synthetic data ← *here* (next: replace the procedural shapes with a library of detailed 3D models and PBR materials)
 2. Generic analyzer (PHP, JS/TS, Python, SQL schemas) and model format
 3. Full viewer: selection, details, search, database quarter, live flows, level of detail for large projects
 4. Packaging: `npx waferscape`, per-project `.waferscape.json` overrides
