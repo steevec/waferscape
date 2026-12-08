@@ -2,3 +2,6 @@ node_modules/
 .waferscape-cache/
 captures/tmp/
 *.log
+
+# Sorties de la file 3D (GLB bruts, images sources) : tri avant tout commit
+assets-src/
