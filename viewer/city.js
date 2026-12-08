@@ -25,28 +25,40 @@ export function buildCity(model, M) {
   const Rw = L.Rmax + 6;
 
   // Le wafer : disque biseauté, méplat d'orientation, couronne de broches comme une carte-mère.
-  ground.lathe(M.ceramic(), [[0, -1.4], [Rw, -1.4], [Rw + 0.7, -0.9], [Rw + 0.7, -0.35], [Rw, 0], [0, 0]], 0, 0, 0, 180);
-  ground.lathe(M.dark(), [[Rw - 1.2, 0], [Rw - 0.4, 0], [Rw - 0.4, 0.12], [Rw - 1.2, 0.12]], 0, 0, 0, 180);
-  const broches = Math.round(Rw * 4);
-  for (let i = 0; i < broches; i++) { const t = (i / broches) * Math.PI * 2; ground.slab(M.metal(), 0.5, 0.18, 0.22, Math.cos(t) * (Rw - 0.8), 0.1, -Math.sin(t) * (Rw - 0.8), t); }
+  ground.lathe(M.gunmetal(), [[0, -1.4], [Rw, -1.4], [Rw, 0], [0, 0]], 0, 0, 0, 180);
+  // Rempart : couronne de segments blancs, chacun percé d'une fente lumineuse (bleue ou ambrée) et
+  // d'une grille, couronnés d'un chemin de ronde ; c'est le bord de la carte.
+  const nSeg = Math.round((2 * Math.PI * Rw) / 7), rRem = Rw + 0.9, rnd = seeded('rempart');
+  ground.lathe(M.ceramic(), [[Rw - 0.2, -1.6], [rRem + 1.1, -1.6], [rRem + 1.25, -1.4], [rRem + 1.25, -1.0], [Rw - 0.2, -1.0]], 0, 0, 0, 200);
+  for (let i = 0; i < nSeg; i++) {
+    const t = ((i + 0.5) / nSeg) * Math.PI * 2, ct = Math.cos(t), st = -Math.sin(t), lg = ((2 * Math.PI * rRem) / nSeg) * 0.95, haut = i % 3 === 0 ? 2.2 : 1.7;
+    ground.box(M.ceramic(), 1.9, haut + 1.0, lg, ct * rRem, -1.0, st * rRem, t, 0.12);
+    ground.box(M.ceramic(), 1.4, 0.18, lg * 0.92, ct * (rRem - 0.15), haut, st * (rRem - 0.15), t, 0.05);
+    const coul = rnd() < 0.55 ? '#4fb8ff' : '#ffb347';
+    ground.box(M.deep(), 0.12, 0.6, lg * 0.6, ct * (rRem + 0.95), -0.55, st * (rRem + 0.95), t, 0.02);
+    ground.slab(M.light(coul, 0.9), 0.06, 0.22, lg * 0.5, ct * (rRem + 1.0), -0.42, st * (rRem + 1.0), t);
+    if (i % 2) for (let q = 0; q < 5; q++) ground.slab(M.dark(), 0.06, 0.05, lg * 0.3, ct * (rRem + 0.97), 0.2 + q * 0.18, st * (rRem + 0.97), t);
+  }
 
   // Boulevards : un entre le cœur et le premier anneau, puis entre chaque couche.
   const routes = [L.R0 + L.ROAD / 2, ...L.rings.slice(0, -1).map((g) => g.Rb + L.ROAD / 2), L.Rmax + L.ROAD / 2];
   for (const r of routes) {
     ground.lathe(M.ceramic(), [[r - 1.5, 0], [r - 1.5, 0.3], [r - 1.25, 0.45], [r - 0.32, 0.45], [r - 0.32, 0.18], [r + 0.32, 0.18], [r + 0.32, 0.45], [r + 1.25, 0.45], [r + 1.5, 0.3], [r + 1.5, 0]], 0, 0, 0, 220);
-    ground.ring(M.light('#ffcf8a', 0.5), r, 0.06, 0, 0.24, 0, 220);
+    ground.ring(M.light(r === routes[0] ? '#4fb8ff' : '#ffb347', r === routes[0] ? 1 : 0.5), r, 0.06, 0, 0.24, 0, 220);
   }
   // Avenues : une à chaque frontière de module, du cœur au bord.
+  // Conduits : deux rails blancs et un canal lumineux bleu, du cœur jusqu'au rempart.
   for (const s of L.sectors) {
-    const L0 = L.R0 + 1, L1 = L.Rmax + L.ROAD, len = L1 - L0, mid = (L0 + L1) / 2;
-    ground.box(M.ceramic(), len, 0.4, 1.3, Math.cos(s.t0) * mid, 0, -Math.sin(s.t0) * mid, s.t0, 0.15);
-    ground.slab(M.light('#ffcf8a', 0.35), len * 0.98, 0.04, 0.1, Math.cos(s.t0) * mid, 0.4, -Math.sin(s.t0) * mid, s.t0);
+    const L0 = L.R0 + 1, L1 = Rw + 0.2, len = L1 - L0, mid = (L0 + L1) / 2, ct = Math.cos(s.t0), st = -Math.sin(s.t0), nx = Math.sin(s.t0), nz = Math.cos(s.t0);
+    ground.box(M.gunmetal(), len, 0.3, 2.1, ct * mid, 0, st * mid, s.t0, 0.06);
+    for (const sg of [1, -1]) ground.box(M.ceramic(), len, 0.75, 0.6, ct * mid + nx * sg * 0.75, 0, st * mid + nz * sg * 0.75, s.t0, 0.14);
+    ground.slab(M.light('#4fb8ff', 0.9), len, 0.05, 0.3, ct * mid, 0.3, st * mid, s.t0);
   }
   // Plaques des quartiers (une par couche et par module).
   for (const g of L.rings) for (const s of L.sectors) {
     if (!L.placed.some((p) => p.e.layer === g.layer && p.e.module === s.module)) continue;
     ground.add(M.ceramic(), sectorPlate(g.Ra - 0.6, g.Rb + 0.6, s.t0, s.t1, L.AVENUE / 2 + 0.2, 0.25));
-    ground.add(M.dark(), sectorPlate(g.Ra - 0.15, g.Rb + 0.15, s.t0, s.t1, L.AVENUE / 2 + 0.65, 0.3));
+    ground.add(M.gunmetal(), sectorPlate(g.Ra - 0.15, g.Rb + 0.15, s.t0, s.t1, L.AVENUE / 2 + 0.65, 0.3));
     ground.add(M.circuit(), sectorPlate(g.Ra + 0.1, g.Rb - 0.1, s.t0, s.t1, L.AVENUE / 2 + 0.9, 0.34));
   }
   // Substrat : grille polaire de points libres dans chaque plaque, loin des bâtiments et des bords.

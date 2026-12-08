@@ -6,7 +6,7 @@ import * as THREE from 'three';
 
 // Couleur de lumière par genre d'élément : on reconnaît le genre à sa lumière, pas à sa coque.
 export const ACCENT = {
-  entry: '#ffcf8a', page: '#41d9ff', component: '#41d9ff', style: '#ff7ad9',
+  entry: '#6cc8ff', page: '#41d9ff', component: '#41d9ff', style: '#ff7ad9',
   class: '#9d7bff', functions: '#c58bff', routes: '#ff9a3c', test: '#5dffa8',
   model: '#ffd166', table: '#ffb347',
 };
@@ -122,13 +122,16 @@ export function createMaterials(renderer) {
     // Les voyants de la coque (niveaux 2 et 3) prennent la couleur du genre.
     ceramic: (tint, niveau = 1) => once('cer' + (tint || '') + niveau, () => {
       const t = tex[niveau], m = new THREE.MeshStandardMaterial({
-        color: tint ? CERAMIC.clone().lerp(new THREE.Color(tint), 0.06) : CERAMIC, roughness: 0.46 - niveau * 0.03, metalness: 0.02, bumpMap: t.relief, bumpScale: 2.4 + niveau * 0.5,
+        color: tint ? CERAMIC.clone().lerp(new THREE.Color(tint), 0.06) : CERAMIC, roughness: 0.4 - niveau * 0.03, metalness: 0.18, bumpMap: t.relief, bumpScale: 2.4 + niveau * 0.5,
       });
       if (tint && t.lueur && niveau >= 2) { m.emissiveMap = t.lueur; m.emissive = new THREE.Color(tint); m.emissiveIntensity = niveau === 3 ? 5 : 3.5; }
       return m;
     }),
     // Plateau des quartiers : céramique gravée d'un circuit, pistes légèrement rétroéclairées.
-    circuit: () => once('circuit', () => new THREE.MeshStandardMaterial({ color: CERAMIC, roughness: 0.5, metalness: 0.03, bumpMap: circuit.relief, bumpScale: 2.2, emissiveMap: circuit.lueur, emissive: new THREE.Color('#ffcf8a'), emissiveIntensity: 1.6 })),
+    circuit: () => once('circuit', () => new THREE.MeshStandardMaterial({ color: '#3a4049', roughness: 0.42, metalness: 0.65, bumpMap: circuit.relief, bumpScale: 2.6, emissiveMap: circuit.lueur, emissive: new THREE.Color('#4fb8ff'), emissiveIntensity: 1.3 })),
+    // Métal sombre du substrat (plaques intermédiaires, socles).
+    gunmetal: () => once('gunmetal', () => new THREE.MeshStandardMaterial({ color: '#30353c', roughness: 0.38, metalness: 0.75 })),
+    chrome: () => once('chrome', () => new THREE.MeshStandardMaterial({ color: '#e4e8ec', roughness: 0.16, metalness: 1 })),
     smooth: () => once('smooth', () => new THREE.MeshStandardMaterial({ color: '#f2f3f5', roughness: 0.32, metalness: 0.02 })),
     dark: () => once('dark', () => new THREE.MeshStandardMaterial({ color: '#8e959e', roughness: 0.62, metalness: 0.1 })),
     deep: () => once('deep', () => new THREE.MeshStandardMaterial({ color: '#4a5059', roughness: 0.7, metalness: 0.2 })),

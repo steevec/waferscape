@@ -20,8 +20,8 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffe
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 1.05;
-renderer.shadowMap.enabled = true;
+renderer.toneMappingExposure = 0.92;
+renderer.shadowMap.enabled = params.get('ombres') !== '0';
 renderer.shadowMap.type = THREE.PCFShadowMap;
 host.appendChild(renderer.domElement);
 const labels = new CSS2DRenderer();
@@ -30,11 +30,11 @@ Object.assign(labels.domElement.style, { position: 'fixed', inset: '0', pointerE
 host.appendChild(labels.domElement);
 
 const scene = new THREE.Scene();
-const FOND = new THREE.Color('#e6e9ed');
+const FOND = new THREE.Color('#2b3037');
 scene.background = FOND;
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.38;
+scene.environmentIntensity = 0.6;
 
 const M = createMaterials(renderer);
 const model = await (await fetch('/api/model')).json();
@@ -78,15 +78,15 @@ function animerImpulsions(dt, temps) {
 }
 
 // Lumière : ciel doux + soleil rasant chaud, ombres sur toute l'emprise du wafer.
-scene.add(new THREE.HemisphereLight('#ffffff', '#9aa4b2', 0.22));
-const sun = new THREE.DirectionalLight('#fff4e6', 2.6);
+scene.add(new THREE.HemisphereLight('#dfe9ff', '#1c2026', 0.35));
+const sun = new THREE.DirectionalLight('#fff4e6', 3.0);
 sun.position.set(radius * 0.95, radius * 0.85, radius * 0.35);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -radius * 1.1, right: radius * 1.1, top: radius * 1.1, bottom: -radius * 1.1, near: 1, far: radius * 4 });
 sun.shadow.radius = LOW ? 1 : 3; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 scene.add(sun);
-const coeur = new THREE.PointLight('#ffcf8a', 14, 30, 1.6); coeur.position.set(0, 3, 0); scene.add(coeur);
+const coeur = new THREE.PointLight('#bfe6ff', 14, 30, 1.6); coeur.position.set(0, 3, 0); scene.add(coeur);
 scene.fog = new THREE.Fog(FOND, radius * 3.2, radius * 6);
 
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.5, radius * 12);
@@ -140,7 +140,7 @@ renderer.setAnimationLoop(() => {
   controls.update();
   animerImpulsions(dt, maintenant / 1000);
   for (const ro of rotors) ro.obj.rotation[ro.ax] += ro.v * dt;
-  coeur.intensity = 12 + Math.sin(performance.now() / 700) * 3;
+  coeur.intensity = 13 + Math.sin(performance.now() / 700) * 3;
   composer.render();
   labels.render(scene, camera);
   if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length }; }

@@ -17,10 +17,13 @@ export function seeded(str) {
 
 // Coordonnées de texture « boîte » en unités du monde : les joints gardent la même taille sur un
 // petit pavillon et sur une tour, au lieu d'être étirés face par face.
-function boxUV(geo, tile = 9) {
+// parFace : géométrie non indexée, la projection est choisie par triangle (normale de la face).
+const _fa = new THREE.Vector3(), _fb = new THREE.Vector3(), _fc = new THREE.Vector3();
+function boxUV(geo, tile = 9, parFace = false) {
   const p = geo.attributes.position, n = geo.attributes.normal; const uv = new Float32Array(p.count * 2);
   for (let i = 0; i < p.count; i++) {
-    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+    if (parFace && i % 3 === 0) { _fa.fromBufferAttribute(p, i); _fb.fromBufferAttribute(p, i + 1).sub(_fa); _fc.fromBufferAttribute(p, i + 2).sub(_fa); _fb.cross(_fc).normalize(); }
+    const ax = Math.abs(parFace ? _fb.x : n.getX(i)), ay = Math.abs(parFace ? _fb.y : n.getY(i)), az = Math.abs(parFace ? _fb.z : n.getZ(i));
     let u, v;
     if (ay >= ax && ay >= az) { u = p.getX(i); v = p.getZ(i); } else if (ax >= az) { u = p.getZ(i); v = p.getY(i); } else { u = p.getX(i); v = p.getY(i); }
     uv[i * 2] = u / tile; uv[i * 2 + 1] = v / tile;
@@ -50,7 +53,16 @@ export class Builder {
   // Pavé net (lumières, fentes) : moins de sommets qu'un bloc biseauté.
   slab(mat, w, h, d, x, y, z, ry = 0) { return this.add(mat, new THREE.BoxGeometry(w, h, d), x, y + h / 2, z, 0, ry, 0); }
   cyl(mat, rt, rb, h, x, y, z, seg = 28, rx = 0, rz = 0) { return this.add(mat, boxUV(new THREE.CylinderGeometry(rt, rb, h, seg)), x, y + h / 2, z, rx, 0, rz); }
-  lathe(mat, pts, x, y, z, seg = 48) { return this.add(mat, boxUV(new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), seg)), x, y, z); }
+  // Normales de face : lissées sur le profil, elles s'interpolaient en dents de scie sur les
+  // grands disques plats (triangles en éventail jusqu'au centre).
+  // Le profil doit tourner dans le sens trigonométrique (r, y) pour que les faces regardent dehors ;
+  // un profil parcouru à l'envers est retourné (sinon on voit l'intérieur, et le fond se bat avec le sol).
+  lathe(mat, pts, x, y, z, seg = 48) {
+    let aire = 0; for (let i = 0; i < pts.length; i++) { const [r0, y0] = pts[i], [r1, y1] = pts[(i + 1) % pts.length]; aire += r0 * y1 - r1 * y0; }
+    if (aire < 0) pts = [...pts].reverse();
+    const g = new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), seg).toNonIndexed(); g.computeVertexNormals();
+    return this.add(mat, boxUV(g, 9, true), x, y, z);
+  }
   ring(mat, R, tube, x, y, z, seg = 64) { return this.add(mat, new THREE.TorusGeometry(R, tube, 8, seg), x, y, z, Math.PI / 2, 0, 0); }
   sphere(mat, r, x, y, z, half = false) { return this.add(mat, new THREE.SphereGeometry(r, 32, 16, 0, Math.PI * 2, 0, half ? Math.PI / 2 : Math.PI), x, y, z); }
   build(owner) {
@@ -103,74 +115,58 @@ function facadeModules(b, M, r, n, w, d, h0, h1) {
 
 // ---- Bâtiments par genre -------------------------------------------------------------------------
 
-// Classe : tour à gradins. Un gradin de plus par palier de complexité (retraits successifs), des
-// fûts d'angle qui tiennent chaque gradin, des étages alternant bandeau de céramique et baie
-// sombre à lames (une lame par paquet de méthodes), une couronne technique au sommet.
-// Variante : tour octogonale, fût cerclé d'anneaux lumineux, flèche pour les plus complexes.
-function towerOcto(b, M, e, s, r) {
-  const a = ACCENT[e.kind] || '#ffffff', c = e.complexity, R = s * 0.5;
-  const etages = Math.max(3, Math.min(12, Math.round(2 + (e.features.methods || 4) / 2))), H = 3.4 + Math.sqrt(e.lines) * 0.3, ef = H / etages;
-  b.cyl(M.ceramic(a), R * 1.15, R * 1.2, 0.3, 0, 0, 0, 8);
-  let y = 0.3, rr = R;
-  for (let i = 0; i < etages; i++) {
-    if (c > 0.5 && i === Math.floor(etages * 0.65)) rr *= 0.8;
-    b.cyl(M.ceramic(a), rr, rr, ef * 0.6, 0, y, 0, 8);
-    b.cyl(M.deep(), rr * 0.93, rr * 0.93, ef * 0.4, 0, y + ef * 0.6, 0, 8);
-    if (i % 2 === 0 || c > 0.6) b.ring(M.light(a, 0.8), rr * 0.95, 0.03, 0, y + ef * 0.8, 0, 8);
-    y += ef;
+// Classe : radiateur à ailettes (une ailette par méthode) dans un carter blanc, ou pile de cartes
+// dressées façon cartes graphiques. La hauteur suit la taille du fichier, mais reste basse : c'est
+// une carte-mère, pas une ville de gratte-ciel.
+function bladeStack(b, M, e, s, r) {
+  const a = ACCENT[e.kind] || '#ffffff', c = e.complexity, H = Math.min(4.6, 1.8 + Math.sqrt(e.lines) * 0.13);
+  const k = 2 + Math.min(4, Math.round((e.features.methods || 4) / 5)), sw = s / k;
+  b.box(M.gunmetal(), s * 1.1, 0.22, s * 1.1, 0, 0, 0, 0, 0.05);
+  for (let j = 0; j < k; j++) {
+    const z = -s / 2 + sw * (j + 0.5), hj = H * (0.82 + r() * 0.22), ep = sw * 0.62;
+    b.box(M.ceramic(a), s * 0.96, hj, ep, 0, 0.22, z, 0, 0.05);
+    b.box(M.gunmetal(), s * 0.8, hj * 0.78, ep * 1.06, 0, 0.22 + hj * 0.1, z, 0, 0.02);
+    const fentes = Math.round(4 + c * 8);
+    for (let i = 0; i < fentes; i++) b.slab(M.dark(), s * 0.7, 0.05, ep * 1.1, 0, 0.22 + hj * (0.14 + (0.7 * i) / fentes), z);
+    b.slab(M.light(a, 0.9), s * 0.06, hj * 0.7, ep * 1.12, s * 0.45, 0.22 + hj * 0.12, z);
+    b.slab(M.light(a, 0.6), s * 0.8, 0.04, ep * 0.4, 0, 0.22 + hj, z);
+    for (let q = 0; q < 3; q++) b.slab(M.chrome(), 0.12, 0.12, ep * 0.5, -s * 0.3 + q * s * 0.2, 0.22 + hj, z);
   }
-  b.cyl(M.ceramic(a), rr * 1.05, rr * 0.7, 0.5, 0, y, 0, 8);
-  if (c > 0.45) { b.cyl(M.metal(), 0.06, rr * 0.25, 1.2 + c * 2, 0, y + 0.5, 0, 8); b.sphere(M.light(a, 1.4), 0.08, 0, y + 1.75 + c * 2, 0); }
-  facadeModules(b, M, r, Math.round(c * 6), rr * 1.4, rr * 1.4, 0.5, H * 0.6);
 }
 
 function tower(b, M, e, s, r) {
-  if (r() < 0.35) return towerOcto(b, M, e, s, r);
-  const a = ACCENT[e.kind] || '#ffffff', c = e.complexity;
-  const etages = Math.max(3, Math.min(14, Math.round(2 + (e.features.methods || 4) / 2)));
-  const H = 3.2 + Math.sqrt(e.lines) * 0.32;
-  const gradins = 1 + (c > 0.35 ? 1 : 0) + (c > 0.7 ? 1 : 0);
-  b.box(M.ceramic(a), s * 1.16, 0.18, s * 1.16, 0, 0, 0, 0, 0.06);
-  b.box(M.dark(), s * 1.06, 0.12, s * 1.06, 0, 0.18, 0, 0, 0.03);
-  let y = 0.3, w = s, reste = etages;
-  for (let g = 0; g < gradins; g++) {
-    const n = g === gradins - 1 ? reste : Math.max(1, Math.round(etages * (g === 0 ? 0.5 : 0.6) * (gradins === 3 && g === 0 ? 0.9 : 1)));
-    reste -= n; const fh = (H * n) / etages, ef = fh / n, pil = Math.max(0.16, w * 0.13);
-    // fûts d'angle
-    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) b.box(M.ceramic(a), pil, fh, pil, sx * (w / 2 - pil / 2), y, sz * (w / 2 - pil / 2), 0, 0.04);
-    const wi = w - pil * 0.6, lames = Math.max(2, Math.min(9, Math.round((e.features.methods || 4) / 3)));
-    for (let i = 0; i < n; i++) {
-      const y0 = y + i * ef;
-      b.box(M.ceramic(a), wi, ef * 0.42, wi, 0, y0, 0, 0, 0.05);
-      b.box(M.deep(), wi * 0.94, ef * 0.5, wi * 0.94, 0, y0 + ef * 0.42, 0, 0, 0.02);
-      for (const [dx, dz] of [[1, 0], [0, 1], [0, -1]]) {
-        b.slab(M.light(a, 0.7), dx ? 0.03 : wi * 0.8, 0.035, dx ? wi * 0.8 : 0.03, dx * (wi * 0.47 + 0.015), y0 + ef * 0.44, dz * (wi * 0.47 + 0.015));
-        for (let k = 0; k < lames; k++) { const u = -wi * 0.4 + (wi * 0.8 * (k + 0.5)) / lames; b.slab(M.ceramic(a), dx ? 0.1 : 0.06, ef * 0.5, dx ? 0.06 : 0.1, dx ? wi * 0.47 + 0.04 : u, y0 + ef * 0.42, dz ? dz * (wi * 0.47 + 0.04) : u); }
-      }
-      b.box(M.ceramic(a), wi * 0.98, ef * 0.08, wi * 0.98, 0, y0 + ef * 0.92, 0, 0, 0.02);
-    }
-    y += fh;
-    b.box(M.ceramic(a), w * 1.04, 0.16, w * 1.04, 0, y, 0, 0, 0.05); // corniche de gradin
-    b.slab(M.light(a, 0.9), w * 1.0, 0.04, 0.04, 0, y + 0.06, w * 0.52 + 0.01);
-    y += 0.16;
-    if (g < gradins - 1) { roofModules(b, M, r, Math.round(c * 5), w * 0.95, w * 0.2, y, a); w *= 0.74; }
+  if (r() < 0.38) return bladeStack(b, M, e, s, r);
+  const a = ACCENT[e.kind] || '#ffffff', c = e.complexity, H = Math.min(3.6, 1.2 + Math.sqrt(e.lines) * 0.1);
+  const ailettes = Math.max(6, Math.min(18, e.features.methods || 8)), d = s * 0.86;
+  // carter : socle, deux flasques blanches, dos fermé
+  b.box(M.ceramic(a), s * 1.12, 0.3, s * 1.12, 0, 0, 0, 0, 0.08);
+  b.box(M.gunmetal(), s, 0.25, d, 0, 0.3, 0, 0, 0.03);
+  for (const sg of [1, -1]) b.box(M.ceramic(a), s * 1.04, H, 0.22, 0, 0.3, sg * (d / 2 + 0.11), 0, 0.07);
+  b.box(M.ceramic(a), 0.24, H * 0.9, d, -s / 2 + 0.12, 0.3, 0, 0, 0.06);
+  // ailettes de métal, hauteur en dents de scie quand la classe est complexe
+  for (let i = 0; i < ailettes; i++) {
+    const u = -d / 2 + (d * (i + 0.5)) / ailettes, hi = H * (0.86 - (c > 0.55 ? (i % 3) * 0.06 : 0));
+    b.slab(M.metal(), s * 0.86, hi, (d / ailettes) * 0.42, s * 0.05, 0.55, u);
   }
-  // couronne technique
-  b.box(M.dark(), w * 0.8, 0.22, w * 0.8, 0, y, 0, 0, 0.04);
-  b.box(M.ceramic(a), w * 0.62, 0.3, w * 0.62, 0, y + 0.22, 0, 0, 0.06);
-  roofModules(b, M, r, 1 + Math.round(c * 6), w * 0.6, w * 0.6, y + 0.52, a);
-  if (c > 0.6) { b.cyl(M.metal(), 0.04, 0.06, 1.4 + c, w * 0.3, y + 0.52, -w * 0.3, 8); b.sphere(M.light(a, 1.4), 0.07, w * 0.3, y + 1.95 + c, -w * 0.3); }
-  if ((e.features.externalCalls || 0) > 0) { // parabole : appels vers l'extérieur
-    b.cyl(M.metal(), 0.05, 0.05, 0.8, -w * 0.2, y + 0.52, w * 0.2, 8);
-    b.add(M.smooth(), new THREE.SphereGeometry(0.45, 20, 8, 0, Math.PI * 2, 0, 1.0), -w * 0.2, y + 1.65, w * 0.2, Math.PI * 0.75, 0, 0);
+  // tranche avant : bandeau lumineux et voyants
+  b.slab(M.light(a, 0.9), 0.05, 0.12, d * 0.9, s * 0.5 + 0.02, 0.4, 0);
+  b.slab(M.light(a, 0.7), s * 1.0, 0.05, 0.05, 0, 0.3 + H, d / 2 + 0.23);
+  // capot : ventilateur pour les classes chargées
+  if (c > 0.45) {
+    const rr = Math.min(s, d) * 0.3;
+    b.cyl(M.ceramic(a), rr * 1.15, rr * 1.15, 0.12, 0, 0.3 + H, 0, 32);
+    b.cyl(M.deep(), rr, rr, 0.03, 0, 0.42 + H, 0, 32);
+    b.ring(M.light(a, 0.8), rr * 1.02, 0.03, 0, 0.44 + H, 0, 32);
+    for (let p = 0; p < 7; p++) { const tp = (p / 7) * Math.PI * 2; b.add(M.metal(), new THREE.BoxGeometry(rr * 0.8, 0.02, rr * 0.25), Math.cos(tp) * rr * 0.45, 0.47 + H, -Math.sin(tp) * rr * 0.45, 0.4, tp, 0); }
   }
-  return y;
+  if ((e.features.externalCalls || 0) > 0) { b.cyl(M.metal(), 0.04, 0.05, 1.0, -s * 0.38, 0.3 + H, -d * 0.38, 8); b.sphere(M.light(a, 1.4), 0.07, -s * 0.38, 1.35 + H, -d * 0.38); }
+  return H;
 }
 
 // Fonctions : baie de serveurs, une lame par paquet de fonctions, grille et filet lumineux en façade.
 function rack(b, M, e, s, r) {
   const a = ACCENT[e.kind], c = e.complexity;
-  const k = 2 + Math.min(5, Math.round((e.features.functions || 4) / 5)), sw = s / k, h = 2.4 + Math.sqrt(e.lines) * 0.2;
+  const k = 2 + Math.min(5, Math.round((e.features.functions || 4) / 5)), sw = s / k, h = Math.min(3.4, 1.4 + Math.sqrt(e.lines) * 0.11);
   b.box(M.ceramic(a), s * 1.1, 0.3, s * 1.1, 0, 0, 0, 0, 0.1);
   for (let j = 0; j < k; j++) {
     const z = -s / 2 + sw * (j + 0.5), hj = h * (0.8 + r() * 0.3);
@@ -188,7 +184,7 @@ function rack(b, M, e, s, r) {
 function chip(b, M, e, s, r) {
   const a = ACCENT[e.kind], c = e.complexity, h = 0.8 + c * 1.6;
   b.box(M.ceramic(a), s, h, s, 0, 0, 0, 0, 0.18);
-  b.box(M.deep(), s * 0.62, 0.06, s * 0.62, 0, h, 0, 0, 0.03);
+  b.box(M.gunmetal(), s * 0.7, 0.08, s * 0.7, 0, h, 0, 0, 0.03);
   b.slab(M.light(a), s * 0.5, 0.04, 0.05, 0, h + 0.05, 0);
   b.slab(M.light(a), 0.05, 0.04, s * 0.5, 0, h + 0.05, 0);
   const pins = Math.min(40, 4 + (e.features.sql || 0) * 2), parCote = Math.ceil(pins / 4);
@@ -217,7 +213,7 @@ function turbine(b, M, e, s, r) {
 
 // Table : cuve de verre sur socle, colonne lumineuse dont la hauteur suit le nombre de lignes.
 function tank(b, M, e, s, r) {
-  const a = ACCENT.table, R = s * 0.4, H = 2 + (e.features.columns || 8) * 0.17;
+  const a = ACCENT.table, R = s * 0.4, H = 1.3 + (e.features.columns || 8) * 0.09;
   b.lathe(M.ceramic(a), [[0, 0], [R * 1.28, 0], [R * 1.28, 0.3], [R * 1.12, 0.45], [R * 1.06, 0.62], [0, 0.62]], 0, 0, 0, 40);
   b.cyl(M.glass(), R, R, H, 0, 0.62, 0, 36);
   const plein = Math.max(0.12, Math.min(0.96, Math.log10((e.features.rows || 10) + 1) / 7));
@@ -244,41 +240,53 @@ function domeStation(b, M, e, s, r) {
   for (let i = 0; i < n; i++) { const t = (i / n) * Math.PI * 2; b.box(M.ceramic(a), 0.32, 0.5, 0.32, Math.cos(t) * R * 1.12, 0, -Math.sin(t) * R * 1.12, -t, 0.06); b.slab(M.light(a), 0.2, 0.04, 0.2, Math.cos(t) * R * 1.12, 0.5, -Math.sin(t) * R * 1.12); }
 }
 
-// Front (page, composant, style) : pavillon lisse à verrière ; un composant chargé se couvre de modules.
-// Variante : pavillon hexagonal à coupole basse et anneau lumineux.
-function pavilionHex(b, M, e, s, r) {
-  const a = ACCENT[e.kind], c = e.complexity, R = s * 0.5, h = 1.1 + c * 2;
-  b.cyl(M.ceramic(a), R * 1.08, R * 1.12, 0.2, 0, 0, 0, 6);
-  b.cyl(M.ceramic(a), R, R, h * 0.6, 0, 0.2, 0, 6);
-  b.cyl(M.deep(), R * 0.94, R * 0.94, h * 0.12, 0, 0.2 + h * 0.6, 0, 6);
-  b.ring(M.light(a, 0.9), R * 0.95, 0.035, 0, 0.2 + h * 0.66, 0, 6);
-  b.cyl(M.ceramic(a), R * 0.92, R * 0.8, h * 0.28, 0, 0.2 + h * 0.72, 0, 6);
-  b.sphere(M.glass(), R * 0.55, 0, 0.2 + h, 0, true);
-  b.sphere(M.light(a, 0.8), R * 0.12, 0, 0.2 + h + R * 0.15, 0);
-  for (let i = 0; i < 6; i++) { const t = (i / 6) * Math.PI * 2 + Math.PI / 6; if (r() < 0.3 + c * 0.5) b.box(M.ceramic(a), 0.3, h * 0.4, 0.5, Math.cos(t) * R * 0.95, 0.2, -Math.sin(t) * R * 0.95, t, 0.04); }
+// Composant JS : banc de mémoire, rangées de cellules rétroéclairées dans un châssis de métal sombre
+// (une cellule par paquet d'évènements ou d'appels), carter blanc sur deux côtés.
+function ramBank(b, M, e, s, r) {
+  const a = ACCENT[e.kind], c = e.complexity, h = 0.55 + c * 0.9, d = s * 0.8;
+  b.box(M.ceramic(a), s * 1.08, 0.2, d * 1.1, 0, 0, 0, 0, 0.06);
+  b.box(M.gunmetal(), s, h, d, 0, 0.2, 0, 0, 0.04);
+  const cols = 3 + Math.round(c * 3), rows = 2 + Math.round(c * 2), cw = (s * 0.84) / cols, cd = (d * 0.8) / rows;
+  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+    const x = -s * 0.42 + cw * (i + 0.5), z = -d * 0.4 + cd * (j + 0.5), hc = 0.28 + r() * 0.25 * (0.5 + c);
+    b.box(M.deep(), cw * 0.8, hc, cd * 0.78, x, 0.2 + h, z, 0, 0.02);
+    b.slab(M.light(a, r() < 0.75 ? 0.5 : 0.18), cw * 0.66, 0.04, cd * 0.62, x, 0.2 + h + hc, z);
+  }
+  for (const sg of [1, -1]) b.box(M.ceramic(a), s * 1.04, h + 0.35, 0.16, 0, 0.2, sg * (d / 2 + 0.08), 0, 0.05);
+  b.slab(M.light(a, 0.6), 0.04, 0.08, d * 0.8, s / 2 + 0.01, 0.2 + h * 0.5, 0);
 }
 
+// Page : grosse puce à capot. Boîtier blanc, capot de métal gravé d'un emblème lumineux, peigne de
+// broches sur les côtés (une par composant ou requête de la page).
+function lidChip(b, M, e, s, r) {
+  const a = ACCENT[e.kind], c = e.complexity, w = s, d = s * 0.86, h = 0.7 + c * 1.1;
+  b.box(M.gunmetal(), w * 1.12, 0.16, d * 1.12, 0, 0, 0, 0, 0.04);
+  b.box(M.ceramic(a), w, h, d, 0, 0.16, 0, 0, 0.12);
+  b.box(M.gunmetal(), w * 0.8, 0.12, d * 0.78, 0, 0.16 + h, 0, 0, 0.04);
+  const top = 0.28 + h;
+  b.ring(M.light(a, 0.9), Math.min(w, d) * 0.16, 0.025, 0, top + 0.01, 0, 6);
+  b.ring(M.light(a, 0.6), Math.min(w, d) * 0.07, 0.02, 0, top + 0.01, 0, 6);
+  for (const sg of [1, -1]) b.slab(M.deep(), w * 0.6, 0.02, 0.04, 0, top, sg * d * 0.3);
+  const peigne = Math.min(16, 5 + Math.round(c * 10));
+  for (let i = 0; i < peigne; i++) {
+    const u = -w * 0.42 + (w * 0.84 * (i + 0.5)) / peigne;
+    for (const sg of [1, -1]) b.slab(M.chrome(), 0.08, h * 0.45, 0.14, u, 0.18, sg * (d / 2 + 0.07));
+  }
+  b.slab(M.light(a, 0.8), 0.04, 0.1, d * 0.7, w / 2 + 0.01, 0.16 + h * 0.3, 0);
+  if ((e.features.fetch || 0) > 3) { b.cyl(M.metal(), 0.04, 0.04, 0.8, -w * 0.32, top, d * 0.28, 8); b.sphere(M.light(a, 1.3), 0.08, -w * 0.32, top + 0.85, d * 0.28); }
+}
+
+// Style / gabarit : plaque basse à verrière, la plus lisse de la carte.
 function pavilion(b, M, e, s, r) {
-  if (e.kind === 'component' && r() < 0.4) return pavilionHex(b, M, e, s, r);
-  const a = ACCENT[e.kind], c = e.complexity, w = s, d = s * 0.82;
-  const h = (e.kind === 'style' ? 0.9 : 1.3) + c * 2.4 + (e.kind === 'page' ? 1.2 : 0);
-  const h1 = h * 0.58, hb = Math.max(0.12, h * 0.1), h2 = h - h1 - hb;
+  if (e.kind === 'component') return ramBank(b, M, e, s, r);
+  if (e.kind === 'page') return lidChip(b, M, e, s, r);
+  const a = ACCENT[e.kind], c = e.complexity, w = s, d = s * 0.82, h = 0.6 + c * 1.0;
   b.box(M.ceramic(a), w * 1.06, 0.18, d * 1.06, 0, 0, 0, 0, 0.06);
-  b.box(M.ceramic(a), w, h1, d, 0, 0.18, 0, 0, Math.min(0.16, w * 0.05));
-  b.box(M.deep(), w * 0.93, hb, d * 0.93, 0, 0.18 + h1, 0, 0, 0.03);
-  b.slab(M.light(a, 0.8), 0.03, hb * 0.35, d * 0.7, w * 0.465 + 0.01, 0.18 + h1 + hb * 0.32, 0);
-  b.slab(M.light(a, 0.8), w * 0.7, hb * 0.35, 0.03, 0, 0.18 + h1 + hb * 0.32, d * 0.465 + 0.01);
-  b.box(M.ceramic(a), w * 0.88, h2, d * 0.86, 0, 0.18 + h1 + hb, 0, 0, Math.min(0.2, w * 0.06));
-  const top = 0.18 + h;
-  b.slab(M.light(a, 0.7), w * 0.56, 0.04, d * 0.46, 0, top - 0.05, 0);
-  b.box(M.glass(), w * 0.62, 0.16, d * 0.52, 0, top - 0.04, 0, 0, 0.05);
-  const ailettes = Math.min(9, 2 + Math.round((e.features.events || 0) / 3));
-  for (let i = 0; i < ailettes; i++) b.box(M.ceramic(a), 0.14, h1 * 0.78, 0.07, w / 2 + 0.06, 0.28, -d * 0.4 + (d * 0.8 * (i + 0.5)) / ailettes, 0, 0.02);
-  if (e.kind === 'page') { b.ring(M.ceramic(a), w * 0.28, 0.1, 0, top + 0.15, 0, 40); b.ring(M.light(a), w * 0.2, 0.04, 0, top + 0.15, 0, 40); }
-  const n = Math.round(c * 9);
-  roofModules(b, M, r, Math.ceil(n * 0.6), w * 0.8, d * 0.3, top, a);
-  facadeModules(b, M, r, Math.floor(n * 0.6), w * 0.88, d * 0.86, 0.3 + h1 + hb, top - 0.1);
-  if ((e.features.fetch || 0) > 3) { b.cyl(M.metal(), 0.04, 0.04, 0.9, -w * 0.32, top, d * 0.28, 8); b.sphere(M.light(a, 1.3), 0.08, -w * 0.32, top + 0.95, d * 0.28); }
+  b.box(M.ceramic(a), w, h, d, 0, 0.18, 0, 0, Math.min(0.16, w * 0.05));
+  b.box(M.deep(), w * 0.93, 0.12, d * 0.93, 0, 0.18 + h, 0, 0, 0.03);
+  b.slab(M.light(a, 0.8), w * 0.7, 0.05, 0.03, 0, 0.18 + h + 0.04, d * 0.465 + 0.01);
+  b.box(M.glass(), w * 0.62, 0.2, d * 0.52, 0, 0.3 + h, 0, 0, 0.05);
+  roofModules(b, M, r, Math.round(c * 4), w * 0.8, d * 0.3, 0.3 + h, a);
 }
 
 // Interface : rotonde centrale à anneaux concentriques, gorges lumineuses, cœur incandescent.
@@ -287,16 +295,19 @@ function pavilion(b, M, e, s, r) {
 // donne la densité de la carte, tiré au sort de façon stable (graine = quartier).
 export function substrate(b, M, x, y, z, t, r, k = 1) {
   const kind = r(), s = (0.45 + r() * 0.55) * k;
-  if (kind < 0.3) { // condensateurs
+  if (kind < 0.3) { // condensateurs chromés
     const n = 1 + Math.floor(r() * 3);
-    for (let i = 0; i < n; i++) { b.cyl(M.ceramic(), s * 0.22, s * 0.22, s * (0.5 + r() * 0.5), x + (i - (n - 1) / 2) * s * 0.55 * Math.sin(t), y, z + (i - (n - 1) / 2) * s * 0.55 * Math.cos(t), 16); }
+    for (let i = 0; i < n; i++) { b.cyl(M.chrome(), s * 0.22, s * 0.22, s * (0.5 + r() * 0.5), x + (i - (n - 1) / 2) * s * 0.55 * Math.sin(t), y, z + (i - (n - 1) / 2) * s * 0.55 * Math.cos(t), 16); }
   } else if (kind < 0.55) { // petite puce à broches
     b.box(M.dark(), s, s * 0.22, s * 0.7, x, y, z, t, 0.03);
     for (let i = 0; i < 4; i++) { const u = -s * 0.36 + (s * 0.72 * i) / 3; for (const sg of [1, -1]) b.slab(M.metal(), 0.06, 0.05, 0.14, x + Math.cos(t) * u + Math.sin(t) * sg * s * 0.42, y, z - Math.sin(t) * u + Math.cos(t) * sg * s * 0.42, t); }
-  } else if (kind < 0.8) { // caisson à grille
+  } else if (kind < 0.68) { // caisson à grille
     const h = s * (0.2 + r() * 0.35);
     b.box(M.ceramic(), s * 1.2, h, s * 0.8, x, y, z, t, 0.04);
     b.slab(M.deep(), s * 0.8, 0.02, s * 0.5, x, y + h, z, t);
+  } else if (kind < 0.8) { // barrette à cellules bleues
+    b.box(M.gunmetal(), s * 1.3, s * 0.18, s * 0.5, x, y, z, t, 0.02);
+    for (let i = 0; i < 4; i++) { const u = -s * 0.45 + (s * 0.9 * (i + 0.5)) / 4; b.slab(M.light('#4fb8ff', 0.5), s * 0.16, 0.04, s * 0.3, x + Math.cos(t) * u, y + s * 0.18, z - Math.sin(t) * u, t); }
   } else { // bouche ronde
     b.cyl(M.ceramic(), s * 0.42, s * 0.48, s * 0.18, x, y, z, 20);
     b.cyl(M.deep(), s * 0.3, s * 0.3, 0.02, x, y + s * 0.18, z, 20);
@@ -368,8 +379,10 @@ export function buildCore(M, e, R) {
   // Centre : puits, flèche, dôme ; le gyroscope tourne (pièces animées à part).
   b.cyl(M.deep(), R * 0.23, R * 0.23, 0.1, 0, 0.8, 0, 48);
   b.cyl(M.metal(), R * 0.06, R * 0.11, 0.6, 0, 0.9, 0, 24);
-  b.sphere(M.light(a, 0.9), R * 0.05, 0, 1.75, 0);
-  b.sphere(M.glass(), R * 0.21, 0, 0.9, 0, true);
+  // Cristal : coque de verre à facettes, noyau incandescent à facettes plus petit.
+  b.add(M.glass(), new THREE.IcosahedronGeometry(R * 0.12, 0), 0, 1.9, 0, 0.3, 0.2, 0);
+  b.add(M.light('#dff2ff', 1.1), new THREE.IcosahedronGeometry(R * 0.05, 0), 0, 1.9, 0, 0.6, 0.4, 0);
+  b.ring(M.light(a, 1.0), R * 0.2, 0.05, 0, 0.95, 0, 64);
   b.cyl(M.ceramic(a, 2), 0.25, 0.35, 0.4, 0, 0.9 + R * 0.21, 0, 16);
   b.cyl(M.metal(), 0.05, 0.12, 2.2 + c * 2, 0, 1.3 + R * 0.21, 0, 10);
   b.sphere(M.light(a, 1.5), 0.12, 0, 3.5 + c * 2 + R * 0.21, 0);
