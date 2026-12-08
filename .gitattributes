@@ -4,3 +4,4 @@
 *.glb binary
 *.hdr binary
 *.woff2 binary
+*.vbs text eol=crlf

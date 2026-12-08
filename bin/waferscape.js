@@ -53,11 +53,18 @@ const server = http.createServer((req, res) => {
   res.writeHead(404); res.end('not found');
 });
 
+const url = `http://127.0.0.1:${port}/`;
+function ouvrir() {
+  if (opt('--no-open')) return;
+  const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true, windowsHide: true }).unref();
+}
+// Un deuxième lancement ne plante pas sur un port occupé : il rouvre la page déjà servie.
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') { console.log(`Waferscape tourne déjà : ${url}`); ouvrir(); setTimeout(() => process.exit(0), 500); return; }
+  throw err;
+});
 server.listen(port, '127.0.0.1', () => {
-  const url = `http://127.0.0.1:${port}/`;
   console.log(`Waferscape : ${url}${opt('--demo') ? ' (démo)' : ''}`);
-  if (!opt('--no-open')) {
-    const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
-    spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true, windowsHide: true }).unref();
-  }
+  ouvrir();
 });

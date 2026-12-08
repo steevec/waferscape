@@ -39,8 +39,28 @@ scene.environmentIntensity = 0.38;
 const M = createMaterials(renderer);
 const model = await (await fetch('/api/model')).json();
 document.getElementById('projet').textContent = model.project.name;
-const { city, pickables, radius } = buildCity(model, M);
+const { city, pickables, radius, flux } = buildCity(model, M);
 scene.add(city);
+
+// Impulsions : de petites lumières filent le long de chaque bus, de l'appelant vers l'appelé.
+// Elles disent le SENS d'une dépendance, pas un trafic mesuré (aucune télémétrie dans la démo).
+const PAR_BUS = 3, impulsions = new THREE.InstancedMesh(new THREE.SphereGeometry(0.2, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffffff' }), flux.length * PAR_BUS);
+const phases = [], _c = new THREE.Color(), _mat = new THREE.Matrix4(), _pt = new THREE.Vector3();
+flux.forEach((f, i) => { for (let k = 0; k < PAR_BUS; k++) { const n = i * PAR_BUS + k; phases.push(((i * 0.37) + k / PAR_BUS) % 1); impulsions.setColorAt(n, _c.set(f.coul).multiplyScalar(9)); } });
+impulsions.frustumCulled = false;
+scene.add(impulsions);
+const VITESSE = 6; // unités du plateau par seconde
+function animerImpulsions(dt) {
+  flux.forEach((f, i) => {
+    for (let k = 0; k < PAR_BUS; k++) {
+      const n = i * PAR_BUS + k;
+      phases[n] = (phases[n] + (VITESSE * dt) / Math.max(1, f.len)) % 1;
+      f.curve.getPointAt(phases[n], _pt); _pt.y += 0.1;
+      _mat.makeTranslation(_pt.x, _pt.y, _pt.z); impulsions.setMatrixAt(n, _mat);
+    }
+  });
+  impulsions.instanceMatrix.needsUpdate = true;
+}
 
 // Lumière : ciel doux + soleil rasant chaud, ombres sur toute l'emprise du wafer.
 scene.add(new THREE.HemisphereLight('#ffffff', '#9aa4b2', 0.22));
@@ -98,9 +118,11 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
 });
 
-let images = 0;
+let images = 0, avant = performance.now();
 renderer.setAnimationLoop(() => {
+  const maintenant = performance.now(), dt = Math.min(0.1, (maintenant - avant) / 1000); avant = maintenant;
   controls.update();
+  animerImpulsions(dt);
   coeur.intensity = 12 + Math.sin(performance.now() / 700) * 3;
   composer.render();
   labels.render(scene, camera);

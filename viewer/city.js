@@ -79,7 +79,7 @@ export function buildCity(model, M) {
   if (L.core) pos.set(L.core.id, { r: 0, theta: 0, x: 0, z: 0, core: true });
 
   // Bus de données : départ radial vers le boulevard le plus proche, arc le long de celui-ci, arrivée radiale.
-  const bus = new Map();
+  const bus = new Map(), flux = [];
   for (const l of model.links) {
     const a = pos.get(l.from), b = pos.get(l.to); if (!a || !b) continue;
     const rA = a.core ? L.R0 : a.r, rB = b.core ? L.R0 : b.r, tA = a.core ? b.theta : a.theta, tB = b.theta;
@@ -96,6 +96,7 @@ export function buildCity(model, M) {
     if (!bus.has(coul)) bus.set(coul, new Builder());
     bus.get(coul).add(M.ceramic(), new THREE.TubeGeometry(curve, seg, 0.2, 8, false));
     bus.get(coul).add(M.light(coul, 0.6), new THREE.TubeGeometry(haut, seg, 0.06, 5, false));
+    flux.push({ curve: haut, coul, len: haut.getLength(), kind: l.kind });
   }
   for (const b of bus.values()) city.add(b.build(null));
 
@@ -105,5 +106,5 @@ export function buildCity(model, M) {
     const div = document.createElement('div'); div.className = 'etiquette-module'; div.textContent = s.module;
     const o = new CSS2DObject(div); o.position.set(Math.cos(t) * r, 1.2, -Math.sin(t) * r); city.add(o);
   }
-  return { city, pickables, layout: L, radius: Rw };
+  return { city, pickables, layout: L, radius: Rw, flux };
 }
