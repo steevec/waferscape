@@ -354,17 +354,6 @@ export function buildCore(M, e, R) {
       if (i % 4 === 0) b.slab(M.light(a, 0.7), 0.05, 0.22, 0.32, ct * (ro + 0.01), Math.max(0.85, hk - 0.6), st * (ro + 0.01), t);
     }
   }
-  // Quatre bras radiaux décalés : passerelles couvertes avec tuyauterie et balises.
-  const t0 = r() * Math.PI;
-  for (let i = 0; i < 4; i++) {
-    const t = t0 + i * (Math.PI / 2) + (r() - 0.5) * 0.3, L = R * 0.8, rm = R * 0.24 + L / 2, ct = Math.cos(t), st = -Math.sin(t), y = 3.1 + (i % 2) * 0.35;
-    b.box(M.ceramic(a, 2), L, 0.45, 0.9, ct * rm, y, st * rm, t, 0.12);
-    b.slab(M.light(a, 0.35), L * 0.9, 0.03, 0.06, ct * rm, y + 0.45, st * rm, t);
-    b.add(M.metal(), new THREE.CylinderGeometry(0.1, 0.1, L, 10), ct * rm - Math.sin(t) * 0.55, y + 0.25, st * rm - Math.cos(t) * 0.55, 0, t, Math.PI / 2);
-    for (let q = 0; q < 3; q++) { const u = R * 0.35 + q * (L / 3); b.box(M.ceramic(a, 1), 0.35, y - 0.8, 0.35, ct * u, 0.8, st * u, t, 0.06); }
-    b.box(M.dark(), 0.7, 0.5, 0.7, ct * (R * 0.96), y - 0.2, st * (R * 0.96), t, 0.08);
-    b.sphere(M.light(a, 1.3), 0.12, ct * (R * 0.96), y + 0.45, st * (R * 0.96));
-  }
   // Mini-turbines sur la couronne extérieure, à des angles irréguliers.
   const nt = 3 + Math.round(c * 2);
   for (let i = 0; i < nt; i++) {

@@ -20,7 +20,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffe
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 0.92;
+renderer.toneMappingExposure = 0.78;
 renderer.shadowMap.enabled = params.get('ombres') !== '0';
 renderer.shadowMap.type = THREE.PCFShadowMap;
 host.appendChild(renderer.domElement);
@@ -34,7 +34,7 @@ const FOND = new THREE.Color('#2b3037');
 scene.background = FOND;
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.6;
+scene.environmentIntensity = 0.42;
 
 const M = createMaterials(renderer);
 const model = await (await fetch('/api/model')).json();
@@ -108,7 +108,7 @@ if (!LOW) {
   composer.addPass(ao);
 }
 // Seuil haut : seules les lumières émissives (bien au-delà du blanc de la céramique) diffusent un halo.
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.35, 2.4);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.3, 2.8);
 if (params.get('bloom') !== '0') composer.addPass(bloom);
 composer.addPass(new OutputPass());
 

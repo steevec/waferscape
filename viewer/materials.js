@@ -12,7 +12,7 @@ export const ACCENT = {
 };
 export const LINK_COLOR = { include: '#ffcf8a', import: '#41d9ff', http: '#41d9ff', call: '#9d7bff', sql: '#ffb347', fk: '#ffb347' };
 
-const CERAMIC = new THREE.Color('#dfe3e8');
+const CERAMIC = new THREE.Color('#c4c9d0');
 
 // Textures de coque par niveau de complexité (0 = lisse, 3 = très chargé). Chaque niveau dessine
 // en une passe deux cartes alignées :
