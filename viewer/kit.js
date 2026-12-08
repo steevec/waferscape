@@ -103,27 +103,47 @@ function facadeModules(b, M, r, n, w, d, h0, h1) {
 
 // ---- Bâtiments par genre -------------------------------------------------------------------------
 
-// Classe : tour à étages (un étage pour quelques méthodes), retrait en haut si elle est complexe.
+// Classe : tour à gradins. Un gradin de plus par palier de complexité (retraits successifs), des
+// fûts d'angle qui tiennent chaque gradin, des étages alternant bandeau de céramique et baie
+// sombre à lames (une lame par paquet de méthodes), une couronne technique au sommet.
 function tower(b, M, e, s, r) {
   const a = ACCENT[e.kind] || '#ffffff', c = e.complexity;
-  const floors = Math.max(2, Math.min(10, Math.round(2 + (e.features.methods || 4) / 3)));
-  const h = 3 + Math.sqrt(e.lines) * 0.3, fh = h / floors;
-  b.box(M.ceramic(a), s * 1.12, 0.3, s * 1.12, 0, 0, 0, 0, 0.1);
-  let w = s, y = 0.3; const retrait = c > 0.45 ? Math.floor(floors * 0.6) : floors;
-  for (let i = 0; i < floors; i++) {
-    if (i === retrait) { b.box(M.dark(), w * 0.9, 0.12, w * 0.9, 0, y, 0, 0, 0.04); w *= 0.72; }
-    b.box(M.ceramic(a), w, fh * 0.8, w, 0, y, 0, 0, Math.min(0.25, w * 0.08));
-    b.box(M.dark(), w * 0.92, fh * 0.2, w * 0.92, 0, y + fh * 0.8, 0, 0, 0.03);
-    for (const [dx, dz, ry] of [[1, 0, 0], [0, 1, Math.PI / 2], [0, -1, Math.PI / 2]]) b.slab(M.light(a, 0.8), dx ? 0.03 : w * 0.62, fh * 0.05, dx ? w * 0.62 : 0.03, dx * (w * 0.46 + 0.02), y + fh * 0.875, dz * (w * 0.46 + 0.02), 0 * ry);
+  const etages = Math.max(3, Math.min(14, Math.round(2 + (e.features.methods || 4) / 2)));
+  const H = 3.2 + Math.sqrt(e.lines) * 0.32;
+  const gradins = 1 + (c > 0.35 ? 1 : 0) + (c > 0.7 ? 1 : 0);
+  b.box(M.ceramic(a), s * 1.16, 0.18, s * 1.16, 0, 0, 0, 0, 0.06);
+  b.box(M.dark(), s * 1.06, 0.12, s * 1.06, 0, 0.18, 0, 0, 0.03);
+  let y = 0.3, w = s, reste = etages;
+  for (let g = 0; g < gradins; g++) {
+    const n = g === gradins - 1 ? reste : Math.max(1, Math.round(etages * (g === 0 ? 0.5 : 0.6) * (gradins === 3 && g === 0 ? 0.9 : 1)));
+    reste -= n; const fh = (H * n) / etages, ef = fh / n, pil = Math.max(0.16, w * 0.13);
+    // fûts d'angle
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) b.box(M.ceramic(a), pil, fh, pil, sx * (w / 2 - pil / 2), y, sz * (w / 2 - pil / 2), 0, 0.04);
+    const wi = w - pil * 0.6, lames = Math.max(2, Math.min(9, Math.round((e.features.methods || 4) / 3)));
+    for (let i = 0; i < n; i++) {
+      const y0 = y + i * ef;
+      b.box(M.ceramic(a), wi, ef * 0.42, wi, 0, y0, 0, 0, 0.05);
+      b.box(M.deep(), wi * 0.94, ef * 0.5, wi * 0.94, 0, y0 + ef * 0.42, 0, 0, 0.02);
+      for (const [dx, dz] of [[1, 0], [0, 1], [0, -1]]) {
+        b.slab(M.light(a, 0.7), dx ? 0.03 : wi * 0.8, 0.035, dx ? wi * 0.8 : 0.03, dx * (wi * 0.47 + 0.015), y0 + ef * 0.44, dz * (wi * 0.47 + 0.015));
+        for (let k = 0; k < lames; k++) { const u = -wi * 0.4 + (wi * 0.8 * (k + 0.5)) / lames; b.slab(M.ceramic(a), dx ? 0.1 : 0.06, ef * 0.5, dx ? 0.06 : 0.1, dx ? wi * 0.47 + 0.04 : u, y0 + ef * 0.42, dz ? dz * (wi * 0.47 + 0.04) : u); }
+      }
+      b.box(M.ceramic(a), wi * 0.98, ef * 0.08, wi * 0.98, 0, y0 + ef * 0.92, 0, 0, 0.02);
+    }
     y += fh;
+    b.box(M.ceramic(a), w * 1.04, 0.16, w * 1.04, 0, y, 0, 0, 0.05); // corniche de gradin
+    b.slab(M.light(a, 0.9), w * 1.0, 0.04, 0.04, 0, y + 0.06, w * 0.52 + 0.01);
+    y += 0.16;
+    if (g < gradins - 1) { roofModules(b, M, r, Math.round(c * 5), w * 0.95, w * 0.2, y, a); w *= 0.74; }
   }
-  b.box(M.dark(), w * 0.84, 0.14, w * 0.84, 0, y, 0, 0, 0.04);
-  roofModules(b, M, r, 1 + Math.round(c * 7), w * 0.84, w * 0.84, y + 0.14, a);
-  if (c > 0.3) b.slab(M.light(a), 0.06, y * 0.8, 0.06, s / 2 + 0.02, 0.3, s / 2 + 0.02);
-  if (c > 0.55) facadeModules(b, M, r, Math.round(c * 10), s, s, 0.4, h * 0.6);
+  // couronne technique
+  b.box(M.dark(), w * 0.8, 0.22, w * 0.8, 0, y, 0, 0, 0.04);
+  b.box(M.ceramic(a), w * 0.62, 0.3, w * 0.62, 0, y + 0.22, 0, 0, 0.06);
+  roofModules(b, M, r, 1 + Math.round(c * 6), w * 0.6, w * 0.6, y + 0.52, a);
+  if (c > 0.6) { b.cyl(M.metal(), 0.04, 0.06, 1.4 + c, w * 0.3, y + 0.52, -w * 0.3, 8); b.sphere(M.light(a, 1.4), 0.07, w * 0.3, y + 1.95 + c, -w * 0.3); }
   if ((e.features.externalCalls || 0) > 0) { // parabole : appels vers l'extérieur
-    b.cyl(M.metal(), 0.05, 0.05, 0.8, w * 0.25, y + 0.14, w * 0.25, 8);
-    b.add(M.smooth(), new THREE.SphereGeometry(0.45, 20, 8, 0, Math.PI * 2, 0, 1.0), w * 0.25, y + 1.3, w * 0.25, Math.PI * 0.75, 0, 0);
+    b.cyl(M.metal(), 0.05, 0.05, 0.8, -w * 0.2, y + 0.52, w * 0.2, 8);
+    b.add(M.smooth(), new THREE.SphereGeometry(0.45, 20, 8, 0, Math.PI * 2, 0, 1.0), -w * 0.2, y + 1.65, w * 0.2, Math.PI * 0.75, 0, 0);
   }
   return y;
 }
@@ -265,21 +285,26 @@ export function buildCore(M, e, R) {
   b.lathe(M.ceramic(a), pts, 0, 0, 0, 128);
   for (const [rr, y] of gorges) b.ring(M.light(a, 1.1), rr, 0.07, 0, y, 0, 128);
   b.cyl(M.deep(), R * 0.21, R * 0.21, 0.1, 0, 0.8, 0, 48);
-  b.sphere(M.light(a, 0.9), R * 0.09, 0, 1.6, 0);
+  b.cyl(M.metal(), R * 0.07, R * 0.1, 0.5, 0, 0.9, 0, 24);
+  b.sphere(M.light(a, 0.8), R * 0.045, 0, 1.55, 0);
   b.ring(M.metal(), R * 0.16, 0.12, 0, 1.0, 0, 48);
-  b.ring(M.metal(), R * 0.13, 0.06, 0, 1.7, 0, 48);
-  const rayons = 8 + Math.round(c * 8);
-  for (const [k, [ri, ro, hk]] of anneaux.entries()) { // passerelles et caissons posés sur chaque anneau
-    const n = rayons + k * 2;
+  b.ring(M.metal(), R * 0.12, 0.05, 0, 1.75, 0, 48);
+  b.sphere(M.glass(), R * 0.19, 0, 0.9, 0, true);
+  const segments = 10 + Math.round(c * 10);
+  for (const [k, [ri, ro, hk]] of anneaux.entries()) {
+    const n = segments + k * 4, rm = (ri + ro) / 2, L = ro - ri;
     for (let i = 0; i < n; i++) {
-      const t = ((i + (k % 2) * 0.5) / n) * Math.PI * 2, rm = (ri + ro) / 2, L = (ro - ri) * 0.9;
-      if (i % 2 === 0) b.box(M.ceramic(a), L, 0.22, 0.38, Math.cos(t) * rm, hk, -Math.sin(t) * rm, t, 0.06);
-      else if (r() < 0.6) { const sz = 0.3 + r() * 0.5; b.box(M.dark(), sz, 0.15 + r() * 0.4, sz, Math.cos(t) * rm, hk, -Math.sin(t) * rm, t, 0.04); }
+      const t = ((i + (k % 2) * 0.5) / n) * Math.PI * 2, ct = Math.cos(t), st = -Math.sin(t);
+      b.slab(M.deep(), L * 0.96, 0.03, 0.1, ct * rm, hk - 0.01, st * rm, t); // joint de segment
+      b.slab(M.light(a, 0.7), 0.05, 0.22, 0.32, ct * (ro + 0.01), hk - 0.55, st * (ro + 0.01), t); // fente sur la paroi
+      if (r() < 0.35 + c * 0.3) { // caisson posé sur le segment
+        const t2 = t + Math.PI / n, sz = Math.min(L * 0.55, 0.4 + r() * 0.5);
+        b.box(r() < 0.5 ? M.ceramic(a) : M.dark(), sz, 0.18 + r() * 0.35, sz * 0.8, Math.cos(t2) * rm, hk, -Math.sin(t2) * rm, t2, 0.04);
+      }
     }
   }
   const fentes = 48;
   for (let i = 0; i < fentes; i++) { const t = (i / fentes) * Math.PI * 2; b.slab(M.light(a, 0.8), 0.05, 0.35, 0.6, Math.cos(t) * (R * 1.032), 0.25, -Math.sin(t) * (R * 1.032), t); }
-  if ((e.features.pages || 0) >= 4) b.sphere(M.glass(), R * 0.2, 0, 0.9, 0, true);
   return b.build(e);
 }
 
