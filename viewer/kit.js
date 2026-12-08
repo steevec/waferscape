@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ACCENT } from './materials.js';
+import { ACCENT, niveauDe } from './materials.js';
 
 export function seeded(str) {
   let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
@@ -57,7 +57,7 @@ export class Builder {
     const group = new THREE.Group();
     for (const [mat, geos] of this.parts) {
       const mesh = new THREE.Mesh(mergeGeometries(geos, false), mat);
-      const emissive = mat.emissiveIntensity > 0 && mat.emissive && mat.emissive.getHex() !== 0;
+      const emissive = !mat.emissiveMap && mat.emissiveIntensity > 0 && mat.emissive && mat.emissive.getHex() !== 0;
       mesh.castShadow = !emissive && !mat.transmission; mesh.receiveShadow = !emissive;
       mesh.userData.owner = owner;
       group.add(mesh);
@@ -287,6 +287,8 @@ const PAR_GENRE = { class: tower, routes: domeStation, functions: rack, model: c
 
 export function buildElement(M, e, size) {
   const b = new Builder(), r = seeded(e.id);
-  (PAR_GENRE[e.kind] || tower)(b, M, e, size, r);
+  // La coque de chaque bâtiment prend la texture de son niveau de complexité.
+  const niveau = niveauDe(e.complexity), Me = { ...M, ceramic: (t) => M.ceramic(t, t ? niveau : 1) };
+  (PAR_GENRE[e.kind] || tower)(b, Me, e, size, r);
   return b.build(e);
 }
