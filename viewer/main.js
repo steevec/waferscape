@@ -39,25 +39,40 @@ scene.environmentIntensity = 0.38;
 const M = createMaterials(renderer);
 const model = await (await fetch('/api/model')).json();
 document.getElementById('projet').textContent = model.project.name;
-const { city, pickables, radius, flux } = buildCity(model, M);
+const { city, pickables, radius, flux, rotors } = buildCity(model, M);
 scene.add(city);
 
-// Impulsions : de petites lumières filent le long de chaque bus, de l'appelant vers l'appelé.
-// Elles disent le SENS d'une dépendance, pas un trafic mesuré (aucune télémétrie dans la démo).
-const PAR_BUS = 3, impulsions = new THREE.InstancedMesh(new THREE.SphereGeometry(0.2, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffffff' }), flux.length * PAR_BUS);
-const phases = [], _c = new THREE.Color(), _mat = new THREE.Matrix4(), _pt = new THREE.Vector3();
-flux.forEach((f, i) => { for (let k = 0; k < PAR_BUS; k++) { const n = i * PAR_BUS + k; phases.push(((i * 0.37) + k / PAR_BUS) % 1); impulsions.setColorAt(n, _c.set(f.coul).multiplyScalar(9)); } });
+// Impulsions SIMULÉES : de petites lumières filent le long des bus, de l'appelant vers l'appelé.
+// Leur couleur dit le genre d'opération, leur cadence suit une « tendance » tirée au sort par bus
+// (vagues d'activité). Rien n'est mesuré : la démo n'a aucune télémétrie.
+const OPERATIONS = {
+  lecture: { coul: '#3fa9ff', nom: 'Lecture (SELECT, GET)', v: 7, t: 0.17 },
+  ecriture: { coul: '#ffb347', nom: 'Écriture (INSERT, UPDATE, POST)', v: 4.5, t: 0.24 },
+  suppression: { coul: '#ff3d5a', nom: 'Suppression (DELETE)', v: 9, t: 0.2 },
+  appel: { coul: '#b18cff', nom: 'Appel de méthode', v: 6, t: 0.17 },
+  rendu: { coul: '#41f0ff', nom: 'Chargement / rendu', v: 8, t: 0.15 },
+};
+const PROFIL = { sql: [['lecture', 0.62], ['ecriture', 0.3], ['suppression', 0.08]], http: [['lecture', 0.55], ['ecriture', 0.38], ['suppression', 0.07]], call: [['appel', 0.85], ['lecture', 0.15]], import: [['rendu', 1]], include: [['rendu', 1]], fk: [['lecture', 0.8], ['suppression', 0.2]] };
+const PAR_BUS = 4, _alea = (() => { let s = 99; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+const tirer = (kind) => { const p = PROFIL[kind] || PROFIL.call; let x = _alea(); for (const [op, w] of p) { if ((x -= w) <= 0) return op; } return p[0][0]; };
+const impulsions = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffffff' }), flux.length * PAR_BUS);
+const etat = [], _c = new THREE.Color(), _mat = new THREE.Matrix4(), _pt = new THREE.Vector3(), _q = new THREE.Quaternion(), _sc = new THREE.Vector3();
+flux.forEach((f, i) => { f.activite = 0.25 + _alea() * 0.75; f.periode = 4 + _alea() * 10; f.decal = _alea() * 10; for (let k = 0; k < PAR_BUS; k++) etat.push({ f, phase: _alea(), op: tirer(f.kind) }); });
+const teindre = (n) => impulsions.setColorAt(n, _c.set(OPERATIONS[etat[n].op].coul).multiplyScalar(9));
+etat.forEach((_, n) => teindre(n));
 impulsions.frustumCulled = false;
 scene.add(impulsions);
-const VITESSE = 6; // unités du plateau par seconde
-function animerImpulsions(dt) {
-  flux.forEach((f, i) => {
-    for (let k = 0; k < PAR_BUS; k++) {
-      const n = i * PAR_BUS + k;
-      phases[n] = (phases[n] + (VITESSE * dt) / Math.max(1, f.len)) % 1;
-      f.curve.getPointAt(phases[n], _pt); _pt.y += 0.1;
-      _mat.makeTranslation(_pt.x, _pt.y, _pt.z); impulsions.setMatrixAt(n, _mat);
-    }
+function animerImpulsions(dt, temps) {
+  etat.forEach((e, n) => {
+    const op = OPERATIONS[e.op];
+    e.phase += (op.v * dt) / Math.max(1, e.f.len);
+    if (e.phase >= 1) { e.phase -= 1; e.op = tirer(e.f.kind); teindre(n); impulsions.instanceColor.needsUpdate = true; }
+    // Vague d'activité : une impulsion n'est visible que si la tendance du bus l'autorise.
+    const vague = 0.5 + 0.5 * Math.sin((temps + e.f.decal) * (2 * Math.PI / e.f.periode));
+    const actif = (n % PAR_BUS) / PAR_BUS < e.f.activite * (0.35 + 0.65 * vague);
+    e.f.curve.getPointAt(Math.min(0.999, e.phase), _pt); _pt.y += 0.1;
+    const t = actif ? op.t : 0; _sc.set(t, t, t);
+    _mat.compose(_pt, _q, _sc); impulsions.setMatrixAt(n, _mat);
   });
   impulsions.instanceMatrix.needsUpdate = true;
 }
@@ -99,7 +114,8 @@ composer.addPass(new OutputPass());
 
 // Légende : la lumière dit le genre.
 const NOMS = { entry: 'Interface (cœur)', component: 'Composant JS', style: 'Style / gabarit', class: 'Classe PHP', functions: 'Fonctions PHP', routes: 'Routes / API', test: 'Tests', model: 'Accès aux données', table: 'Table de base' };
-document.getElementById('legende').innerHTML = Object.entries(NOMS).map(([k, n]) => `<div><i style="background:${ACCENT[k]};color:${ACCENT[k]}"></i>${n}</div>`).join('');
+document.getElementById('legende').innerHTML = Object.entries(NOMS).map(([k, n]) => `<div><i style="background:${ACCENT[k]};color:${ACCENT[k]}"></i>${n}</div>`).join('')
+  + '<div style="margin-top:8px;font-weight:600">Impulsions (simulées)</div>' + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
 
 // Survol : nom et genre de l'élément sous le curseur.
 const ray = new THREE.Raycaster(), souris = new THREE.Vector2(), info = document.getElementById('info');
@@ -122,7 +138,8 @@ let images = 0, avant = performance.now();
 renderer.setAnimationLoop(() => {
   const maintenant = performance.now(), dt = Math.min(0.1, (maintenant - avant) / 1000); avant = maintenant;
   controls.update();
-  animerImpulsions(dt);
+  animerImpulsions(dt, maintenant / 1000);
+  for (const ro of rotors) ro.obj.rotation[ro.ax] += ro.v * dt;
   coeur.intensity = 12 + Math.sin(performance.now() / 700) * 3;
   composer.render();
   labels.render(scene, camera);

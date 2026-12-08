@@ -44,6 +44,21 @@ function panelTextures(niveau) {
       g.fillStyle = '#6c6c6c'; g.fillRect(x + w * 0.22, y + h * 0.22, w * 0.56, h * 0.56);
       g.fillStyle = '#9c9c9c'; for (const [u, v] of [[0.28, 0.28], [0.72, 0.28], [0.28, 0.72], [0.72, 0.72]]) { g.beginPath(); g.arc(x + w * u, y + h * v, 2.5, 0, 7); g.fill(); }
     } else if (r() < P.rond) { g.fillStyle = '#626262'; g.beginPath(); g.arc(x + w / 2, y + h / 2, Math.min(w, h) * 0.16, 0, 7); g.fill(); }
+    const motif = r();
+    if (niveau >= 1 && motif < 0.07 && w > 70 && h > 60) { // nid d'abeille en creux
+      g.strokeStyle = '#5c5c5c'; g.lineWidth = 2; const R6 = 9;
+      for (let yy = y + 14; yy < y + h - 12; yy += R6 * 1.5) for (let xx = x + 14 + ((Math.round((yy - y) / (R6 * 1.5)) % 2) * R6 * 0.87); xx < x + w - 12; xx += R6 * 1.74) {
+        g.beginPath(); for (let k = 0; k < 6; k++) { const t = Math.PI / 6 + (k * Math.PI) / 3; g.lineTo(xx + R6 * Math.cos(t), yy + R6 * Math.sin(t)); } g.closePath(); g.stroke();
+      }
+    } else if (niveau >= 1 && motif < 0.13 && w > 60) { // chevrons de guidage
+      g.fillStyle = '#6a6a6a'; const n = Math.floor((w - 20) / 22);
+      for (let k = 0; k < n; k++) { const xx = x + 12 + k * 22, yy = y + h / 2; g.beginPath(); g.moveTo(xx, yy - 7); g.lineTo(xx + 9, yy); g.lineTo(xx, yy + 7); g.lineTo(xx + 5, yy + 7); g.lineTo(xx + 14, yy); g.lineTo(xx + 5, yy - 7); g.fill(); }
+    } else if (motif < 0.2 && w > 50 && h > 24) { // code-barres / marquage
+      g.fillStyle = '#5a5a5a'; let xx = x + 10; while (xx < x + Math.min(w - 10, 90)) { const bw = 1 + Math.floor(r() * 4); g.fillRect(xx, y + 10, bw, 12); xx += bw + 1 + Math.floor(r() * 3); }
+    } else if (motif < 0.27 && w > 40 && h > 50) { // fentes arrondies verticales
+      g.fillStyle = '#4e4e4e'; const n = Math.min(6, Math.floor((w - 16) / 12));
+      for (let k = 0; k < n; k++) { const xx = x + 12 + k * 12, hh = h * 0.5; g.beginPath(); g.roundRect(xx, y + h * 0.25, 6, hh, 3); g.fill(); if (r() < P.diode) { l.fillStyle = 'rgba(255,255,255,.6)'; l.fillRect(xx + 2, y + h * 0.25 + 3, 2, hh - 6); } }
+    }
     if (r() < P.rivets) { g.fillStyle = '#a4a4a4'; const n = Math.max(2, Math.floor(w / 26)); for (let i = 0; i < n; i++) { g.beginPath(); g.arc(x + 8 + ((w - 16) * i) / (n - 1), y + 9, 1.8, 0, 7); g.fill(); } }
     if (r() < P.diode) { // voyant : petite fente allumée au bord du panneau
       const lw = Math.min(w * 0.4, 40 + r() * 40), lx = x + 10 + r() * Math.max(1, w - lw - 20), ly = y + h - 12;
@@ -63,11 +78,41 @@ function panelTextures(niveau) {
   return { relief: tex(cb, false), lueur: P.diode > 0 ? tex(cl, true) : null };
 }
 
+// Circuit imprimé : pistes orthogonales à coudes à 45°, pastilles, vias ; quelques pistes
+// rétroéclairées (carte de lueur). Sert au plateau supérieur des quartiers.
+function circuitTextures() {
+  const S = 1024;
+  const mk = (fond) => { const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'); g.fillStyle = fond; g.fillRect(0, 0, S, S); return [c, g]; };
+  const [cb, g] = mk('#808080'), [cl, l] = mk('#000000');
+  let seed = 4242; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  g.lineCap = l.lineCap = 'round'; g.lineJoin = l.lineJoin = 'round';
+  for (let i = 0; i < 70; i++) {
+    let x = Math.round(r() * 32) * 32, y = Math.round(r() * 32) * 32; const pts = [[x, y]];
+    for (let k = 0; k < 4; k++) {
+      const d = Math.floor(r() * 4), L = 40 + Math.floor(r() * 6) * 32;
+      if (d === 0) x += L; else if (d === 1) y += L; else if (d === 2) { x += L * 0.7; y += L * 0.7; } else { x -= L * 0.7; y += L * 0.7; }
+      pts.push([x, y]);
+    }
+    const large = r() < 0.25 ? 9 : 5;
+    for (const [ctx, col, lw] of [[g, '#5e5e5e', large + 4], [g, '#9a9a9a', large]]) { ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); pts.forEach(([a, b], n) => (n ? ctx.lineTo(a, b) : ctx.moveTo(a, b))); ctx.stroke(); }
+    if (r() < 0.22) { l.strokeStyle = 'rgba(255,255,255,.85)'; l.lineWidth = large * 0.5; l.beginPath(); pts.forEach(([a, b], n) => (n ? l.lineTo(a, b) : l.moveTo(a, b))); l.stroke(); }
+    for (const [a, b] of [pts[0], pts[pts.length - 1]]) { g.fillStyle = '#b4b4b4'; g.beginPath(); g.arc(a, b, large + 3, 0, 7); g.fill(); g.fillStyle = '#505050'; g.beginPath(); g.arc(a, b, 3, 0, 7); g.fill(); }
+  }
+  for (let i = 0; i < 26; i++) { // empreintes de composants
+    const x = r() * S, y = r() * S, w = 40 + r() * 80, h = 24 + r() * 50;
+    g.strokeStyle = '#6a6a6a'; g.lineWidth = 2; g.strokeRect(x, y, w, h);
+    g.fillStyle = '#a0a0a0'; for (let k = 0; k < w / 10; k++) { g.fillRect(x + 4 + k * 10, y - 7, 5, 6); g.fillRect(x + 4 + k * 10, y + h + 1, 5, 6); }
+  }
+  const tex = (c, srgb) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 16, 1 / 16); t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
+  return { relief: tex(cb, false), lueur: tex(cl, true) };
+}
+
 // Niveau de texture d'un élément selon sa complexité (0..1).
 export const niveauDe = (c) => (c < 0.18 ? 0 : c < 0.42 ? 1 : c < 0.68 ? 2 : 3);
 
 export function createMaterials(renderer) {
   const tex = NIVEAUX.map((_, i) => panelTextures(i));
+  const circuit = circuitTextures();
   const aniso = renderer.capabilities.getMaxAnisotropy();
   for (const t of tex) { t.relief.anisotropy = aniso; if (t.lueur) t.lueur.anisotropy = aniso; }
   const cache = new Map();
@@ -82,6 +127,8 @@ export function createMaterials(renderer) {
       if (tint && t.lueur && niveau >= 2) { m.emissiveMap = t.lueur; m.emissive = new THREE.Color(tint); m.emissiveIntensity = niveau === 3 ? 5 : 3.5; }
       return m;
     }),
+    // Plateau des quartiers : céramique gravée d'un circuit, pistes légèrement rétroéclairées.
+    circuit: () => once('circuit', () => new THREE.MeshStandardMaterial({ color: CERAMIC, roughness: 0.5, metalness: 0.03, bumpMap: circuit.relief, bumpScale: 2.2, emissiveMap: circuit.lueur, emissive: new THREE.Color('#ffcf8a'), emissiveIntensity: 1.6 })),
     smooth: () => once('smooth', () => new THREE.MeshStandardMaterial({ color: '#f2f3f5', roughness: 0.32, metalness: 0.02 })),
     dark: () => once('dark', () => new THREE.MeshStandardMaterial({ color: '#8e959e', roughness: 0.62, metalness: 0.1 })),
     deep: () => once('deep', () => new THREE.MeshStandardMaterial({ color: '#4a5059', roughness: 0.7, metalness: 0.2 })),

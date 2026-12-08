@@ -47,7 +47,7 @@ export function buildCity(model, M) {
     if (!L.placed.some((p) => p.e.layer === g.layer && p.e.module === s.module)) continue;
     ground.add(M.ceramic(), sectorPlate(g.Ra - 0.6, g.Rb + 0.6, s.t0, s.t1, L.AVENUE / 2 + 0.2, 0.25));
     ground.add(M.dark(), sectorPlate(g.Ra - 0.15, g.Rb + 0.15, s.t0, s.t1, L.AVENUE / 2 + 0.65, 0.3));
-    ground.add(M.ceramic(), sectorPlate(g.Ra + 0.1, g.Rb - 0.1, s.t0, s.t1, L.AVENUE / 2 + 0.9, 0.34));
+    ground.add(M.circuit(), sectorPlate(g.Ra + 0.1, g.Rb - 0.1, s.t0, s.t1, L.AVENUE / 2 + 0.9, 0.34));
   }
   // Substrat : grille polaire de points libres dans chaque plaque, loin des bâtiments et des bords.
   const deco = new Builder();
@@ -67,7 +67,8 @@ export function buildCity(model, M) {
   city.add(deco.build(null));
 
   // Cœur : l'interface.
-  if (L.core) { const c = buildCore(M, L.core, L.R0); city.add(c); pickables.push(...c.children); }
+  const rotors = [];
+  if (L.core) { const c = buildCore(M, L.core, L.R0); city.add(c); pickables.push(...c.children.filter((o) => o.isMesh)); rotors.push(...(c.userData.rotors || [])); }
   // Bâtiments.
   const pos = new Map();
   for (const p of L.placed) {
@@ -106,5 +107,5 @@ export function buildCity(model, M) {
     const div = document.createElement('div'); div.className = 'etiquette-module'; div.textContent = s.module;
     const o = new CSS2DObject(div); o.position.set(Math.cos(t) * r, 1.2, -Math.sin(t) * r); city.add(o);
   }
-  return { city, pickables, layout: L, radius: Rw, flux };
+  return { city, pickables, layout: L, radius: Rw, flux, rotors };
 }
