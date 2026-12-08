@@ -1,0 +1,4 @@
+node_modules/
+.waferscape-cache/
+captures/tmp/
+*.log

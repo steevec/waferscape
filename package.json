@@ -1,0 +1,27 @@
+{
+  "name": "waferscape",
+  "version": "0.1.0",
+  "description": "Turn a codebase into a living 3D city on a silicon wafer: interface at the core, front-end, server and database in rings around it.",
+  "type": "module",
+  "bin": {
+    "waferscape": "bin/waferscape.js"
+  },
+  "scripts": {
+    "demo": "node bin/waferscape.js --demo",
+    "check": "node --check bin/waferscape.js && node --check demo/generate-demo.js"
+  },
+  "keywords": [
+    "code-visualization",
+    "software-city",
+    "threejs",
+    "architecture",
+    "3d"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  }
+}

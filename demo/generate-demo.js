@@ -1,0 +1,76 @@
+// Projet web fictif pour la démo et les captures : une boutique en ligne découpée en modules.
+// Aucune donnée réelle : tout est tiré d'un générateur pseudo-aléatoire à graine fixe, donc
+// la même graine redonne toujours la même ville.
+//
+// Format du modèle (v0) — c'est aussi ce que produira l'analyseur :
+//   { project, layers: [...], modules: [...], elements: [Element], links: [{ from, to, kind }] }
+//   Element = { id, name, path, layer, module, kind, lines, complexity (0..1), features: {...} }
+//   layer : interface | front | server | data | database
+//   kind  : entry | page | component | style | class | functions | routes | test | model | table
+
+export const LAYERS = ['interface', 'front', 'server', 'data', 'database'];
+
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+const MODULES = [
+  { name: 'catalog', weight: 2.2 }, { name: 'cart', weight: 1.4 }, { name: 'checkout', weight: 1.8 },
+  { name: 'account', weight: 1.5 }, { name: 'admin', weight: 2.4 }, { name: 'blog', weight: 1.1 },
+  { name: 'payment', weight: 1.2 }, { name: 'search', weight: 1.0 },
+];
+
+export function generateDemo({ seed = 7 } = {}) {
+  const r = rng(seed);
+  const pick = (a) => a[Math.floor(r() * a.length)];
+  const between = (a, b) => a + (b - a) * r();
+  const skew = () => Math.pow(r(), 1.8); // beaucoup de fichiers simples, quelques monstres
+  const elements = [];
+  const links = [];
+  let n = 0;
+  const add = (e) => { e.id = 'e' + (n++); elements.push(e); return e; };
+
+  const entry = add({ name: 'index.html', path: 'public/index.html', layer: 'interface', module: '*', kind: 'entry', lines: 420, complexity: 0.75, features: { pages: 6, scripts: 14, styles: 5 } });
+
+  for (const m of MODULES) {
+    const w = m.weight;
+    const front = [], server = [], data = [], tables = [];
+    const nComp = Math.round(between(2, 5) * w);
+    for (let i = 0; i < nComp; i++) {
+      const c = skew();
+      const kind = i === 0 ? 'page' : r() < 0.15 ? 'style' : 'component';
+      front.push(add({ name: `${m.name}-${kind}-${i}.${kind === 'style' ? 'css' : 'js'}`, path: `src/front/${m.name}/${kind}-${i}`, layer: 'front', module: m.name, kind, lines: Math.round(40 + c * 900), complexity: c, features: { functions: Math.round(2 + c * 30), dom: Math.round(c * 25), fetch: Math.round(c * 6), events: Math.round(c * 18) } }));
+    }
+    const nSrv = Math.round(between(2, 6) * w);
+    for (let i = 0; i < nSrv; i++) {
+      const c = skew();
+      const kind = i === 0 ? 'routes' : r() < 0.25 ? 'functions' : 'class';
+      server.push(add({ name: `${m.name[0].toUpperCase() + m.name.slice(1)}${kind === 'class' ? 'Service' + i : kind === 'routes' ? 'Routes' : 'Helpers' + i}.php`, path: `src/server/${m.name}/${kind}-${i}.php`, layer: 'server', module: m.name, kind, lines: Math.round(60 + c * 1400), complexity: c, features: { methods: Math.round(1 + c * 28), functions: kind === 'functions' ? Math.round(3 + c * 20) : 0, routes: kind === 'routes' ? Math.round(3 + c * 18) : 0, sql: Math.round(c * 8 * r()), externalCalls: Math.round(c * 3 * r()) } }));
+    }
+    if (r() < 0.7) server.push(add({ name: `${m.name}.test.php`, path: `tests/${m.name}.test.php`, layer: 'server', module: m.name, kind: 'test', lines: Math.round(between(80, 500)), complexity: between(0.2, 0.8), features: { tests: Math.round(between(4, 40)) } }));
+    const nData = Math.max(1, Math.round(between(1, 3) * w));
+    for (let i = 0; i < nData; i++) {
+      const c = skew();
+      data.push(add({ name: `${m.name[0].toUpperCase() + m.name.slice(1)}Repository${i || ''}.php`, path: `src/data/${m.name}/repo-${i}.php`, layer: 'data', module: m.name, kind: 'model', lines: Math.round(50 + c * 700), complexity: c, features: { methods: Math.round(2 + c * 20), sql: Math.round(2 + c * 25) } }));
+    }
+    const nTab = Math.max(1, Math.round(between(1.5, 4.5) * w));
+    for (let i = 0; i < nTab; i++) {
+      const cols = Math.round(between(3, 32));
+      tables.push(add({ name: `${m.name}_${pick(['item', 'line', 'log', 'meta', 'link', 'state', 'event', 'option'])}${i}`, path: `db/${m.name}`, layer: 'database', module: m.name, kind: 'table', lines: cols, complexity: cols / 32, features: { columns: cols, foreignKeys: Math.round(r() * 3), rows: Math.round(Math.pow(10, between(1, 6.5))) } }));
+    }
+    // Liens : interface -> pages, composants -> routes, routes -> services -> dépôts -> tables.
+    links.push({ from: entry.id, to: front[0].id, kind: 'include' });
+    for (const f of front.slice(1)) links.push({ from: front[0].id, to: f.id, kind: 'import' });
+    for (const f of front) if (r() < 0.6) links.push({ from: f.id, to: server[0].id, kind: 'http' });
+    for (const s of server.slice(1)) if (s.kind !== 'test') links.push({ from: server[0].id, to: s.id, kind: 'call' });
+    for (const s of server) if (s.kind === 'class' || s.kind === 'routes') links.push({ from: s.id, to: pick(data).id, kind: 'call' });
+    for (const d of data) for (const t of tables) if (r() < 0.55) links.push({ from: d.id, to: t.id, kind: 'sql' });
+    for (let i = 1; i < tables.length; i++) if (r() < 0.5) links.push({ from: tables[i].id, to: tables[Math.floor(r() * i)].id, kind: 'fk' });
+  }
+  // Quelques dépendances entre modules (le panier appelle le catalogue, etc.).
+  const servers = elements.filter((e) => e.layer === 'server' && e.kind === 'class');
+  for (let i = 0; i < 10; i++) { const a = pick(servers), b = pick(servers); if (a.module !== b.module) links.push({ from: a.id, to: b.id, kind: 'call' }); }
+
+  return { format: 'waferscape/0', project: { name: 'Demo shop', root: 'demo' }, layers: LAYERS, modules: MODULES.map((m) => m.name), elements, links };
+}
