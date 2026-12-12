@@ -391,6 +391,22 @@ const PAR_GENRE = { class: tower, routes: domeStation, functions: rack, model: c
 
 export function buildElement(M, e, size) {
   const b = new Builder(), r = seeded(e.id);
+  const part = M.parts?.get(e.kind);
+  if (part) {
+    b.box(M.deep(), size, 0.12, size, 0, 0, 0, 0, 0.06);
+    for (const sign of [-1, 1]) {
+      b.slab(M.light(ACCENT[e.kind]), 0.05, 0.07, size * 0.65, sign * size / 2, 0.03, 0);
+    }
+    const group = b.build(e);
+    for (const template of part) {
+      const mesh = template.clone();
+      mesh.scale.setScalar(size);
+      mesh.position.y = 0.12;
+      mesh.userData.owner = e;
+      group.add(mesh);
+    }
+    return group;
+  }
   // La coque de chaque bâtiment prend la texture de son niveau de complexité.
   const niveau = niveauDe(e.complexity), Me = { ...M, ceramic: (t) => M.ceramic(t, t ? niveau : 1) };
   (PAR_GENRE[e.kind] || tower)(b, Me, e, size, r);

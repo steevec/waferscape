@@ -46,7 +46,9 @@ const server = http.createServer((req, res) => {
   if (p === '/' || p === '/index.html') return serveFrom(path.join(root, 'viewer'), 'index.html', res);
   if (p === '/api/model') {
     res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache' });
-    return res.end(JSON.stringify(getModel()));
+    const models = ['class', 'page', 'component'].filter(kind =>
+      fs.existsSync(path.join(root, 'viewer', 'models', kind + '.glb')));
+    return res.end(JSON.stringify({ ...getModel(), models }));
   }
   if (p.startsWith('/viewer/')) return serveFrom(path.join(root, 'viewer'), p.slice(8), res);
   if (p.startsWith('/three/')) return serveFrom(threeRoot, p.slice(7), res);

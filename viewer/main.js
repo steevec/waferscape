@@ -12,6 +12,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createMaterials, ACCENT } from './materials.js';
 import { buildCity } from './city.js';
+import { loadParts } from './parts.js';
 
 const params = new URLSearchParams(location.search);
 const LOW = params.get('q') === 'low';
@@ -44,6 +45,7 @@ scene.environmentIntensity = Number(params.get('env') || 0.42);
 
 const M = createMaterials(renderer);
 const model = await (await fetch('/api/model')).json();
+M.parts = await loadParts(params.get('modeles') === '0' ? [] : model.models);
 document.getElementById('projet').textContent = model.project.name;
 const { city, pickables, radius, flux, rotors } = buildCity(model, M);
 scene.add(city);
@@ -149,5 +151,5 @@ renderer.setAnimationLoop(() => {
   coeur.intensity = 13 + Math.sin(performance.now() / 700) * 3;
   composer.render();
   labels.render(scene, camera);
-  if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length }; }
+  if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, modeles: [...M.parts.keys()] }; }
 });

@@ -5,3 +5,4 @@ captures/tmp/
 
 # Sorties de la file 3D (GLB bruts, images sources) : tri avant tout commit
 assets-src/
+viewer/models/*.glb
