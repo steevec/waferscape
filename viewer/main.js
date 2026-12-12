@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -33,8 +34,13 @@ const scene = new THREE.Scene();
 const FOND = new THREE.Color('#2b3037');
 scene.background = FOND;
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.42;
+// Reflets : HDRI de studio photographié (CC0, docs/CREDITS.md) ; le fond reste l'anthracite uni.
+// Si le fichier manque, on retombe sur la pièce synthétique de three.js.
+try {
+  const hdr = await new HDRLoader().loadAsync('/viewer/textures/studio.hdr');
+  scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose();
+} catch { scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; }
+scene.environmentIntensity = Number(params.get('env') || 0.42);
 
 const M = createMaterials(renderer);
 const model = await (await fetch('/api/model')).json();

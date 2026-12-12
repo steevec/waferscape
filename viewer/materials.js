@@ -110,11 +110,38 @@ function circuitTextures() {
 // Niveau de texture d'un élément selon sa complexité (0..1).
 export const niveauDe = (c) => (c < 0.18 ? 0 : c < 0.42 ? 1 : c < 0.68 ? 2 : 3);
 
+// Cartes PBR photographiées (CC0, voir docs/CREDITS.md), 1K, répétées en unités du monde :
+// boxUV pose 9 unités par tuile, `rep` resserre le grain (rep = 3 : une tuile tous les 3 m).
+// Les cartes de rugosité sont des facteurs : la rugosité finale = roughness × carte (canal G).
+// On divise donc la rugosité voulue par la moyenne de la carte pour garder le même aspect moyen.
+const PBR = {
+  brosse: { rep: 3, rugMoy: 0.41, cartes: { map: 'metal_brosse_couleur', normalMap: 'metal_brosse_normale', roughnessMap: 'metal_brosse_rugosite' } },
+  poli: { rep: 2, rugMoy: 0.035, cartes: { map: 'metal_poli_couleur', normalMap: 'metal_poli_normale', roughnessMap: 'metal_poli_rugosite' } },
+  // La céramique garde son relief procédural (bumpMap) : three.js n'applique pas une normalMap
+  // en plus d'une bumpMap, elle ne reçoit donc qu'un grain de rugosité.
+  ceramique: { rep: 4, rugMoy: 0.365, cartes: { roughnessMap: 'ceramique_rugosite' } },
+};
+function chargerPBR(aniso) {
+  const loader = new THREE.TextureLoader(), sortie = {};
+  for (const [nom, def] of Object.entries(PBR)) {
+    sortie[nom] = { rug: (r) => r / def.rugMoy };
+    for (const [slot, fichier] of Object.entries(def.cartes)) {
+      const t = loader.load(`/viewer/textures/${fichier}.jpg`);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(9 / def.rep, 9 / def.rep); t.anisotropy = aniso;
+      t.colorSpace = slot === 'map' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      sortie[nom][slot] = t;
+    }
+  }
+  return sortie;
+}
+const cartesDe = (p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'rug'));
+
 export function createMaterials(renderer) {
   const tex = NIVEAUX.map((_, i) => panelTextures(i));
   const circuit = circuitTextures();
   const aniso = renderer.capabilities.getMaxAnisotropy();
   for (const t of tex) { t.relief.anisotropy = aniso; if (t.lueur) t.lueur.anisotropy = aniso; }
+  const pbr = chargerPBR(aniso);
   const cache = new Map();
   const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };
   return {
@@ -122,7 +149,7 @@ export function createMaterials(renderer) {
     // Les voyants de la coque (niveaux 2 et 3) prennent la couleur du genre.
     ceramic: (tint, niveau = 1) => once('cer' + (tint || '') + niveau, () => {
       const t = tex[niveau], m = new THREE.MeshStandardMaterial({
-        color: tint ? CERAMIC.clone().lerp(new THREE.Color(tint), 0.06) : CERAMIC, roughness: 0.4 - niveau * 0.03, metalness: 0.18, bumpMap: t.relief, bumpScale: 2.4 + niveau * 0.5,
+        color: tint ? CERAMIC.clone().lerp(new THREE.Color(tint), 0.06) : CERAMIC, roughness: pbr.ceramique.rug(0.4 - niveau * 0.03), roughnessMap: pbr.ceramique.roughnessMap, metalness: 0.18, bumpMap: t.relief, bumpScale: 2.4 + niveau * 0.5,
       });
       if (tint && t.lueur && niveau >= 2) { m.emissiveMap = t.lueur; m.emissive = new THREE.Color(tint); m.emissiveIntensity = niveau === 3 ? 5 : 3.5; }
       return m;
@@ -130,12 +157,12 @@ export function createMaterials(renderer) {
     // Plateau des quartiers : céramique gravée d'un circuit, pistes légèrement rétroéclairées.
     circuit: () => once('circuit', () => new THREE.MeshStandardMaterial({ color: '#3a4049', roughness: 0.42, metalness: 0.65, bumpMap: circuit.relief, bumpScale: 2.6, emissiveMap: circuit.lueur, emissive: new THREE.Color('#4fb8ff'), emissiveIntensity: 1.3 })),
     // Métal sombre du substrat (plaques intermédiaires, socles).
-    gunmetal: () => once('gunmetal', () => new THREE.MeshStandardMaterial({ color: '#30353c', roughness: 0.38, metalness: 0.75 })),
-    chrome: () => once('chrome', () => new THREE.MeshStandardMaterial({ color: '#e4e8ec', roughness: 0.16, metalness: 1 })),
+    gunmetal: () => once('gunmetal', () => new THREE.MeshStandardMaterial({ ...cartesDe(pbr.brosse), color: '#30353c', roughness: pbr.brosse.rug(0.38), metalness: 0.75 })),
+    chrome: () => once('chrome', () => new THREE.MeshStandardMaterial({ ...cartesDe(pbr.poli), color: '#e4e8ec', roughness: pbr.poli.rug(0.16), metalness: 1 })),
     smooth: () => once('smooth', () => new THREE.MeshStandardMaterial({ color: '#f2f3f5', roughness: 0.32, metalness: 0.02 })),
     dark: () => once('dark', () => new THREE.MeshStandardMaterial({ color: '#8e959e', roughness: 0.62, metalness: 0.1 })),
     deep: () => once('deep', () => new THREE.MeshStandardMaterial({ color: '#4a5059', roughness: 0.7, metalness: 0.2 })),
-    metal: () => once('metal', () => new THREE.MeshStandardMaterial({ color: '#cfd4da', roughness: 0.28, metalness: 0.85 })),
+    metal: () => once('metal', () => new THREE.MeshStandardMaterial({ ...cartesDe(pbr.brosse), color: '#cfd4da', roughness: pbr.brosse.rug(0.28), metalness: 0.85 })),
     glass: () => once('glass', () => new THREE.MeshPhysicalMaterial({
       color: '#ffffff', roughness: 0.03, metalness: 0, transmission: 1, thickness: 0.4, ior: 1.42, specularIntensity: 1, envMapIntensity: 1.2,
     })),

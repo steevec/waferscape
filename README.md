@@ -25,7 +25,7 @@ npm run demo
 
 ## Roadmap
 
-1. Visual prototype on synthetic data ← *here* (next: replace the procedural shapes with a library of detailed 3D models and PBR materials)
+1. Visual prototype on synthetic data ← *here* (PBR maps and studio HDRI in place; next: replace the procedural shapes with a library of detailed 3D models)
 2. Generic analyzer (PHP, JS/TS, Python, SQL schemas) and model format
 3. Full viewer: selection, details, search, database quarter, live flows, level of detail for large projects
 4. Packaging: `npx waferscape`, per-project `.waferscape.json` overrides
@@ -33,4 +33,4 @@ npm run demo
 
 ## License
 
-MIT
+MIT for the code. Bundled textures and HDRI are CC0, see [docs/CREDITS.md](docs/CREDITS.md).
