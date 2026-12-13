@@ -28,15 +28,19 @@ export function buildCity(model, M) {
   ground.lathe(M.gunmetal(), [[0, -1.4], [Rw, -1.4], [Rw, 0], [0, 0]], 0, 0, 0, 180);
   // Rempart : couronne de segments blancs, chacun percé d'une fente lumineuse (bleue ou ambrée) et
   // d'une grille, couronnés d'un chemin de ronde ; c'est le bord de la carte.
-  const nSeg = Math.round((2 * Math.PI * Rw) / 7), rRem = Rw + 0.9, rnd = seeded('rempart');
+  const nSeg = Math.round((2 * Math.PI * Rw) / 11), rRem = Rw + 0.9;
   ground.lathe(M.ceramic(), [[Rw - 0.2, -1.6], [rRem + 1.1, -1.6], [rRem + 1.25, -1.4], [rRem + 1.25, -1.0], [Rw - 0.2, -1.0]], 0, 0, 0, 200);
   for (let i = 0; i < nSeg; i++) {
     const t = ((i + 0.5) / nSeg) * Math.PI * 2, ct = Math.cos(t), st = -Math.sin(t), lg = ((2 * Math.PI * rRem) / nSeg) * 0.95, haut = i % 3 === 0 ? 2.2 : 1.7;
     ground.box(M.ceramic(), 1.9, haut + 1.0, lg, ct * rRem, -1.0, st * rRem, t, 0.12);
     ground.box(M.ceramic(), 1.4, 0.18, lg * 0.92, ct * (rRem - 0.15), haut, st * (rRem - 0.15), t, 0.05);
-    const coul = rnd() < 0.55 ? '#4fb8ff' : '#ffb347';
+    const coul = i % 3 ? '#279fff' : '#ff942e';
+    for (const side of [-1, 1]) {
+      const u = side * lg * 0.36;
+      ground.slab(M.dark(), 0.45, 0.04, 0.32, ct * rRem - st * u, haut + 0.18, st * rRem + ct * u, t);
+    }
     ground.box(M.deep(), 0.12, 0.6, lg * 0.6, ct * (rRem + 0.95), -0.55, st * (rRem + 0.95), t, 0.02);
-    ground.slab(M.light(coul, 0.9), 0.06, 0.22, lg * 0.5, ct * (rRem + 1.0), -0.42, st * (rRem + 1.0), t);
+    ground.slab(M.light(coul, 1.6), 0.08, 0.42, lg * 0.5, ct * (rRem + 1.04), -0.46, st * (rRem + 1.04), t);
     if (i % 2) for (let q = 0; q < 5; q++) ground.slab(M.dark(), 0.06, 0.05, lg * 0.3, ct * (rRem + 0.97), 0.2 + q * 0.18, st * (rRem + 0.97), t);
   }
 
@@ -45,6 +49,7 @@ export function buildCity(model, M) {
   for (const r of routes) {
     ground.lathe(M.ceramic(), [[r - 1.5, 0], [r - 1.5, 0.3], [r - 1.25, 0.45], [r - 0.32, 0.45], [r - 0.32, 0.18], [r + 0.32, 0.18], [r + 0.32, 0.45], [r + 1.25, 0.45], [r + 1.5, 0.3], [r + 1.5, 0]], 0, 0, 0, 220);
     ground.ring(M.light(r === routes[0] ? '#4fb8ff' : '#ffb347', r === routes[0] ? 1 : 0.5), r, 0.06, 0, 0.24, 0, 220);
+    for (const bord of [-1, 1]) ground.ring(M.gunmetal(), r + bord * 1.15, 0.11, 0, 0.45, 0, 220);
   }
   // Avenues : une à chaque frontière de module, du cœur au bord.
   // Conduits : deux rails blancs et un canal lumineux bleu, du cœur jusqu'au rempart.
@@ -52,7 +57,12 @@ export function buildCity(model, M) {
     const L0 = L.R0 + 1, L1 = Rw + 0.2, len = L1 - L0, mid = (L0 + L1) / 2, ct = Math.cos(s.t0), st = -Math.sin(s.t0), nx = Math.sin(s.t0), nz = Math.cos(s.t0);
     ground.box(M.gunmetal(), len, 0.3, 2.1, ct * mid, 0, st * mid, s.t0, 0.06);
     for (const sg of [1, -1]) ground.box(M.ceramic(), len, 0.75, 0.6, ct * mid + nx * sg * 0.75, 0, st * mid + nz * sg * 0.75, s.t0, 0.14);
-    ground.slab(M.light('#4fb8ff', 0.9), len, 0.05, 0.3, ct * mid, 0.3, st * mid, s.t0);
+    ground.slab(M.light('#189fff', 1.1), len, 0.09, 0.5, ct * mid, 0.65, st * mid, s.t0);
+    for (const r of routes) for (const sg of [-1, 1]) {
+      const x = ct * r + nx * sg, z = st * r + nz * sg;
+      ground.box(M.gunmetal(), 3.2, 0.85, 1.3, x, 0, z, s.t0);
+      ground.slab(M.light('#ff9c34', 0.95), 1.9, 0.04, 0.22, x, 0.86, z, s.t0);
+    }
   }
   // Plaques des quartiers (une par couche et par module).
   for (const g of L.rings) for (const s of L.sectors) {

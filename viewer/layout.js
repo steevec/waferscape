@@ -8,14 +8,15 @@ export const RING_LAYERS = ['front', 'server', 'data', 'database'];
 
 // Côté de l'emprise au sol d'un élément.
 export function footprint(e) {
-  if (e.kind === 'table') return 1.7 + (e.features.columns || 8) * 0.05;
+  if (e.kind === 'table') return 2.1 + (e.features.columns || 8) * 0.11;
+  if (e.kind === 'page' || e.kind === 'class') return Math.min(9, 2.2 + Math.sqrt(e.lines) * 0.19);
   if (e.kind === 'routes' || e.kind === 'test') return 2.4 + Math.sqrt(e.lines) * 0.05;
   return Math.min(6.5, 1.6 + Math.sqrt(e.lines) * 0.13);
 }
 
 export function layoutRadial(model) {
   const core = model.elements.find((e) => e.layer === 'interface');
-  const R0 = core ? 9 + core.complexity * 5 : 8;
+  const R0 = core ? 13 + core.complexity * 6 : 8;
   const ROAD = 3.6, AVENUE = 2.4, PAD = 0.7;
   const modules = model.modules.slice();
   const items = model.elements.filter((e) => e.layer !== 'interface').map((e) => ({ e, s: footprint(e) }));

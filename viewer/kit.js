@@ -214,6 +214,24 @@ function turbine(b, M, e, s, r) {
 // Table : cuve de verre sur socle, colonne lumineuse dont la hauteur suit le nombre de lignes.
 function tank(b, M, e, s, r) {
   const a = ACCENT.table, R = s * 0.4, H = 1.3 + (e.features.columns || 8) * 0.09;
+  // Tables larges : quatre condensateurs. Les lignes modulent la hauteur
+  // et les contacts en bord de carte matérialisent les clés étrangères.
+  if (e.features.columns >= 18) {
+    const rayon = s * 0.21, charge = Math.log10(1 + (e.features.rows || 0)) / 7;
+    b.box(M.deep(), s, 0.22, s, 0, 0, 0);
+    for (const i of [-1, 1]) for (const j of [-1, 1]) {
+      const x = i * s * 0.24, z = j * s * 0.24;
+      const h = H * (0.65 + charge * 0.48 + i * 0.12);
+      b.cyl(M.gunmetal(), rayon, rayon, h, x, 0.22, z);
+      b.cyl(M.metal(), rayon * 0.94, rayon, 0.12, x, h + 0.22, z);
+      b.ring(M.metal(), rayon, 0.045, x, h + 0.08, z);
+      b.ring(M.light(a, 0.65), rayon, 0.04, x, 0.45, z);
+      for (const t of [0, Math.PI / 2]) b.slab(M.dark(), rayon * 1.3, 0.014, 0.04, x, h + 0.34, z, t);
+    }
+    const n = e.features.foreignKeys || 0;
+    for (let k = 0; k < n; k++) b.slab(M.metal(), 0.2, 0.1, 0.14, s / 2, 0.06, s * ((k + 1) / (n + 1) - 0.5));
+    return;
+  }
   b.lathe(M.ceramic(a), [[0, 0], [R * 1.28, 0], [R * 1.28, 0.3], [R * 1.12, 0.45], [R * 1.06, 0.62], [0, 0.62]], 0, 0, 0, 40);
   b.cyl(M.glass(), R, R, H, 0, 0.62, 0, 36);
   const plein = Math.max(0.12, Math.min(0.96, Math.log10((e.features.rows || 10) + 1) / 7));
@@ -316,7 +334,7 @@ export function substrate(b, M, x, y, z, t, r, k = 1) {
 
 export function buildCore(M, e, R) {
   const b = new Builder(), r = seeded(e.id), a = ACCENT.entry, c = e.complexity;
-  const n = 4 + Math.round(c * 2);
+  const n = 2 + Math.round(c * 1.5);
   const pts = [[0, 0.8]], anneaux = [];
   for (let k = 0; k < n; k++) {
     const ri = R * (0.24 + (0.74 * k) / n), ro = R * (0.24 + (0.74 * (k + 1)) / n) - R * 0.04;
@@ -325,7 +343,14 @@ export function buildCore(M, e, R) {
     anneaux.push([ri, ro, hk, k]);
   }
   pts.push([R, 0.8], [R, 0.5], [R * 1.02, 0.42], [R * 1.05, 0.42], [R * 1.05, 0], [0, 0]);
-  b.lathe(M.ceramic(a, 2), pts, 0, 0, 0, 160);
+  b.lathe(M.gunmetal(), pts, 0, 0, 0, 160);
+  // Tambour extérieur et fenêtres de service sous la couronne.
+  b.ring(M.light('#009bff', 1.6), R * 0.99, 0.19, 0, 2.25, 0, 160);
+  for (let i = 0; i < 32; i++) {
+    const t = i * Math.PI / 16, x = Math.cos(t), z = -Math.sin(t);
+    b.box(M.dark(), 0.7, 1.8, R * 0.18, x * R, 0.28, z * R, t, 0.08);
+    b.slab(M.light('#ff922b', 1.3), 0.1, 0.22, R * 0.13, x * (R + 0.36), 0.65, z * (R + 0.36), t);
+  }
   // Gorges : lumière continue sur les anneaux pairs, pointillée sur les impairs.
   for (const [ri, , , k] of anneaux) {
     if (k % 2 === 0) b.ring(M.light(a, 1.0), ri - R * 0.02, 0.06, 0, 0.9, 0, 160);
@@ -370,7 +395,10 @@ export function buildCore(M, e, R) {
   b.cyl(M.metal(), R * 0.06, R * 0.11, 0.6, 0, 0.9, 0, 24);
   // Cristal : coque de verre à facettes, noyau incandescent à facettes plus petit.
   b.add(M.glass(), new THREE.IcosahedronGeometry(R * 0.12, 0), 0, 1.9, 0, 0.3, 0.2, 0);
-  b.add(M.light('#dff2ff', 1.1), new THREE.IcosahedronGeometry(R * 0.05, 0), 0, 1.9, 0, 0.6, 0.4, 0);
+  b.add(M.light('#57cfff', 1.5), new THREE.IcosahedronGeometry(R * 0.07, 0), 0, 2.2, 0, 0.6, 0.4, 0);
+  for (let i = 0; i < 6; i++) {
+    b.ring(M.light('#008cff', 0.85), R * (0.16 - i * 0.022), 0.055, 0, 3 + i * 0.68, 0, 48);
+  }
   b.ring(M.light(a, 1.0), R * 0.2, 0.05, 0, 0.95, 0, 64);
   b.cyl(M.ceramic(a, 2), 0.25, 0.35, 0.4, 0, 0.9 + R * 0.21, 0, 16);
   b.cyl(M.metal(), 0.05, 0.12, 2.2 + c * 2, 0, 1.3 + R * 0.21, 0, 10);

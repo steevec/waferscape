@@ -49,6 +49,13 @@ M.parts = await loadParts(params.get('modeles') === '0' ? [] : model.models);
 document.getElementById('projet').textContent = model.project.name;
 const { city, pickables, radius, flux, rotors } = buildCity(model, M);
 scene.add(city);
+// Ombre de contact sur le fond du studio, sans masquer le dessous du disque.
+const sol = new THREE.Mesh(new THREE.PlaneGeometry(radius * 8, radius * 8),
+  new THREE.ShadowMaterial({ opacity: 0.62, side: THREE.FrontSide }));
+sol.rotation.x = -Math.PI / 2;
+sol.position.y = -1.65;
+sol.receiveShadow = true;
+scene.add(sol);
 
 // Impulsions SIMULÉES : de petites lumières filent le long des bus, de l'appelant vers l'appelé.
 // Leur couleur dit le genre d'opération, leur cadence suit une « tendance » tirée au sort par bus
@@ -98,11 +105,17 @@ const coeur = new THREE.PointLight('#bfe6ff', 14, 30, 1.6); coeur.position.set(0
 scene.fog = new THREE.Fog(FOND, radius * 3.2, radius * 6);
 
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.5, radius * 12);
-camera.position.set(radius * 1.25, radius * 1.35, radius * 1.25);
+// Inscrire la tranche entière dans le champ, même sur écran vertical.
+const recul = radius * Math.max(2.62, 4.25 / camera.aspect);
+camera.position.set(0.12, 0.45, 0.89).setLength(recul);
+camera.far = Math.max(camera.far, recul + radius * 2);
+camera.updateProjectionMatrix();
+scene.fog.near = Math.max(scene.fog.near, recul + radius * 0.85);
+scene.fog.far = scene.fog.near + radius * 3;
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
-controls.maxPolarAngle = 1.32; controls.minDistance = 6; controls.maxDistance = radius * 5;
-controls.target.set(0, 0, 0);
+controls.maxPolarAngle = 1.32; controls.minDistance = 6; controls.maxDistance = Math.max(radius * 5, recul);
+controls.target.set(0, -0.15 * radius, 0);
 if (params.get('vue') === 'proche') { camera.position.set(radius * 0.42, radius * 0.38, radius * 0.5); controls.target.set(radius * 0.08, 0, -radius * 0.05); }
 controls.update();
 
@@ -116,13 +129,13 @@ if (!LOW) {
   composer.addPass(ao);
 }
 // Seuil haut : seules les lumières émissives (bien au-delà du blanc de la céramique) diffusent un halo.
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.3, 2.8);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.27, 0.12, 2.45);
 if (params.get('bloom') !== '0') composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
 // Légende : la lumière dit le genre.
 const NOMS = { entry: 'Interface (cœur)', component: 'Composant JS', style: 'Style / gabarit', class: 'Classe PHP', functions: 'Fonctions PHP', routes: 'Routes / API', test: 'Tests', model: 'Accès aux données', table: 'Table de base' };
-document.getElementById('legende').innerHTML = Object.entries(NOMS).map(([k, n]) => `<div><i style="background:${ACCENT[k]};color:${ACCENT[k]}"></i>${n}</div>`).join('')
+document.getElementById('symboles').innerHTML = Object.entries(NOMS).map(([k, n]) => `<div><i style="background:${ACCENT[k]};color:${ACCENT[k]}"></i>${n}</div>`).join('')
   + '<div style="margin-top:8px;font-weight:600">Impulsions (simulées)</div>' + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
 
 // Survol : nom et genre de l'élément sous le curseur.
