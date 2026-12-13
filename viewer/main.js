@@ -53,7 +53,7 @@ scene.add(city);
 const sol = new THREE.Mesh(new THREE.PlaneGeometry(radius * 8, radius * 8),
   new THREE.ShadowMaterial({ opacity: 0.62, side: THREE.FrontSide }));
 sol.rotation.x = -Math.PI / 2;
-sol.position.y = -1.65;
+sol.position.y = -3.25;
 sol.receiveShadow = true;
 scene.add(sol);
 

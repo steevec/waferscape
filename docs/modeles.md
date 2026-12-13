@@ -9,6 +9,7 @@ Ces fichiers locaux sont exclus de Git.
 | `class.glb` | Classe PHP | Radiateur à ailettes |
 | `component.glb` | Composant JS | Banc mémoire |
 | `page.glb` | Page | Puce à capot |
+| `table.glb` | Table de 18 colonnes ou plus | Batterie de condensateurs |
 
 Utilise des maillages statiques, axe Y vers le haut, avec une texture de couleur
 intégrée. La visionneuse centre chaque pièce, pose sa base sur le socle et adapte

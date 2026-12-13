@@ -211,12 +211,19 @@ function turbine(b, M, e, s, r) {
   b.sphere(M.smooth(), R * 0.17, 0, H * 0.85, 0, true);
 }
 
+const tableLarge = e => e.kind === 'table' && e.features.columns >= 18;
+
+function contacts(b, M, e, s) {
+  const n = e.features.foreignKeys || 0;
+  for (let k = 0; k < n; k++) b.slab(M.metal(), 0.2, 0.1, 0.14, s / 2, 0.06, s * ((k + 1) / (n + 1) - 0.5));
+}
+
 // Table : cuve de verre sur socle, colonne lumineuse dont la hauteur suit le nombre de lignes.
 function tank(b, M, e, s, r) {
   const a = ACCENT.table, R = s * 0.4, H = 1.3 + (e.features.columns || 8) * 0.09;
   // Tables larges : quatre condensateurs. Les lignes modulent la hauteur
   // et les contacts en bord de carte matérialisent les clés étrangères.
-  if (e.features.columns >= 18) {
+  if (tableLarge(e)) {
     const rayon = s * 0.21, charge = Math.log10(1 + (e.features.rows || 0)) / 7;
     b.box(M.deep(), s, 0.22, s, 0, 0, 0);
     for (const i of [-1, 1]) for (const j of [-1, 1]) {
@@ -228,8 +235,7 @@ function tank(b, M, e, s, r) {
       b.ring(M.light(a, 0.65), rayon, 0.04, x, 0.45, z);
       for (const t of [0, Math.PI / 2]) b.slab(M.dark(), rayon * 1.3, 0.014, 0.04, x, h + 0.34, z, t);
     }
-    const n = e.features.foreignKeys || 0;
-    for (let k = 0; k < n; k++) b.slab(M.metal(), 0.2, 0.1, 0.14, s / 2, 0.06, s * ((k + 1) / (n + 1) - 0.5));
+    contacts(b, M, e, s);
     return;
   }
   b.lathe(M.ceramic(a), [[0, 0], [R * 1.28, 0], [R * 1.28, 0.3], [R * 1.12, 0.45], [R * 1.06, 0.62], [0, 0.62]], 0, 0, 0, 40);
@@ -338,7 +344,7 @@ export function buildCore(M, e, R) {
   const pts = [[0, 0.8]], anneaux = [];
   for (let k = 0; k < n; k++) {
     const ri = R * (0.24 + (0.74 * k) / n), ro = R * (0.24 + (0.74 * (k + 1)) / n) - R * 0.04;
-    const hk = 2.9 - k * (1.7 / n) + [0, 0.35, -0.1, 0.5, 0.15, 0.25][k % 6];
+    const hk = 5.2 - k * (3.1 / Math.max(1, n - 1));
     pts.push([ri, 0.8], [ri, hk - 0.3], [ri + 0.2, hk], [ro - 0.08, hk], [ro, hk - 0.12], [ro, 0.8]);
     anneaux.push([ri, ro, hk, k]);
   }
@@ -394,10 +400,12 @@ export function buildCore(M, e, R) {
   b.cyl(M.deep(), R * 0.23, R * 0.23, 0.1, 0, 0.8, 0, 48);
   b.cyl(M.metal(), R * 0.06, R * 0.11, 0.6, 0, 0.9, 0, 24);
   // Cristal : coque de verre à facettes, noyau incandescent à facettes plus petit.
-  b.add(M.glass(), new THREE.IcosahedronGeometry(R * 0.12, 0), 0, 1.9, 0, 0.3, 0.2, 0);
-  b.add(M.light('#57cfff', 1.5), new THREE.IcosahedronGeometry(R * 0.07, 0), 0, 2.2, 0, 0.6, 0.4, 0);
-  for (let i = 0; i < 6; i++) {
-    b.ring(M.light('#008cff', 0.85), R * (0.16 - i * 0.022), 0.055, 0, 3 + i * 0.68, 0, 48);
+  const centre = 5.2 + R * 0.13;
+  b.add(M.glass(), new THREE.IcosahedronGeometry(R * 0.12, 1), 0, centre, 0, 0.3, 0.2, 0);
+  b.add(M.light('#57cfff', 1.5), new THREE.IcosahedronGeometry(R * 0.06, 1), 0, centre, 0);
+  for (let i = 0; i < 9; i++) {
+    const fil = M.light(i % 3 ? '#159fff' : '#ffae4c', 0.75);
+    b.add(fil, new THREE.TorusGeometry(R * 0.195, 0.035, 6, 80), 0, centre, 0, i * 0.43, i * 0.73, 0);
   }
   b.ring(M.light(a, 1.0), R * 0.2, 0.05, 0, 0.95, 0, 64);
   b.cyl(M.ceramic(a, 2), 0.25, 0.35, 0.4, 0, 0.9 + R * 0.21, 0, 16);
@@ -409,7 +417,7 @@ export function buildCore(M, e, R) {
     const g = new Builder();
     g.add(M.metal(), new THREE.TorusGeometry(rad, 0.06, 8, 64), 0, 0, 0, Math.PI / 2, 0, 0);
     g.add(M.light(a, 0.7), new THREE.TorusGeometry(rad, 0.02, 6, 64), 0, 0.07, 0, Math.PI / 2, 0, 0);
-    const o = g.build(e); o.position.set(0, 1.75, 0); groupe.add(o); rotors.push({ obj: o, ax, v });
+    const o = g.build(e); o.position.set(0, centre, 0); groupe.add(o); rotors.push({ obj: o, ax, v });
   }
   groupe.userData.rotors = rotors;
   return groupe;
@@ -419,12 +427,13 @@ const PAR_GENRE = { class: tower, routes: domeStation, functions: rack, model: c
 
 export function buildElement(M, e, size) {
   const b = new Builder(), r = seeded(e.id);
-  const part = M.parts?.get(e.kind);
+  const part = (e.kind !== 'table' || tableLarge(e)) && M.parts?.get(e.kind);
   if (part) {
     b.box(M.deep(), size, 0.12, size, 0, 0, 0, 0, 0.06);
     for (const sign of [-1, 1]) {
       b.slab(M.light(ACCENT[e.kind]), 0.05, 0.07, size * 0.65, sign * size / 2, 0.03, 0);
     }
+    if (tableLarge(e)) contacts(b, M, e, size);
     const group = b.build(e);
     for (const template of part) {
       const mesh = template.clone();

@@ -46,7 +46,7 @@ const server = http.createServer((req, res) => {
   if (p === '/' || p === '/index.html') return serveFrom(path.join(root, 'viewer'), 'index.html', res);
   if (p === '/api/model') {
     res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache' });
-    const models = ['class', 'page', 'component'].filter(kind =>
+    const models = ['class', 'page', 'component', 'table'].filter(kind =>
       fs.existsSync(path.join(root, 'viewer', 'models', kind + '.glb')));
     return res.end(JSON.stringify({ ...getModel(), models }));
   }

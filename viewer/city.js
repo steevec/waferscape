@@ -28,12 +28,13 @@ export function buildCity(model, M) {
   ground.lathe(M.gunmetal(), [[0, -1.4], [Rw, -1.4], [Rw, 0], [0, 0]], 0, 0, 0, 180);
   // Rempart : couronne de segments blancs, chacun percé d'une fente lumineuse (bleue ou ambrée) et
   // d'une grille, couronnés d'un chemin de ronde ; c'est le bord de la carte.
-  const nSeg = Math.round((2 * Math.PI * Rw) / 11), rRem = Rw + 0.9;
-  ground.lathe(M.ceramic(), [[Rw - 0.2, -1.6], [rRem + 1.1, -1.6], [rRem + 1.25, -1.4], [rRem + 1.25, -1.0], [Rw - 0.2, -1.0]], 0, 0, 0, 200);
+  const nSeg = Math.max(12, Math.round((2 * Math.PI * Rw) / 16)), rRem = Rw + 0.9;
+  ground.lathe(M.gunmetal(), [[0, -3.2], [Rw, -3.2], [rRem + 1.1, -2.6], [rRem + 1.1, -1.0], [0, -1.0]], 0, 0, 0, 200);
+  ground.ring(M.metal(), rRem + 1.08, 0.11, 0, -2.45, 0, 200);
   for (let i = 0; i < nSeg; i++) {
     const t = ((i + 0.5) / nSeg) * Math.PI * 2, ct = Math.cos(t), st = -Math.sin(t), lg = ((2 * Math.PI * rRem) / nSeg) * 0.95, haut = i % 3 === 0 ? 2.2 : 1.7;
     ground.box(M.ceramic(), 1.9, haut + 1.0, lg, ct * rRem, -1.0, st * rRem, t, 0.12);
-    ground.box(M.ceramic(), 1.4, 0.18, lg * 0.92, ct * (rRem - 0.15), haut, st * (rRem - 0.15), t, 0.05);
+    ground.add(M.ceramic(), sectorPlate(Rw - 2.6, rRem + 0.9, t - Math.PI / nSeg, t + Math.PI / nSeg, 0.32, haut + 0.06));
     const coul = i % 3 ? '#279fff' : '#ff942e';
     for (const side of [-1, 1]) {
       const u = side * lg * 0.36;
