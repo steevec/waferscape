@@ -13,6 +13,7 @@ import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createMaterials, ACCENT } from './materials.js';
 import { buildCity } from './city.js';
 import { loadParts } from './parts.js';
+import { profile } from './variants.js';
 
 const params = new URLSearchParams(location.search);
 const LOW = params.get('q') === 'low';
@@ -136,6 +137,7 @@ composer.addPass(new OutputPass());
 // Légende : la lumière dit le genre.
 const NOMS = { entry: 'Interface (cœur)', component: 'Composant JS', style: 'Style / gabarit', class: 'Classe PHP', functions: 'Fonctions PHP', routes: 'Routes / API', test: 'Tests', model: 'Accès aux données', table: 'Table de base' };
 document.getElementById('symboles').innerHTML = Object.entries(NOMS).map(([k, n]) => `<div><i style="background:${ACCENT[k]};color:${ACCENT[k]}"></i>${n}</div>`).join('')
+  + '<div style="margin-top:8px;font-weight:600">Liens entre modules (8 barres max.)</div><div><i style="background:#39bcff"></i>Entrants</div><div><i style="background:#ff9c34"></i>Sortants</div>'
   + '<div style="margin-top:8px;font-weight:600">Impulsions (simulées)</div>' + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
 
 // Survol : nom et genre de l'élément sous le curseur.
@@ -147,6 +149,8 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   if (!hit) { info.style.display = 'none'; return; }
   const e = hit.object.userData.owner;
   info.innerHTML = `<b>${e.name}</b>${NOMS[e.kind] || e.kind} · ${e.lines} ${e.kind === 'table' ? 'colonnes' : 'lignes'} · complexité ${Math.round(e.complexity * 100)} %`;
+  const { detail } = profile(e);
+  if (detail) info.append(document.createElement('br'), detail);
   Object.assign(info.style, { display: 'block', left: ev.clientX + 14 + 'px', top: ev.clientY + 14 + 'px' });
 });
 

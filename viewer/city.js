@@ -23,6 +23,15 @@ export function buildCity(model, M) {
   const city = new THREE.Group(); const pickables = [];
   const ground = new Builder();
   const Rw = L.Rmax + 6;
+  // Les deux rangées du rempart comptent des dépendances statiques, jamais du trafic.
+  const modules = new Map(model.elements.map(e => [e.id, e.module]));
+  const counts = new Map(L.sectors.map(s => [s.module, [0, 0]]));
+  for (const link of model.links) {
+    const from = modules.get(link.from), to = modules.get(link.to);
+    if (from === to || !counts.has(from) || !counts.has(to)) continue;
+    counts.get(from)[1]++;
+    counts.get(to)[0]++;
+  }
 
   // Le wafer : disque biseauté, méplat d'orientation, couronne de broches comme une carte-mère.
   ground.lathe(M.gunmetal(), [[0, -1.4], [Rw, -1.4], [Rw, 0], [0, 0]], 0, 0, 0, 180);
@@ -45,6 +54,22 @@ export function buildCity(model, M) {
     if (i % 2) for (let q = 0; q < 5; q++) ground.slab(M.dark(), 0.06, 0.05, lg * 0.3, ct * (rRem + 0.97), 0.2 + q * 0.18, st * (rRem + 0.97), t);
   }
 
+  // Peignes lumineux au bord de chaque secteur.
+  for (const s of L.sectors) {
+    const mid = (s.t0 + s.t1) / 2;
+    const pitch = Math.min(1.15, (s.t1 - s.t0) * rRem / 18);
+    for (const [row, count] of counts.get(s.module).entries()) {
+      const sign = row ? 1 : -1;
+      const lit = M.light(row ? '#ff9c34' : '#39bcff', 0.9);
+      for (let i = 0; i < Math.min(8, count); i++) {
+        const t = mid + sign * (i + 0.7) * pitch / rRem;
+        const x = (Rw - 0.95) * Math.cos(t), z = -(Rw - 0.95) * Math.sin(t);
+        const h = 2.5 + Math.min(1.8, count * 0.12);
+        ground.box(M.gunmetal(), 2.3, h, pitch * 0.8, x, 0, z, t, 0.08);
+        ground.slab(lit, 1.5, 0.06, pitch * 0.38, x, h, z, t);
+      }
+    }
+  }
   // Boulevards : un entre le cœur et le premier anneau, puis entre chaque couche.
   const routes = [L.R0 + L.ROAD / 2, ...L.rings.slice(0, -1).map((g) => g.Rb + L.ROAD / 2), L.Rmax + L.ROAD / 2];
   for (const r of routes) {

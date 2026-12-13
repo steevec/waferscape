@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ACCENT, niveauDe } from './materials.js';
+import { profile } from './variants.js';
 
 export function seeded(str) {
   let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
@@ -427,13 +428,14 @@ const PAR_GENRE = { class: tower, routes: domeStation, functions: rack, model: c
 
 export function buildElement(M, e, size) {
   const b = new Builder(), r = seeded(e.id);
-  const part = (e.kind !== 'table' || tableLarge(e)) && M.parts?.get(e.kind);
+  const { key, base } = profile(e);
+  const part = M.parts?.get(key) || M.parts?.get(base);
   if (part) {
     b.box(M.deep(), size, 0.12, size, 0, 0, 0, 0, 0.06);
     for (const sign of [-1, 1]) {
       b.slab(M.light(ACCENT[e.kind]), 0.05, 0.07, size * 0.65, sign * size / 2, 0.03, 0);
     }
-    if (tableLarge(e)) contacts(b, M, e, size);
+    if (e.kind === 'table') contacts(b, M, e, size);
     const group = b.build(e);
     for (const template of part) {
       const mesh = template.clone();

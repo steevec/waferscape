@@ -23,7 +23,7 @@ export async function loadParts(kinds = []) {
         const mat = obj.material;
         mat.metalness = 0.38;
         mat.roughness = 0.48;
-        mat.emissive.set(ACCENT[kind]);
+        mat.emissive.set(ACCENT[kind.split('_')[0]]);
         mat.emissiveMap = mat.map;
         mat.emissiveIntensity = 0.22;
         const mesh = new THREE.Mesh(geo, mat);

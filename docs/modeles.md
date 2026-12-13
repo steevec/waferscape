@@ -19,3 +19,17 @@ augmente avec le nombre d’exemplaires.
 
 Une pièce absente ou illisible garde son bâtiment procédural. Pour comparer à
 cadrage identique, ouvre `/?vue=proche` puis `/?vue=proche&modeles=0`.
+
+## Variantes liées au code
+
+La première règle satisfaite dans `viewer/variants.js` donne le nom de la pièce.
+Par exemple, une classe avec des appels externes prend `class_api`, même si
+elle contient aussi du SQL. Le survol indique la mesure déterminante.
+Le serveur cherche d’abord `viewer/models/<nom>.glb`, puis
+`assets-src/variantes/<nom>/<nom>_trellis.glb`. Recharge la page après une
+génération. Sans variante exploitable, le modèle générique reste disponible,
+puis la géométrie procédurale. Les pièces ne sont pas incluses dans Git.
+
+Sur le bord de chaque secteur, une barre bleue représente un lien entrant
+et une barre ambre un lien sortant entre modules, jusqu’à huit par sens.
+Ces compteurs décrivent les dépendances du modèle. Les impulsions restent simulées.

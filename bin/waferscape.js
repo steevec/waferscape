@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { generateDemo } from '../demo/generate-demo.js';
+import { profile, variants } from '../viewer/variants.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 // three se résout là où npm l'a posé (à côté de nous, ou remonté par npx) : on part de son point d'entrée.
@@ -24,6 +25,11 @@ const port = Number(val('--port', 4173));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream' };
 
 let model = null;
+function modelPath(name) {
+  const local = path.join(root, 'viewer', 'models', name + '.glb');
+  if (!variants.includes(name) || fs.existsSync(local)) return local;
+  return path.join(root, 'assets-src', 'variantes', name, name + '_trellis.glb');
+}
 function getModel() {
   if (!model) model = generateDemo({ seed: Number(val('--seed', 7)) });
   return model;
@@ -46,10 +52,14 @@ const server = http.createServer((req, res) => {
   if (p === '/' || p === '/index.html') return serveFrom(path.join(root, 'viewer'), 'index.html', res);
   if (p === '/api/model') {
     res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache' });
-    const models = ['class', 'page', 'component', 'table'].filter(kind =>
-      fs.existsSync(path.join(root, 'viewer', 'models', kind + '.glb')));
+    const models = [...new Set(getModel().elements.flatMap(e => {
+      const { key, base } = profile(e);
+      return [key, base];
+    }))].filter(name => name && fs.existsSync(modelPath(name)));
     return res.end(JSON.stringify({ ...getModel(), models }));
   }
+  const variant = p.match(/^\/viewer\/models\/([a-z_]+)\.glb$/)?.[1];
+  if (variants.includes(variant)) return serveFrom(root, path.relative(root, modelPath(variant)), res);
   if (p.startsWith('/viewer/')) return serveFrom(path.join(root, 'viewer'), p.slice(8), res);
   if (p.startsWith('/three/')) return serveFrom(threeRoot, p.slice(7), res);
   res.writeHead(404); res.end('not found');
