@@ -3,6 +3,7 @@
 //   waferscape --demo            ville de démonstration (données synthétiques)
 //   waferscape --port 4173       port d'écoute (défaut 4173)
 //   waferscape --no-open         ne pas ouvrir le navigateur
+//   waferscape --arret-seul      s'arrête quand plus aucune page n'est ouverte (lanceur scripts/demo-windows.vbs)
 // L'analyse d'un vrai dossier (waferscape <dossier>) arrive avec l'analyseur (phase 2).
 import http from 'node:http';
 import fs from 'node:fs';
@@ -11,6 +12,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { generateDemo } from '../demo/generate-demo.js';
+import { createVeille, ecouter } from './ecoute.js';
 import { profile, variants } from '../viewer/variants.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -28,6 +30,8 @@ if (!/^\d{1,5}$/.test(argPort) || Number(argPort) > 65535) {
   process.exit(2);
 }
 const port = Number(argPort);
+// Arrêt seul : option du lanceur Windows, qui n'a pas de fenêtre pour arrêter le serveur.
+const veille = opt('--arret-seul') ? createVeille(90000) : null;
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream' };
 
@@ -77,8 +81,9 @@ const server = http.createServer((req, res) => {
       const { key, base } = profile(e);
       return [key, base];
     }))].filter(name => name && fs.existsSync(modelPath(name)));
-    return res.end(JSON.stringify({ ...getModel(), models }));
+    return res.end(JSON.stringify({ ...getModel(), models, ...(veille ? { arretSeul: true } : {}) }));
   }
+  if (p === '/api/flux' && veille) return veille.tenir(res);
   const variant = p.match(/^\/viewer\/models\/([a-z_]+)\.glb$/)?.[1];
   if (variants.includes(variant)) return serveFrom(root, path.relative(root, modelPath(variant)), res);
   if (p.startsWith('/viewer/')) return serveFrom(path.join(root, 'viewer'), p.slice(8), res);
@@ -87,18 +92,13 @@ const server = http.createServer((req, res) => {
   } catch (err) { console.error('Requète non servie (500) :', err); refuser(res, 500, 'erreur interne du serveur'); }
 });
 
-const url = `http://127.0.0.1:${port}/`;
-function ouvrir() {
+function ouvrir(url) {
   if (opt('--no-open')) return;
   const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
   spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true, windowsHide: true }).unref();
 }
-// Un deuxième lancement ne plante pas sur un port occupé : il rouvre la page déjà servie.
-server.on('error', (err) => {
-  if (err.code === 'EADDRINUSE') { console.log(`Waferscape tourne déjà : ${url}`); ouvrir(); setTimeout(() => process.exit(0), 500); return; }
-  throw err;
-});
-server.listen(port, '127.0.0.1', () => {
-  console.log(`Waferscape : ${url}${opt('--demo') ? ' (démo)' : ''}`);
-  ouvrir();
-});
+// Un port occupé ne plante pas : un autre Waferscape → on rouvre sa page ; autre chose → message (bin/ecoute.js).
+const url = await ecouter(server, { port, ouvrir });
+veille?.demarrer();
+console.log(`Waferscape : ${url}${opt('--demo') ? ' (démo)' : ''}`);
+ouvrir(url);

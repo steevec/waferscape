@@ -46,6 +46,8 @@ scene.environmentIntensity = Number(params.get('env') || 0.42);
 
 const M = createMaterials(renderer);
 const model = await (await fetch('/api/model')).json();
+// Lancé par le lanceur Windows (scripts/demo-windows.vbs) : le serveur caché s'arrête quand cette connexion se ferme.
+if (model.arretSeul) new EventSource('/api/flux');
 M.parts = await loadParts(params.get('modeles') === '0' ? [] : model.models);
 document.getElementById('projet').textContent = model.project?.name || 'Projet sans nom';
 const { city, pickables, radius, flux, rotors, layout } = buildCity(model, M);
