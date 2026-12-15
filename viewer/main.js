@@ -141,18 +141,33 @@ document.getElementById('symboles').innerHTML = Object.entries(NOMS).map(([k, n]
   + '<div style="margin-top:8px;font-weight:600">Impulsions (simulées)</div>' + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
 
 // Survol : nom et genre de l'élément sous le curseur.
+// L'infobulle se place côté curseur + 14 px, passe de l'autre côté du curseur si elle sortirait
+// de la fenêtre, et reste collée à la marge si elle est plus large que l'espace disponible.
 const ray = new THREE.Raycaster(), souris = new THREE.Vector2(), info = document.getElementById('info');
+const masquerInfo = () => { info.style.display = 'none'; };
+const placerInfo = (clientX, clientY) => {
+  const MARGE = 8, largeur = info.offsetWidth, hauteur = info.offsetHeight;
+  const x = clientX + 14 + largeur > innerWidth - MARGE ? clientX - 14 - largeur : clientX + 14;
+  const y = clientY + 14 + hauteur > innerHeight - MARGE ? clientY - 14 - hauteur : clientY + 14;
+  Object.assign(info.style, { left: Math.max(MARGE, x) + 'px', top: Math.max(MARGE, y) + 'px' });
+};
 renderer.domElement.addEventListener('pointermove', (ev) => {
   souris.set((ev.clientX / innerWidth) * 2 - 1, -(ev.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(souris, camera);
   const hit = ray.intersectObjects(pickables, false).find((h) => h.object.userData.owner);
-  if (!hit) { info.style.display = 'none'; return; }
+  if (!hit) { masquerInfo(); return; }
   const e = hit.object.userData.owner;
   info.innerHTML = `<b>${e.name}</b>${NOMS[e.kind] || e.kind} · ${e.lines} ${e.kind === 'table' ? 'colonnes' : 'lignes'} · complexité ${Math.round(e.complexity * 100)} %`;
   const { detail } = profile(e);
   if (detail) info.append(document.createElement('br'), detail);
-  Object.assign(info.style, { display: 'block', left: ev.clientX + 14 + 'px', top: ev.clientY + 14 + 'px' });
+  // Affichée d'abord : sa taille ne se mesure qu'une fois rendue.
+  info.style.display = 'block';
+  placerInfo(ev.clientX, ev.clientY);
 });
+// La légende recouvre le canevas : le curseur y entre sans qu'aucun événement n'atteigne le canevas.
+// Le masquage se fait donc aussi à la sortie du canevas (légende, bord de la fenêtre).
+renderer.domElement.addEventListener('pointerleave', masquerInfo);
+document.getElementById('legende').addEventListener('pointerenter', masquerInfo);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
