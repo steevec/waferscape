@@ -19,6 +19,13 @@ const params = new URLSearchParams(location.search);
 const LOW = params.get('q') === 'low';
 const host = document.getElementById('scene');
 
+// Un démarrage impossible dit sa cause : ce message s'affiche dans l'écran de chargement
+// (la garde de index.html), au lieu de laisser « WAFERSCAPE » figé avec l'erreur en console.
+class DemarrageImpossible extends Error {}
+// Sans WebGL 2 (bureau distant, vieux portable), three.js lève une erreur opaque : on la nomme.
+const sonde = document.createElement('canvas');
+if (!sonde.getContext('webgl2')) throw new DemarrageImpossible('WAFERSCAPE : WebGL 2 indisponible dans ce navigateur');
+
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 renderer.setSize(innerWidth, innerHeight);
@@ -45,7 +52,10 @@ try {
 scene.environmentIntensity = Number(params.get('env') || 0.42);
 
 const M = createMaterials(renderer);
-const model = await (await fetch('/api/model')).json();
+// Page ouverte hors de bin/waferscape.js : le modèle manque, on le dit au lieu d'un « fetch » muet.
+const reponseModele = await fetch('/api/model');
+if (!reponseModele.ok) throw new DemarrageImpossible(`fetch de /api/model refusé (réponse ${reponseModele.status}) : ouvre la page par npm run demo`);
+const model = await reponseModele.json();
 // Lancé par le lanceur Windows (scripts/demo-windows.vbs) : le serveur caché s'arrête quand cette connexion se ferme.
 if (model.arretSeul) new EventSource('/api/flux');
 M.parts = await loadParts(params.get('modeles') === '0' ? [] : model.models);

@@ -17,7 +17,94 @@
   #info b { display:block; }
   .etiquette-module { padding:4px 10px; font-size:12px; font-weight:600; letter-spacing:.32em; text-transform:uppercase; color:#3a414a; background:rgba(255,255,255,.78); border:1px solid rgba(255,255,255,.95); border-radius:999px; box-shadow:0 4px 14px rgba(40,50,70,.14); }
   #chargement { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; letter-spacing:.4em; font-size:12px; color:#7a838e; }
+  #chargement .panneau { max-width:560px; padding:24px 28px; text-align:left; letter-spacing:normal; font-size:14px; line-height:1.55; color:#dfe6ee; background:rgba(30,36,44,.88); border:1px solid rgba(120,170,220,.25); border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,.35); }
+  #chargement h1 { margin:0 0 10px; font-size:18px; font-weight:600; letter-spacing:normal; }
+  #chargement p { margin:8px 0; }
+  #chargement a { color:#8fc9ff; }
+  #chargement details { margin-top:12px; font-size:12px; color:#9aa4b0; }
+  #chargement summary { cursor:pointer; }
+  #chargement pre { margin:8px 0 0; font-size:11px; white-space:pre-wrap; max-height:200px; overflow:auto; color:#7a838e; }
 </style>
+<script>
+  // Garde de démarrage : l'écran « WAFERSCAPE » ne reste jamais figé sans explication.
+  // Script classique placé avant le module : il reste actif quand main.js ne se charge pas.
+  // Sans effet tant que tout va bien : il n'écrit que dans #chargement, que main.js retire au troisième rendu.
+  (function () {
+    const DELAI = 20000; // ms : au-delà, on dit « encore en chargement » (la ville met ≈ 2 s à se construire sur une machine rapide)
+    const adresse = new URL(location.href);
+    const basseQualite = adresse.searchParams.get('q') === 'low';
+    let minuteur = null;
+
+    // conseil : propose la qualité réduite ; parade : une ligne de plus, quand il y a mieux à essayer.
+    function montrer(titre, cause, detail, conseil, parade) {
+      clearTimeout(minuteur);
+      const zone = document.getElementById('chargement');
+      if (!zone || zone.dataset.message) return;
+      zone.dataset.message = '1';
+      const panneau = document.createElement('div');
+      panneau.className = 'panneau';
+      const h = document.createElement('h1'), c = document.createElement('p');
+      h.textContent = titre;
+      c.textContent = cause;
+      panneau.append(h, c);
+      if (parade) { const p = document.createElement('p'); p.textContent = parade; panneau.append(p); }
+      if (conseil) {
+        const p = document.createElement('p');
+        if (basseQualite) p.textContent = 'La qualité réduite (?q=low) est déjà active.';
+        else {
+          const lien = document.createElement('a');
+          adresse.searchParams.set('q', 'low');
+          lien.href = adresse.href;
+          lien.textContent = adresse.href;
+          p.append('Machine modeste ? Essaie la qualité réduite : ', lien);
+        }
+        panneau.append(p);
+      }
+      if (detail) {
+        const repli = document.createElement('details'), resume = document.createElement('summary'), pre = document.createElement('pre');
+        resume.textContent = 'Détail technique';
+        pre.textContent = detail;
+        repli.append(resume, pre);
+        panneau.append(repli);
+      }
+      zone.replaceChildren(panneau);
+    }
+
+    function nommer(err) {
+      const message = String((err && (err.message || err.reason?.message)) || '');
+      if (/WEBGL|WebGL/i.test(message)) {
+        return ['Waferscape ne peut pas démarrer', 'Ce navigateur ne propose pas WebGL 2, dont la ville a besoin pour se dessiner (bureau distant, vieux matériel, accélération graphique désactivée).',
+          message, false, 'Essaie un autre navigateur, ou active l’accélération matérielle dans ses réglages.'];
+      }
+      if (/fetch/i.test(message)) {
+        return ['Waferscape ne peut pas démarrer', 'La ville n’est pas disponible : /api/model ne répond pas. Ouvre la page par son serveur (npm run demo, ou scripts/demo-windows.vbs sous Windows), pas comme un fichier.', message];
+      }
+      return ['Waferscape n’a pas pu démarrer', 'Une erreur inattendue est survenue pendant le chargement. Le détail replié dit laquelle.', message + (err?.stack ? '\n' + err.stack : '')];
+    }
+
+    // Script ou module impossible à charger : la page n'est pas servie par bin/waferscape.js
+    // (viewer/index.html ouvert seul, ou derrière un autre serveur). L'événement n'a pas de message.
+    const sansModules = () => ['Waferscape ne peut pas démarrer',
+      'La visionneuse n’a pas pu charger ses fichiers (three.js). Ouvre la page par son serveur : npm run demo (ou scripts/demo-windows.vbs sous Windows), puis l’adresse qu’il affiche (http://127.0.0.1:4173/ par défaut) — et non le fichier viewer/index.html.',
+      'Chargement impossible de ' + (location.protocol === 'file:' ? '/viewer/main.js et de ses imports' : 'un script ou module de la page')];
+
+    addEventListener('error', (ev) => {
+      if (ev.message) montrer(...nommer(ev.error || ev));
+      else if (ev.target && ev.target !== window && ev.target.tagName) {
+        const [t, c] = sansModules();
+        montrer(t, c, 'Chargement impossible de ' + (ev.target.src || ev.target.href || ev.target.tagName));
+      }
+    }, true);
+    // main.js est un module avec des await de haut niveau : un échec remonte ici, pas en « error ».
+    addEventListener('unhandledrejection', (ev) => montrer(...nommer(ev.reason)));
+    // Ni erreur ni ville au bout du délai : on ne déclare pas un échec, on dit que ça charge encore.
+    minuteur = setTimeout(() => {
+      if (window.__waferscape) return;
+      if (location.protocol === 'file:') return montrer(...sansModules());
+      montrer('Waferscape charge encore la ville', 'La construction prend du temps sur une machine modeste. Sans nouvelle après une minute, recharge la page (F5).', '', true);
+    }, DELAI);
+  })();
+</script>
 <script type="importmap">
 { "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }
 </script>
