@@ -60,15 +60,15 @@ function refuser(res, code, texte) {
   res.end(texte);
 }
 
-// Une requète mal formée reçoit une réponse 4xx et le serveur continue : ni l'analyse de l'adresse,
+// Une requête mal formée reçoit une réponse 4xx et le serveur continue : ni l'analyse de l'adresse,
 // ni l'aiguillage ne doivent l'arrêter. Le journal ne reprend pas l'adresse demandée (caractères
 // de contrôle) mais la raison du refus.
 const server = http.createServer((req, res) => {
   let p;
   try { p = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
-  catch (err) { console.error(`Requète refusée (400) : ${err.message}`); return refuser(res, 400, 'requète invalide'); }
+  catch (err) { console.error(`Requète refusée (400) : ${err.message}`); return refuser(res, 400, 'requête invalide'); }
   // Un octet nul dans le chemin fait jeter fs.readFile au lieu de répondre « introuvable ».
-  if (p.includes('\0')) { console.error('Requète refusée (400) : octet nul dans le chemin'); return refuser(res, 400, 'requète invalide'); }
+  if (p.includes('\0')) { console.error('Requète refusée (400) : octet nul dans le chemin'); return refuser(res, 400, 'requête invalide'); }
   try {
   if (p === '/' || p === '/index.html') return serveFrom(path.join(root, 'viewer'), 'index.html', res);
   if (p === '/api/model') {

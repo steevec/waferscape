@@ -171,7 +171,7 @@ test('serveur : une adresse mal formée reçoit 400 et le serveur continue', { t
     assert.match(await demanderBrut(s.port, '//['), /^HTTP\/1\.1 400/, 'adresse illisible pour la classe URL');
     assert.equal(await demander(s.port, '/viewer/..%5c..%5cpackage.json'), 403, 'sortie du dossier toujours refusée');
     assert.equal(await demander(s.port, '/viewer/inconnu.js'), 404);
-    assert.equal(await demander(s.port, '/'), 200, 'la page est servie après les requètes refusées');
+    assert.equal(await demander(s.port, '/'), 200, 'la page est servie après les requêtes refusées');
     assert.equal(await demander(s.port, '/api/model'), 200);
     // Les journaux du processus arrivent par un tube, après les réponses.
     for (const limite = Date.now() + 3000; !/\(400\) : Invalid URL/.test(s.erreurs) && Date.now() < limite;) await PAUSE(50);
