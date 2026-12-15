@@ -159,6 +159,13 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
 });
 
+// Ville statique : la carte d'ombre est calculée une seule fois. Sans cela three.js la redessine
+// à chaque renderer.render, soit deux fois par image (passe principale + occlusion ambiante).
+// needsUpdate se pose ici, scène construite : plus tôt, un rendu intermédiaire (PMREM) le consommerait.
+// Tout ce qui bouge (anneaux du gyroscope, impulsions) ne projette pas d'ombre.
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+
 let images = 0, avant = performance.now();
 renderer.setAnimationLoop(() => {
   const maintenant = performance.now(), dt = Math.min(0.1, (maintenant - avant) / 1000); avant = maintenant;

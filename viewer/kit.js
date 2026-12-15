@@ -418,7 +418,9 @@ export function buildCore(M, e, R) {
     const g = new Builder();
     g.add(M.metal(), new THREE.TorusGeometry(rad, 0.06, 8, 64), 0, 0, 0, Math.PI / 2, 0, 0);
     g.add(M.light(a, 0.7), new THREE.TorusGeometry(rad, 0.02, 6, 64), 0, 0.07, 0, Math.PI / 2, 0, 0);
-    const o = g.build(e); o.position.set(0, centre, 0); groupe.add(o); rotors.push({ obj: o, ax, v });
+    const o = g.build(e); o.position.set(0, centre, 0);
+    // Carte d'ombre figée au premier rendu (main.js) : une pièce qui tourne n'y projette rien.
+    o.traverse((m) => { if (m.isMesh) m.castShadow = false; }); groupe.add(o); rotors.push({ obj: o, ax, v });
   }
   groupe.userData.rotors = rotors;
   return groupe;
