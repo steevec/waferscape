@@ -20,7 +20,14 @@ const threeRoot = path.dirname(path.dirname(createRequire(import.meta.url).resol
 const args = process.argv.slice(2);
 const opt = (name) => args.includes(name);
 const val = (name, def) => { const i = args.indexOf(name); return i >= 0 && args[i + 1] ? args[i + 1] : def; };
-const port = Number(val('--port', 4173));
+// Port d'écoute : entier de 0 à 65535. Une valeur aberrante s'explique en une ligne au lieu de
+// sortir une pile d'appels (code de sortie 2 : erreur d'utilisation).
+const argPort = String(val('--port', 4173)).trim();
+if (!/^\d{1,5}$/.test(argPort) || Number(argPort) > 65535) {
+  console.error(`Port invalide : « ${argPort} » (entier de 0 à 65535 attendu).`);
+  process.exit(2);
+}
+const port = Number(argPort);
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream' };
 
@@ -46,9 +53,23 @@ function serveFrom(base, rel, res) {
   });
 }
 
+// Réponse courte en clair, pour les refus et les erreurs.
+function refuser(res, code, texte) {
+  if (res.headersSent) return res.end();
+  res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end(texte);
+}
+
+// Une requète mal formée reçoit une réponse 4xx et le serveur continue : ni l'analyse de l'adresse,
+// ni l'aiguillage ne doivent l'arrêter. Le journal ne reprend pas l'adresse demandée (caractères
+// de contrôle) mais la raison du refus.
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  const p = decodeURIComponent(url.pathname);
+  let p;
+  try { p = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
+  catch (err) { console.error(`Requète refusée (400) : ${err.message}`); return refuser(res, 400, 'requète invalide'); }
+  // Un octet nul dans le chemin fait jeter fs.readFile au lieu de répondre « introuvable ».
+  if (p.includes('\0')) { console.error('Requète refusée (400) : octet nul dans le chemin'); return refuser(res, 400, 'requète invalide'); }
+  try {
   if (p === '/' || p === '/index.html') return serveFrom(path.join(root, 'viewer'), 'index.html', res);
   if (p === '/api/model') {
     res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache' });
@@ -63,6 +84,7 @@ const server = http.createServer((req, res) => {
   if (p.startsWith('/viewer/')) return serveFrom(path.join(root, 'viewer'), p.slice(8), res);
   if (p.startsWith('/three/')) return serveFrom(threeRoot, p.slice(7), res);
   res.writeHead(404); res.end('not found');
+  } catch (err) { console.error('Requète non servie (500) :', err); refuser(res, 500, 'erreur interne du serveur'); }
 });
 
 const url = `http://127.0.0.1:${port}/`;

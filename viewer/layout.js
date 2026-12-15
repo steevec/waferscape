@@ -6,6 +6,18 @@
 // tourné de θ autour de y regarde vers l'extérieur (sa face +x pointe à l'opposé du centre).
 export const RING_LAYERS = ['front', 'server', 'data', 'database'];
 
+// Un élément incomplet reste affichable : trait non numérique ou négatif retiré, `lines` absent -> 0,
+// `complexity` absente -> 0.5 (bâtiment à demi chargé), module et couche absents nommés. Rendu tel
+// quel s'il est déjà complet (même objet) ; rendu null si l'entrée n'est pas un élément.
+export function completer(e) {
+  if (!e || typeof e !== 'object') return null;
+  const brut = e.features && typeof e.features === 'object' ? Object.entries(e.features) : [];
+  const traits = Object.fromEntries(brut.filter(([, v]) => Number.isFinite(v) && v >= 0));
+  const nombre = (v, def) => (Number.isFinite(v) && v >= 0 ? v : def);
+  const c = { ...e, features: traits, id: e.id ?? '', lines: nombre(e.lines, 0), complexity: nombre(e.complexity, 0.5), module: e.module || 'sans module', layer: e.layer || 'sans couche' };
+  return ['features', 'id', 'lines', 'complexity', 'module', 'layer'].every((k) => c[k] === e[k]) ? e : c;
+}
+
 // Côté de l'emprise au sol d'un élément.
 export function footprint(e) {
   if (e.kind === 'table') return 2.1 + (e.features.columns || 8) * 0.11;
@@ -15,25 +27,38 @@ export function footprint(e) {
 }
 
 export function layoutRadial(model) {
-  const core = model.elements.find((e) => e.layer === 'interface');
+  const elements = [], ignores = [];
+  (Array.isArray(model.elements) ? model.elements : []).forEach((e, i) => {
+    const c = completer(e);
+    if (c) elements.push(c); else ignores.push(`l'entrée n°${i + 1} n'est pas un élément`);
+  });
+  // Cœur : la première interface ; les suivantes ont leur anneau, juste autour du cœur.
+  const core = elements.find((e) => e.layer === 'interface');
   const R0 = core ? 13 + core.complexity * 6 : 8;
   const ROAD = 3.6, AVENUE = 2.4, PAD = 0.7;
-  const modules = model.modules.slice();
-  const items = model.elements.filter((e) => e.layer !== 'interface').map((e) => ({ e, s: footprint(e) }));
+  const items = elements.filter((e) => e !== core).map((e) => ({ e, s: footprint(e) }));
+  // Tout module porté par un élément a son secteur, même absent de `modules`.
+  const modules = [...new Set([...(Array.isArray(model.modules) ? model.modules : []), ...items.map((it) => it.e.module)])];
 
   // Poids angulaire d'un module = emprise totale de ses éléments, tous anneaux confondus.
   const poids = new Map(modules.map((m) => [m, 0]));
   for (const it of items) poids.set(it.e.module, (poids.get(it.e.module) || 0) + (it.s + PAD) ** 2);
-  const total = [...poids.values()].reduce((a, b) => a + b, 0);
+  const total = [...poids.values()].reduce((a, b) => a + b, 0) || 1;
   const sectors = []; let t = 0;
   for (const m of modules) { const span = (poids.get(m) / total) * Math.PI * 2; sectors.push({ module: m, t0: t, t1: t + span }); t += span; }
-  const sectorOf = new Map(sectors.map((s) => [s.module, s]));
+
+  // Ordre des anneaux : celui déclaré par le modèle, sinon l'ordre de référence. Les interfaces
+  // surnuméraires viennent en premier ; une couche inconnue (absente de la déclaration) est ajoutée
+  // à la suite, dans son ordre d'apparition : aucun élément n'est laissé de côté.
+  const declarees = Array.isArray(model.layers) ? model.layers : RING_LAYERS;
+  const couches = [...new Set(items.map((it) => it.e.layer))];
+  const ordre = [...new Set([...couches.filter((l) => l === 'interface'), ...declarees, ...couches])];
 
   // Chaque anneau est rempli secteur par secteur, en rangées concentriques (rangement en étagères
   // dans le repère déroulé arc × rayon) ; sa profondeur est celle du secteur le plus chargé.
   const rings = []; const placed = [];
   let Ra = R0 + ROAD;
-  for (const layer of RING_LAYERS) {
+  for (const layer of ordre) {
     const dans = items.filter((it) => it.e.layer === layer);
     if (!dans.length) continue;
     let profondeur = 0; const parSecteur = [];
@@ -62,5 +87,9 @@ export function layoutRadial(model) {
   }
   for (const p of placed) { p.x = p.r * Math.cos(p.theta); p.z = -p.r * Math.sin(p.theta); }
   const Rmax = rings.length ? rings[rings.length - 1].Rb : R0;
-  return { R0, ROAD, AVENUE, rings, sectors, sectorOf, placed, Rmax, core };
+  // Filet : tout élément que la disposition n'a pas placé (ni en bâtiment, ni en cœur) est nommé,
+  // pour que la visionneuse le dise au lieu de le perdre en silence.
+  const poses = new Set(placed.map((p) => p.e)); if (core) poses.add(core);
+  for (const e of elements) if (!poses.has(e)) ignores.push(e.name || e.id || e.kind || 'élément sans nom');
+  return { R0, ROAD, AVENUE, rings, sectors, placed, ignores, Rmax, core };
 }

@@ -47,8 +47,10 @@ scene.environmentIntensity = Number(params.get('env') || 0.42);
 const M = createMaterials(renderer);
 const model = await (await fetch('/api/model')).json();
 M.parts = await loadParts(params.get('modeles') === '0' ? [] : model.models);
-document.getElementById('projet').textContent = model.project.name;
-const { city, pickables, radius, flux, rotors } = buildCity(model, M);
+document.getElementById('projet').textContent = model.project?.name || 'Projet sans nom';
+const { city, pickables, radius, flux, rotors, layout } = buildCity(model, M);
+// Ce que la disposition n'a pas pu placer ne disparaît pas en silence.
+if (layout.ignores.length) console.warn(`Waferscape : ${layout.ignores.length} élément(s) non placé(s) — ${layout.ignores.join(' ; ')}`);
 scene.add(city);
 // Ombre de contact sur le fond du studio, sans masquer le dessous du disque.
 const sol = new THREE.Mesh(new THREE.PlaneGeometry(radius * 8, radius * 8),
@@ -157,7 +159,9 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   const hit = ray.intersectObjects(pickables, false).find((h) => h.object.userData.owner);
   if (!hit) { masquerInfo(); return; }
   const e = hit.object.userData.owner;
-  info.innerHTML = `<b>${e.name}</b>${NOMS[e.kind] || e.kind} · ${e.lines} ${e.kind === 'table' ? 'colonnes' : 'lignes'} · complexité ${Math.round(e.complexity * 100)} %`;
+  // Construite nœud par nœud : le nom vient du projet analysé et ne doit jamais être lu comme du HTML.
+  const nom = document.createElement('b'); nom.textContent = e.name || e.id || e.kind;
+  info.replaceChildren(nom, `${NOMS[e.kind] || e.kind} · ${e.lines} ${e.kind === 'table' ? 'colonnes' : 'lignes'} · complexité ${Math.round(e.complexity * 100)} %`);
   const { detail } = profile(e);
   if (detail) info.append(document.createElement('br'), detail);
   // Affichée d'abord : sa taille ne se mesure qu'une fois rendue.

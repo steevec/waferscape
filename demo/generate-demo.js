@@ -7,6 +7,9 @@
 //   Element = { id, name, path, layer, module, kind, lines, complexity (0..1), features: {...} }
 //   layer : interface | front | server | data | database
 //   kind  : entry | page | component | style | class | functions | routes | test | model | table
+//   Un élément incomplet s'affiche quand même : lines, complexity, features, module et nom absents
+//   reçoivent un défaut (viewer/layout.js, completer). Une couche absente de layers a son anneau après
+//   les autres, et une seconde interface a le sien autour du cœur.
 
 export const LAYERS = ['interface', 'front', 'server', 'data', 'database'];
 

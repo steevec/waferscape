@@ -9,6 +9,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ACCENT, niveauDe } from './materials.js';
 import { profile } from './variants.js';
+import { completer } from './layout.js';
 
 export function seeded(str) {
   let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
@@ -102,15 +103,6 @@ function roofModules(b, M, r, n, w, d, y, accent) {
       b.box(M.ceramic(), sx * 0.6, 0.35, sz * 0.6, x, y, z, 0, 0.04);
       b.slab(M.light(accent), sx * 0.5, 0.05, sz * 0.5, x, y + 0.35, z);
     }
-  }
-}
-
-// Panneaux rapportés sur les façades (bâtiments complexes : la coque se charge de modules).
-function facadeModules(b, M, r, n, w, d, h0, h1) {
-  for (let i = 0; i < n; i++) {
-    const face = Math.floor(r() * 3), pw = 0.3 + r() * 0.6, ph = 0.3 + r() * 0.9, y = h0 + r() * (h1 - h0 - ph);
-    if (face === 0) b.box(M.ceramic(), 0.12, ph, pw, w / 2 + 0.04, y, (r() - 0.5) * (d - pw), 0, 0.03);
-    else b.box(M.ceramic(), pw, ph, 0.12, (r() - 0.5) * (w - pw), y, (face === 1 ? 1 : -1) * (d / 2 + 0.04), 0, 0.03);
   }
 }
 
@@ -340,6 +332,7 @@ export function substrate(b, M, x, y, z, t, r, k = 1) {
 }
 
 export function buildCore(M, e, R) {
+  e = completer(e); // appels directs (hors disposition) : un élément incomplet reste constructible
   const b = new Builder(), r = seeded(e.id), a = ACCENT.entry, c = e.complexity;
   const n = 2 + Math.round(c * 1.5);
   const pts = [[0, 0.8]], anneaux = [];
@@ -429,6 +422,7 @@ export function buildCore(M, e, R) {
 const PAR_GENRE = { class: tower, routes: domeStation, functions: rack, model: chip, test: turbine, table: tank, page: pavilion, component: pavilion, style: pavilion };
 
 export function buildElement(M, e, size) {
+  e = completer(e); // appels directs (hors disposition) : un élément incomplet reste constructible
   const b = new Builder(), r = seeded(e.id);
   const { key, base } = profile(e);
   const part = M.parts?.get(key) || M.parts?.get(base);

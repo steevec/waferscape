@@ -24,9 +24,9 @@ export function buildCity(model, M) {
   const ground = new Builder();
   const Rw = L.Rmax + 6;
   // Les deux rangées du rempart comptent des dépendances statiques, jamais du trafic.
-  const modules = new Map(model.elements.map(e => [e.id, e.module]));
+  const modules = new Map((model.elements || []).map(e => [e.id, e.module]));
   const counts = new Map(L.sectors.map(s => [s.module, [0, 0]]));
-  for (const link of model.links) {
+  for (const link of model.links || []) {
     const from = modules.get(link.from), to = modules.get(link.to);
     if (from === to || !counts.has(from) || !counts.has(to)) continue;
     counts.get(from)[1]++;
