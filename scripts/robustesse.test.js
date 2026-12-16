@@ -146,7 +146,7 @@ function demander(port, chemin) {
     http.get({ host: '127.0.0.1', port, path: chemin }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); }).on('error', reject);
   });
 }
-// Requète écrite à la main sur la socket : pour les adresses que le client HTTP de Node refuse lui-même.
+// Requête écrite à la main sur la socket : pour les adresses que le client HTTP de Node refuse lui-même.
 function demanderBrut(port, chemin) {
   return new Promise((resolve, reject) => {
     const s = net.connect(port, '127.0.0.1', () => s.write(`GET ${chemin} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n`));

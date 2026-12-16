@@ -100,9 +100,9 @@ function refuser(res, code, texte) {
 const server = http.createServer((req, res) => {
   let p;
   try { p = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
-  catch (err) { console.error(`Requète refusée (400) : ${err.message}`); return refuser(res, 400, 'requête invalide'); }
+  catch (err) { console.error(`Requête refusée (400) : ${err.message}`); return refuser(res, 400, 'requête invalide'); }
   // Un octet nul dans le chemin fait jeter fs.readFile au lieu de répondre « introuvable ».
-  if (p.includes('\0')) { console.error('Requète refusée (400) : octet nul dans le chemin'); return refuser(res, 400, 'requête invalide'); }
+  if (p.includes('\0')) { console.error('Requête refusée (400) : octet nul dans le chemin'); return refuser(res, 400, 'requête invalide'); }
   try {
   if (p === '/' || p === '/index.html') return serveFrom(path.join(root, 'viewer'), 'index.html', res);
   if (p === '/api/model') {
@@ -123,7 +123,7 @@ const server = http.createServer((req, res) => {
   if (p.startsWith('/viewer/')) return serveFrom(path.join(root, 'viewer'), p.slice(8), res);
   if (p.startsWith('/three/')) return serveFrom(threeRoot, p.slice(7), res);
   res.writeHead(404); res.end('not found');
-  } catch (err) { console.error('Requète non servie (500) :', err); refuser(res, 500, 'erreur interne du serveur'); }
+  } catch (err) { console.error('Requête non servie (500) :', err); refuser(res, 500, 'erreur interne du serveur'); }
 });
 
 function ouvrir(url) {
