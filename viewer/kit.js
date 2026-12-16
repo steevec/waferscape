@@ -332,30 +332,42 @@ export function substrate(b, M, x, y, z, t, r, k = 1) {
   }
 }
 
+// Le cœur grandit en hauteur avec son rayon, sous plafond. Jusqu'à R_DEMO (rayon du cœur de la démo
+// et de tout petit projet), rien ne change ; au-delà, ses hauteurs suivent le rayon, au plus
+// HAUTEUR_MAX fois (mesuré le 16/12/2026 : à 80 modules, R = 164, le cœur restait un disque de 340 de
+// large pour 5 de haut). Les machines posées dessus (turbines, carters, tuyaux) gardent leur taille,
+// comme l'épaisseur des lumières et les chanfreins.
+// Contrepartie : dans la vue par défaut (caméra à 27°), le bord du cœur cache ce qui est derrière
+// lui, sur 4,5 fois sa hauteur : 10 unités à 80 modules avant, 27 avec ce plafond (l'anneau front et
+// la moitié de l'anneau server du fond). Plafond 4 : le cœur reste un disque à lèvre basse ; 9 (le
+// rapport de la démo) : 40 unités cachées pour peu de gain. D'où 6.
+const R_DEMO = 17.5, HAUTEUR_MAX = 6;
+
 export function buildCore(M, e, R) {
   e = completer(e); // appels directs (hors disposition) : un élément incomplet reste constructible
   const b = new Builder(), r = seeded(e.id), a = ACCENT.entry, c = e.complexity;
+  const H = Math.min(HAUTEUR_MAX, Math.max(1, R / R_DEMO)), sol = 0.8 * H; // sol = dessus du tambour
   const n = 2 + Math.round(c * 1.5);
-  const pts = [[0, 0.8]], anneaux = [];
+  const pts = [[0, sol]], anneaux = [];
   for (let k = 0; k < n; k++) {
     const ri = R * (0.24 + (0.74 * k) / n), ro = R * (0.24 + (0.74 * (k + 1)) / n) - R * 0.04;
-    const hk = 5.2 - k * (3.1 / Math.max(1, n - 1));
-    pts.push([ri, 0.8], [ri, hk - 0.3], [ri + 0.2, hk], [ro - 0.08, hk], [ro, hk - 0.12], [ro, 0.8]);
+    const hk = (5.2 - k * (3.1 / Math.max(1, n - 1))) * H;
+    pts.push([ri, sol], [ri, hk - 0.3], [ri + 0.2, hk], [ro - 0.08, hk], [ro, hk - 0.12], [ro, sol]);
     anneaux.push([ri, ro, hk, k]);
   }
-  pts.push([R, 0.8], [R, 0.5], [R * 1.02, 0.42], [R * 1.05, 0.42], [R * 1.05, 0], [0, 0]);
+  pts.push([R, sol], [R, sol - 0.3], [R * 1.02, sol - 0.38], [R * 1.05, sol - 0.38], [R * 1.05, 0], [0, 0]);
   b.lathe(M.gunmetal(), pts, 0, 0, 0, 160);
   // Tambour extérieur et fenêtres de service sous la couronne.
-  b.ring(M.light('#009bff', 1.6), R * 0.99, 0.19, 0, 2.25, 0, 160);
+  b.ring(M.light('#009bff', 1.6), R * 0.99, 0.19, 0, 2.25 * H, 0, 160);
   for (let i = 0; i < 32; i++) {
     const t = i * Math.PI / 16, x = Math.cos(t), z = -Math.sin(t);
-    b.box(M.dark(), 0.7, 1.8, R * 0.18, x * R, 0.28, z * R, t, 0.08);
-    b.slab(M.light('#ff922b', 1.3), 0.1, 0.22, R * 0.13, x * (R + 0.36), 0.65, z * (R + 0.36), t);
+    b.box(M.dark(), 0.7 * H, 1.8 * H, R * 0.18, x * R, 0.28 * H, z * R, t, 0.08);
+    b.slab(M.light('#ff922b', 1.3), 0.1 * H, 0.22 * H, R * 0.13, x * (R + 0.36), 0.65 * H, z * (R + 0.36), t);
   }
   // Gorges : lumière continue sur les anneaux pairs, pointillée sur les impairs.
   for (const [ri, , , k] of anneaux) {
-    if (k % 2 === 0) b.ring(M.light(a, 1.0), ri - R * 0.02, 0.06, 0, 0.9, 0, 160);
-    else for (let i = 0; i < 36; i++) { const t = (i / 36) * Math.PI * 2; b.slab(M.light(a, 0.9), 0.12, 0.05, 0.4, Math.cos(t) * (ri - R * 0.02), 0.85, -Math.sin(t) * (ri - R * 0.02), t); }
+    if (k % 2 === 0) b.ring(M.light(a, 1.0), ri - R * 0.02, 0.06, 0, sol + 0.1, 0, 160);
+    else for (let i = 0; i < 36; i++) { const t = (i / 36) * Math.PI * 2; b.slab(M.light(a, 0.9), 0.12, 0.05, 0.4, Math.cos(t) * (ri - R * 0.02), sol + 0.05, -Math.sin(t) * (ri - R * 0.02), t); }
   }
   for (const [ri, ro, hk, k] of anneaux) {
     const rm = (ri + ro) / 2, L = ro - ri, per = 2 * Math.PI * rm;
@@ -366,7 +378,7 @@ export function buildCore(M, e, R) {
       b.slab(M.deep(), L * 0.96, 0.03, 0.08, ct * rm, hk - 0.01, st * rm, t);
       const t2 = t + Math.PI / nSeg, c2 = Math.cos(t2), s2 = -Math.sin(t2);
       if (style === 0) { // cellules de verre éclairées de l'intérieur
-        if (i % 3 !== 2) { b.box(M.deep(), L * 0.5, 0.06, 0.9, c2 * rm, hk, s2 * rm, t2, 0.02); b.slab(M.light(a, 0.6), L * 0.4, 0.04, 0.7, c2 * rm, hk + 0.05, s2 * rm, t2); b.box(M.glass(), L * 0.5, 0.35, 0.9, c2 * rm, hk + 0.06, s2 * rm, t2, 0.06); }
+        if (i % 3 !== 2) { b.box(M.deep(), L * 0.5, 0.06, 0.9, c2 * rm, hk, s2 * rm, t2, 0.02); b.slab(M.light(a, 0.6), L * 0.4, 0.04, 0.7, c2 * rm, hk + 0.05, s2 * rm, t2); b.box(M.glass(), L * 0.5, 0.35 * H, 0.9, c2 * rm, hk + 0.06, s2 * rm, t2, 0.06); }
       } else if (style === 1) { // grilles d'aération
         b.slab(M.deep(), L * 0.6, 0.02, 0.9, c2 * rm, hk, s2 * rm, t2);
         for (let q = 0; q < 4; q++) b.slab(M.dark(), L * 0.6, 0.06, 0.08, c2 * rm + Math.sin(t2) * (q - 1.5) * 0.2, hk, s2 * rm + Math.cos(t2) * (q - 1.5) * 0.2, t2);
@@ -375,9 +387,9 @@ export function buildCore(M, e, R) {
         if (r() < 0.5) b.cyl(M.metal(), 0.07, 0.07, L * 0.8, c2 * rm, hk + 0.08, s2 * rm, 8, 0, Math.PI / 2);
       } else if (r() < 0.55) { // panneaux en relief à voyant
         const sz = Math.min(L * 0.6, 0.5 + r() * 0.6);
-        b.box(M.ceramic(a, 3), sz, 0.18 + r() * 0.4, sz * 0.7, c2 * rm, hk, s2 * rm, t2, 0.05);
+        b.box(M.ceramic(a, 3), sz, (0.18 + r() * 0.4) * H, sz * 0.7, c2 * rm, hk, s2 * rm, t2, 0.05);
       }
-      if (i % 4 === 0) b.slab(M.light(a, 0.7), 0.05, 0.22, 0.32, ct * (ro + 0.01), Math.max(0.85, hk - 0.6), st * (ro + 0.01), t);
+      if (i % 4 === 0) b.slab(M.light(a, 0.7), 0.05, 0.22, 0.32, ct * (ro + 0.01), Math.max(sol + 0.05, hk - 0.6), st * (ro + 0.01), t);
     }
   }
   // Mini-turbines sur la couronne extérieure, à des angles irréguliers.
@@ -392,20 +404,20 @@ export function buildCore(M, e, R) {
   // Paroi extérieure : fentes groupées par trois.
   for (let i = 0; i < 60; i++) { if (i % 5 > 2) continue; const t = (i / 60) * Math.PI * 2; b.slab(M.light(a, 0.8), 0.05, 0.3, 0.45, Math.cos(t) * (R * 1.052), 0.06, -Math.sin(t) * (R * 1.052), t); }
   // Centre : puits, flèche, dôme ; le gyroscope tourne (pièces animées à part).
-  b.cyl(M.deep(), R * 0.23, R * 0.23, 0.1, 0, 0.8, 0, 48);
-  b.cyl(M.metal(), R * 0.06, R * 0.11, 0.6, 0, 0.9, 0, 24);
+  b.cyl(M.deep(), R * 0.23, R * 0.23, 0.1, 0, sol, 0, 48);
+  b.cyl(M.metal(), R * 0.06, R * 0.11, 0.6 * H, 0, sol + 0.1, 0, 24);
   // Cristal : coque de verre à facettes, noyau incandescent à facettes plus petit.
-  const centre = 5.2 + R * 0.13;
+  const centre = 5.2 * H + R * 0.13;
   b.add(M.glass(), new THREE.IcosahedronGeometry(R * 0.12, 1), 0, centre, 0, 0.3, 0.2, 0);
   b.add(M.light('#57cfff', 1.5), new THREE.IcosahedronGeometry(R * 0.06, 1), 0, centre, 0);
   for (let i = 0; i < 9; i++) {
     const fil = M.light(i % 3 ? '#159fff' : '#ffae4c', 0.75);
     b.add(fil, new THREE.TorusGeometry(R * 0.195, 0.035, 6, 80), 0, centre, 0, i * 0.43, i * 0.73, 0);
   }
-  b.ring(M.light(a, 1.0), R * 0.2, 0.05, 0, 0.95, 0, 64);
-  b.cyl(M.ceramic(a, 2), 0.25, 0.35, 0.4, 0, 0.9 + R * 0.21, 0, 16);
-  b.cyl(M.metal(), 0.05, 0.12, 2.2 + c * 2, 0, 1.3 + R * 0.21, 0, 10);
-  b.sphere(M.light(a, 1.5), 0.12, 0, 3.5 + c * 2 + R * 0.21, 0);
+  b.ring(M.light(a, 1.0), R * 0.2, 0.05, 0, sol + 0.15, 0, 64);
+  b.cyl(M.ceramic(a, 2), 0.25, 0.35, 0.4 * H, 0, sol + 0.1 + R * 0.21, 0, 16);
+  b.cyl(M.metal(), 0.05, 0.12, (2.2 + c * 2) * H, 0, sol + 0.5 + R * 0.21, 0, 10);
+  b.sphere(M.light(a, 1.5), 0.12, 0, sol + 0.5 + (2.2 + c * 2) * H + R * 0.21, 0);
   const groupe = b.build(e);
   const rotors = [];
   for (const [rad, ax, v] of [[R * 0.15, 'x', 0.6], [R * 0.12, 'z', -0.9], [R * 0.17, 'y', 0.25]]) {

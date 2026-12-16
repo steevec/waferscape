@@ -100,6 +100,26 @@ test('bâtiments : chaque genre se construit sans `features`, sans `lines` ni `c
   verifierGeometrie(buildCore(M, { id: 'coeur' }, 13));
 });
 
+test('cœur : ses hauteurs suivent son rayon, sous plafond, sans changer la démo', () => {
+  // Une matière distincte par nom : les maillages restent séparés, le premier est la coque (posée en premier).
+  const M = { parts: new Map() };
+  for (const nom of ['ceramic', 'gunmetal', 'circuit', 'deep', 'glass', 'metal', 'chrome', 'smooth', 'light', 'dark']) M[nom] = () => ({ nom });
+  const couronne = (e, R) => {
+    const g = buildCore(M, e, R);
+    verifierGeometrie(g);
+    g.children[0].geometry.computeBoundingBox();
+    return g.children[0].geometry.boundingBox.max.y;
+  };
+  // Les sommets sont rangés en float32 : 5,2 y devient 5,1999998.
+  const proche = (mesure, attendu) => assert.ok(Math.abs(mesure - attendu) < 1e-4, `${mesure} attendu ${attendu}`);
+  const { core, R0 } = layoutRadial(generateDemo({ seed: 7 }));
+  proche(couronne(core, R0), 5.2);
+  assert.equal(couronne(core, 8), couronne(core, R0), 'plus petit que la démo : jamais aplati');
+  proche(couronne(core, R0 * 2), 10.4);
+  proche(couronne(core, 164), 5.2 * 6);
+  assert.equal(couronne(core, 770), couronne(core, 164), 'plafond');
+});
+
 test('ville : la scène s\'assemble sur un modèle incomplet', () => {
   const elements = [element(0, { layer: 'interface', kind: 'entry', complexity: undefined }), element(1, { layer: 'interface', kind: 'page' }), element(2, { layer: 'config', module: 'outils', lines: undefined })];
   const { city, pickables, layout } = buildCity({ elements, links: [{ from: 'e0', to: 'e2' }] }, matieres());
