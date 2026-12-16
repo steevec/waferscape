@@ -149,11 +149,76 @@ export function buildCity(model, M) {
   }
   for (const b of bus.values()) city.add(b.build(null));
 
-  // Noms des modules au bord du wafer.
+  // Noms des modules au bord du wafer (voir etiquettesModules).
+  const etiquettes = etiquettesModules(L);
+  city.add(etiquettes.groupe);
+  return { city, pickables, layout: L, radius: Rw, flux, rotors, etiquettes };
+}
+
+// Étiquettes des noms de modules, au bord du wafer.
+// Une étiquette garde une taille fixe en pixels alors que la caméra, en perspective, tasse le
+// bord éloigné du wafer : à 80 modules deux voisines n'y sont qu'à 40 px l'une de l'autre pour
+// jusqu'à 116 px de large (mesuré le 16/12/2026, 1920×1080, 82 paires qui se recouvrent).
+// Chaque étiquette essait donc le bord du wafer, puis des rayons de plus en plus lointains, et
+// prend le premier dont le rectangle projeté à l'écran ne touche ni une étiquette déjà posée ni
+// le bord de la fenêtre. Sans conflit elle reste sur le bord, d'où un petit projet inchangé.
+// Quand la fenêtre est trop petite pour tout porter autour (mesuré à 1280×720 : il reste 21
+// paires à 80 modules, contre 138 avant), une étiquette finit par se poser vers l'intérieur du
+// wafer plutôt que de sortir du cadre.
+// La visionneuse appelle mettreAJour(camera) à chaque image ; le calcul ne recommence que si la
+// caméra ou la fenêtre a bougé.
+const PAS_ETY = 0.07, RAYONS_ETY = 9, INTER_ETY = 6, MARGE_ETY = 4;
+function etiquettesModules(L) {
+  const r0 = L.Rmax + L.ROAD + 1.5, groupe = new THREE.Group(), v = new THREE.Vector3(), items = [];
   for (const s of L.sectors) {
-    const t = (s.t0 + s.t1) / 2, r = L.Rmax + L.ROAD + 1.5;
     const div = document.createElement('div'); div.className = 'etiquette-module'; div.textContent = s.module;
-    const o = new CSS2DObject(div); o.position.set(Math.cos(t) * r, 1.2, -Math.sin(t) * r); city.add(o);
+    const o = new CSS2DObject(div), c = Math.cos((s.t0 + s.t1) / 2), n = -Math.sin((s.t0 + s.t1) / 2);
+    o.position.set(c * r0, 1.2, n * r0); groupe.add(o);
+    items.push({ o, div, c, n, estime: 28 + 11 * s.module.length });
   }
-  return { city, pickables, layout: L, radius: Rw, flux, rotors };
+  let cle = '';
+  return {
+    groupe,
+    mettreAJour(camera) {
+      // Taille réelle lue dans le DOM dès que les étiquettes y sont (pas avant le premier rendu).
+      const W = innerWidth, H = innerHeight, mesure = items.length > 0 && items[0].div.offsetWidth > 0;
+      const c2 = W + 'x' + H + '|' + mesure + '|' + camera.matrixWorld.elements.map((e) => e.toFixed(3)).join();
+      if (c2 === cle) return;
+      cle = c2;
+      const prises = [];
+      // Les plus larges d'abord : ce sont elles qui manquent de place.
+      for (const it of items.slice().sort((a, b) => b.estime - a.estime)) {
+        const l = mesure ? it.div.offsetWidth : it.estime, h = mesure ? it.div.offsetHeight : 26;
+        let meilleur = null;
+        // Rayons essayés : le bord, puis vers l'extérieur, et seulement ensuite vers l'intérieur du
+        // wafer, en dernier recours quand la fenêtre est trop petite pour tout porter autour.
+        for (let k = 0; k < RAYONS_ETY + INTER_ETY; k++) {
+          const d = r0 * (1 + PAS_ETY * (k < RAYONS_ETY ? k : RAYONS_ETY - 1 - k));
+          v.set(it.c * d, 1.2, it.n * d).project(camera);
+          const x = (v.x + 1) / 2 * W - l / 2, y = (1 - v.y) / 2 * H - h / 2;
+          // Coût d'un emplacement, en px² : déborder de la fenêtre ou recouvrir vraiment une
+          // étiquette posée compte 8 fois (dur) ; rester à moins de MARGE_ETY px compte une fois (doux).
+          let dur = 0, doux = 0;
+          if (v.z > 1) dur = 1e7;
+          else {
+            dur = (Math.max(0, -x) + Math.max(0, x + l - W)) * h + (Math.max(0, -y) + Math.max(0, y + h - H)) * l;
+            doux = (Math.min(MARGE_ETY, MARGE_ETY - x) + Math.min(MARGE_ETY, x + l + MARGE_ETY - W)) * h
+              + (Math.min(MARGE_ETY, MARGE_ETY - y) + Math.min(MARGE_ETY, y + h + MARGE_ETY - H)) * l;
+            for (const p of prises) {
+              const dx = Math.min(x + l, p.x + p.l) - Math.max(x, p.x), dy = Math.min(y + h, p.y + p.h) - Math.max(y, p.y);
+              dur += Math.max(0, dx) * Math.max(0, dy);
+              doux += Math.max(0, dx + MARGE_ETY) * Math.max(0, dy + MARGE_ETY);
+            }
+          }
+          // Vers l'intérieur du wafer, l'étiquette recouvre la ville : elle ne s'y pose que si elle
+          // perd ailleurs plus du huitième d'elle-même.
+          const air = 8 * dur + doux + (k >= RAYONS_ETY ? l * h : 0);
+          if (!meilleur || air < meilleur.air) meilleur = { air, d, x, y, l, h };
+          if (v.z <= 1 && dur === 0 && doux === 0) break;
+        }
+        it.o.position.set(it.c * meilleur.d, 1.2, it.n * meilleur.d);
+        prises.push(meilleur);
+      }
+    },
+  };
 }

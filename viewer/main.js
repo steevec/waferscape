@@ -70,7 +70,7 @@ const model = await reponseModele.json();
 if (model.arretSeul) new EventSource('/api/flux');
 M.parts = await loadParts(params.get('modeles') === '0' ? [] : model.models);
 document.getElementById('projet').textContent = model.project?.name || 'Projet sans nom';
-const { city, pickables, radius, flux, rotors, layout } = buildCity(model, M);
+const { city, pickables, radius, flux, rotors, layout, etiquettes } = buildCity(model, M);
 // Ce que la disposition n'a pas pu placer ne disparaît pas en silence.
 if (layout.ignores.length) console.warn(`Waferscape : ${layout.ignores.length} élément(s) non placé(s) — ${layout.ignores.join(' ; ')}`);
 scene.add(city);
@@ -223,6 +223,7 @@ renderer.setAnimationLoop(() => {
   for (const ro of rotors) ro.obj.rotation[ro.ax] += ro.v * dt;
   coeur.intensity = 13 + Math.sin(performance.now() / 700) * 3;
   composer.render();
+  etiquettes.mettreAJour(camera);
   labels.render(scene, camera);
   if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, modeles: [...M.parts.keys()] }; }
 });
