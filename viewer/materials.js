@@ -163,8 +163,12 @@ export function createMaterials(renderer) {
     dark: () => once('dark', () => new THREE.MeshStandardMaterial({ color: '#8e959e', roughness: 0.62, metalness: 0.1 })),
     deep: () => once('deep', () => new THREE.MeshStandardMaterial({ color: '#4a5059', roughness: 0.7, metalness: 0.2 })),
     metal: () => once('metal', () => new THREE.MeshStandardMaterial({ ...cartesDe(pbr.brosse), color: '#cfd4da', roughness: pbr.brosse.rug(0.28), metalness: 0.85 })),
+    // Verre translucide simple, sans transmission : toute matière à transmission oblige three à redessiner
+    // la scène entière dans un tampon à chaque image. Mesuré le 16/12/2026 (démo, 1920×1080, RTX 5060 Ti) :
+    // 1 126 → 586 appels de dessin par image (vue d'ensemble), 13,5 → 6,75 millions de triangles.
+    // Pas de réfraction depuis lors (décision de Steeve, option B) : le contenu reste lisible à travers la paroi.
     glass: () => once('glass', () => new THREE.MeshPhysicalMaterial({
-      color: '#ffffff', roughness: 0.03, metalness: 0, transmission: 1, thickness: 0.4, ior: 1.42, specularIntensity: 1, envMapIntensity: 1.2,
+      color: '#ffffff', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.28, depthWrite: false, specularIntensity: 1, envMapIntensity: 1.2,
     })),
     light: (hex, k = 1) => once('em' + hex + k, () => new THREE.MeshStandardMaterial({ color: '#111', emissive: new THREE.Color(hex), emissiveIntensity: 7 * k, roughness: 0.4 })),
   };

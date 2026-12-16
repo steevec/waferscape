@@ -72,7 +72,8 @@ export class Builder {
     for (const [mat, geos] of this.parts) {
       const mesh = new THREE.Mesh(mergeGeometries(geos, false), mat);
       const emissive = !mat.emissiveMap && mat.emissiveIntensity > 0 && mat.emissive && mat.emissive.getHex() !== 0;
-      mesh.castShadow = !emissive && !mat.transmission; mesh.receiveShadow = !emissive;
+      // La carte d'ombre ignore l'opacité : un verre translucide y laisserait une ombre pleine, comme un panneau.
+      mesh.castShadow = !emissive && !mat.transmission && !mat.transparent; mesh.receiveShadow = !emissive;
       mesh.userData.owner = owner;
       group.add(mesh);
       for (const g of geos) g.dispose();
