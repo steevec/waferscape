@@ -1,6 +1,6 @@
 # Waferscape
 
-> Status: early prototype (phase 1, visual direction). The demo runs on synthetic data; analysing your own project is not available yet.
+> Status: early prototype (phase 2). The demo runs on synthetic data; a local project folder can now be analysed (PHP, JS/TS, Python, SQL, HTML, CSS) and mapped in the viewer.
 
 Waferscape turns a codebase into a 3D city etched on a silicon wafer:
 
@@ -21,7 +21,30 @@ npm install
 npm run demo
 ```
 
-`npx waferscape <folder>` (analysis of your own project) arrives with the analyzer (phase 2).
+## Map your own project
+
+From a clone of this repository:
+
+```bash
+npm install
+node bin/waferscape.js path/to/your-project
+```
+
+The folder is analysed, the terminal says what will be drawn and what was left out, and the viewer opens on that project:
+
+```text
+Waferscape : http://127.0.0.1:4173/
+Projet « waferscape » : 26 fichiers, 0 table, 43 liens (51 ms).
+```
+
+- **Read:** PHP, JS/TS/JSX/Vue/Svelte, Python, SQL, HTML, CSS. Third-party and generated folders (`node_modules`, `vendor`, `dist`…), minified files and files over 2 MB are skipped.
+- **Placed by inference**, from folder names and file contents: a layer (`interface`, `front`, `server`, `data`, `database`), a kind, and a module (the first folder that says something about the project).
+- **Linked** by what the code does: `include`, `import`, `http` (a page calling a route), `call`, `sql`, `fk`. At most 2 000 links are drawn; the terminal says so when more were found.
+- **Adjusted by you** with a `.waferscape.json` at the root of the analysed project: `name`, `exclude`, `maxLinks`, `rules` ([docs/analyseur.md](docs/analyseur.md), in French).
+- The analysis is cached in `.waferscape-cache/` inside the analysed project: add that folder to its `.gitignore`, or run with `--no-cache`.
+- The folder is analysed again at each page load, reading only the files that changed.
+
+`npx waferscape <folder>` arrives with the packaging (roadmap, step 4).
 
 ### Options
 
@@ -29,13 +52,16 @@ npm run demo
 
 | Option | Effect |
 |---|---|
-| `--demo` | Serves the demo city. Today it only labels the run: the demo is the only model available. |
+| `<folder>` | Analyses this project instead of serving the demo. |
+| `--demo` | Serves the demo city, also the default when no folder is given. |
 | `--port <n>` | Listening port, `4173` by default. Use it when the port is taken by another program. |
 | `--seed <n>` | Seed of the synthetic city (integer, `7` by default): another seed, another city. |
 | `--no-open` | Does not open the browser. |
+| `--no-cache` | Analyses without the project's `.waferscape-cache/`: neither read nor written. |
 | `--arret-seul` | Stops the server by itself about 90 s after the last open tab closes. Used by the Windows launcher. |
 
-If another Waferscape already listens on the port, nothing is started twice: its page is reopened.
+If another Waferscape already listens on the port, nothing is started twice: its page is reopened, provided it serves the same project.
+If it serves another project (or the demo), nothing is reopened: the terminal says so and gives the port to relaunch with.
 
 **Address parameters** (`http://127.0.0.1:4173/?…`, combinable):
 
@@ -57,9 +83,12 @@ The port is written at the top of that file.
 
 The loading screen names the cause instead of staying frozen on « WAFERSCAPE »:
 
-- **« ses fichiers (three.js) » or « /api/model ne répond pas »**: the page was opened as a file, or not by its server. Run `npm run demo` and use the address it prints, not `viewer/index.html`.
+- **« ses fichiers (three.js) », **« /api/model ne répond pas »** or **« n’a pas donné de modèle »**: the page was opened as a file, or not by its server. Run `npm run demo` (or `node bin/waferscape.js <folder>`) and use the address it prints, not `viewer/index.html`.
 - **« ne propose pas WebGL 2 »**: the browser has no hardware acceleration (remote desktop, old machine, acceleration turned off). Try another browser or turn acceleration on, then try `?q=low`.
 - **« Le port 4173 est occupé par un autre programme »** (in the terminal): close that program or relaunch with `--port 4174`.
+- **« est tenu par un Waferscape qui sert un autre projet »** (in the terminal): a Waferscape opened on another folder already uses that port. Relaunch with the `--port` it proposes.
+- **« n'est pas un dossier »**, **« .waferscape.json »** (in the terminal, before anything starts): the analysed folder or its settings are at fault. The message names the file, its line and its column.
+- **« n’a pas pu être analysé »** (on the loading screen): the project changed while the server was running (folder moved, `.waferscape.json` broken). The sentence names the fault; repair it, then reload the page — the project is analysed again at each page load.
 
 ### Checks
 
@@ -70,10 +99,10 @@ npm test        # tests only
 
 ## Roadmap
 
-1. Visual prototype on synthetic data ← *here* (PBR maps, studio HDRI and [optional local GLB models](docs/modeles.md))
-2. Generic analyzer (PHP, JS/TS, Python, SQL schemas) and model format
-3. Full viewer: selection, details, search, database quarter, live flows, level of detail for large projects
-4. Packaging: `npx waferscape`, per-project `.waferscape.json` overrides
+1. Visual prototype on synthetic data ← done (PBR maps, studio HDRI and [optional local GLB models](docs/modeles.md))
+2. Generic analyzer (PHP, JS/TS, Python, SQL schemas) and model format ← done: [map your own project](#map-your-own-project)
+3. Full viewer: selection, details, search, database quarter, live flows, level of detail for large projects ← next
+4. Packaging: `npx waferscape <folder>`
 5. Integrations
 
 ## License

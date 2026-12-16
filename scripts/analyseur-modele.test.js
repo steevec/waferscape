@@ -1,0 +1,303 @@
+// Teste l'analyse de bout en bout sur de petits projets écrits pour l'occasion : couches, genres et
+// modules, tables, liens d'un fichier à l'autre, .waferscape.json, cache, et les promesses faites à la
+// visionneuse (identifiants uniques, aucun lien orphelin, tout élément placé).
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { analyser, ErreurDossier } from '../analyzer/analyze.js';
+import { classer, moduleDe, MODULE_RACINE } from '../analyzer/classer.js';
+import { ErreurConfig } from '../analyzer/config.js';
+import { layoutRadial } from '../viewer/layout.js';
+
+// Écrit `arbre` (chemin relatif -> contenu) dans un dossier temporaire neuf, rendu puis effacé en fin de test.
+function projet(t, arbre) {
+  const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'waferscape-test-'));
+  ecrire(racine, arbre);
+  t.after(() => fs.rmSync(racine, { recursive: true, force: true }));
+  return racine;
+}
+function ecrire(racine, arbre) {
+  for (const [rel, contenu] of Object.entries(arbre)) {
+    const cible = path.join(racine, rel);
+    fs.mkdirSync(path.dirname(cible), { recursive: true });
+    fs.writeFileSync(cible, contenu);
+  }
+}
+const element = (m, chemin) => m.elements.find((e) => e.path === chemin);
+const genres = (m) => Object.fromEntries(m.elements.filter((e) => e.kind !== 'table').map((e) => [e.path, `${e.layer}/${e.kind}`]));
+const table = (m, nom) => m.elements.find((e) => e.kind === 'table' && e.name === nom);
+// Liens qui partent de l'élément `chemin` : « nature:cible », triés.
+const liensDe = (m, chemin) => {
+  const noms = new Map(m.elements.map((e) => [e.id, e.name]));
+  return m.links.filter((l) => l.from === element(m, chemin).id).map((l) => `${l.kind}:${noms.get(l.to)}`).sort();
+};
+
+// ---- Un projet JavaScript : React, un serveur Express, un modèle, un schéma SQL ---------------------
+const BOUTIQUE = {
+  'package.json': '{"name":"boutique-demo","dependencies":{"react":"18.2.0"}}',
+  '.waferscape.json': '{"name":"Boutique","rules":[{"path":"src/util.js","module":"noyau"}]}',
+  'index.html': '<!doctype html><html><head><link rel="stylesheet" href="styles/main.css"></head><body><a href="/admin">Admin</a><script src="main.js"></script></body></html>',
+  'main.js': "import { createRoot } from 'react-dom/client';\nimport { api } from '@/lib/client';\napi.get('/api/produits/12');\n",
+  'styles/main.css': '.a { color: red; }\n',
+  'src/lib/client.js': 'export const api = { get: (url) => fetch(url) };\n',
+  'src/api/server.js': "import express from 'express';\nimport { Produit } from '../models/produit';\nconst app = express();\napp.get('/api/produits/:id', (req, res) => res.json(Produit.trouver('SELECT * FROM produits WHERE id = 1')));\n",
+  'src/models/produit.js': "import { Model } from 'sequelize';\nexport class Produit extends Model {}\n",
+  'src/components/Fiche.jsx': "import { api } from '@/lib/client';\nexport function Fiche() { return <button onClick={() => api.get('/api/produits/3')}>Voir</button>; }\n",
+  'src/util.js': 'export const double = (n) => n * 2;\n',
+  'src/util.test.js': "import { double } from './util';\nit('double', () => {});\n",
+  'scripts/build.js': "import fs from 'node:fs';\nfs.readFileSync('x');\n",
+  'db/schema.sql': 'CREATE TABLE produits (\n  id INT PRIMARY KEY,\n  nom VARCHAR(80) NOT NULL,\n  prix DECIMAL(10,2) DEFAULT 0\n);\nCREATE TABLE commandes (\n  id INT PRIMARY KEY,\n  produit_id INT,\n  FOREIGN KEY (produit_id) REFERENCES produits(id)\n);\n',
+};
+
+test('projet JS : couche et genre de chaque fichier, entrée en tête', (t) => {
+  const m = analyser(projet(t, BOUTIQUE));
+  assert.equal(m.format, 'waferscape/0');
+  assert.equal(m.elements[0].path, 'index.html');
+  assert.deepEqual(genres(m), {
+    'index.html': 'interface/entry',
+    'main.js': 'front/page',
+    'styles/main.css': 'front/style',
+    'src/lib/client.js': 'front/functions',
+    'src/api/server.js': 'server/routes',
+    'src/models/produit.js': 'data/model',
+    'src/components/Fiche.jsx': 'front/component',
+    'src/util.js': 'front/functions',
+      'src/util.test.js': 'front/test',
+    'scripts/build.js': 'server/functions',
+    'db/schema.sql': 'database/model',
+  });
+  assert.deepEqual(m.layers, ['interface', 'front', 'server', 'data', 'database']);
+});
+
+test('projet JS : modules, le premier dossier qui dit à quoi sert le fichier ; règle de .waferscape.json', (t) => {
+  const m = analyser(projet(t, BOUTIQUE));
+  const modules = Object.fromEntries(m.elements.map((e) => [e.path, e.module]));
+  // Un dossier de type (api, components, styles) sous la racine, ou un conteneur générique (src, lib, scripts), n'est pas un module.
+  assert.equal(modules['index.html'], MODULE_RACINE);
+  assert.equal(modules['src/lib/client.js'], MODULE_RACINE);
+  assert.equal(modules['src/api/server.js'], MODULE_RACINE);
+  // Au premier niveau, un dossier est un module.
+  assert.equal(modules['db/schema.sql'], 'db');
+  assert.equal(modules['scripts/build.js'], MODULE_RACINE);
+  assert.equal(modules['src/components/Fiche.jsx'], MODULE_RACINE);
+  assert.equal(modules['src/models/produit.js'], MODULE_RACINE);
+  // Le réglage du projet renomme le module de src/util.js.
+  assert.equal(modules['src/util.js'], 'noyau');
+  assert.ok(m.modules.includes('noyau'), 'module connu de la visionneuse');
+});
+
+test('projet JS : tables nées du schéma, avec leurs colonnes et leur clé étrangère', (t) => {
+  const m = analyser(projet(t, BOUTIQUE));
+  const produits = table(m, 'produits'), commandes = table(m, 'commandes');
+  assert.ok(produits && commandes, 'les deux tables existent');
+  assert.equal(m.analysis.tables, 2);
+  assert.equal(produits.layer, 'database');
+  assert.equal(produits.path, 'db/schema.sql');
+  assert.deepEqual(produits.features, { columns: 3, foreignKeys: 0, rows: 0 });
+  assert.deepEqual(commandes.features, { columns: 2, foreignKeys: 1, rows: 0 });
+  assert.ok(m.links.some((l) => l.kind === 'fk' && l.from === commandes.id && l.to === produits.id), 'clé étrangère commandes -> produits');
+});
+
+test('projet JS : liens d un fichier à l autre, par nature', (t) => {
+  const m = analyser(projet(t, BOUTIQUE));
+  assert.deepEqual(liensDe(m, 'index.html'), ['include:main.css', 'include:main.js']);
+  // « @/ » vient des chemins de tsconfig.json (ceux de Vite par défaut).
+  assert.deepEqual(liensDe(m, 'main.js'), ['http:server.js', 'import:client.js']);
+  // La route déclarée (/api/produits/:id) rejoint la page qui l'appelle ; la requête rejoint sa table.
+  assert.deepEqual(liensDe(m, 'src/api/server.js'), ['import:produit.js', 'sql:produits']);
+  assert.deepEqual(liensDe(m, 'src/components/Fiche.jsx'), ['http:server.js', 'import:client.js']);
+  assert.deepEqual(liensDe(m, 'src/util.test.js'), ['import:util.js']);
+  assert.equal(m.analysis.links, m.links.length);
+});
+
+test('projet JS : nom, racine et clé du projet ; bilan de l analyse', (t) => {
+  const racine = projet(t, BOUTIQUE);
+  const m = analyser(racine);
+  assert.equal(m.project.name, 'Boutique');
+  assert.equal(m.project.root, path.basename(racine));
+  assert.equal(m.project.key, racine.replace(/\\/g, '/').toLowerCase());
+  assert.equal(m.analysis.files, 11);
+  assert.equal(m.analysis.limits, undefined, 'rien à signaler sur un petit projet');
+  assert.equal(typeof m.analysis.ms, 'number');
+});
+
+// ---- Un projet PHP (routes, modèles, vues) avec un bout de Python à côté ---------------------------
+const CATALOGUE = {
+  'index.php': "<?php require __DIR__ . '/app/boot.php'; ?>\n<!doctype html><html><body><h1>Catalogue</h1><a href=\"/produits/5\">Voir</a><a href=\"/paniers\">Paniers</a></body></html>\n",
+  'app/boot.php': "<?php\nrequire __DIR__ . '/outils.php';\nrequire __DIR__ . '/routes.php';\n",
+  'app/routes.php': "<?php\n$router->get('/produits', 'Produit@liste');\n$router->get('/produits/:id', 'Produit@voir');\n$router->post('/produits', 'Produit@creer');\n",
+  'app/Base/ModeleBase.php': "<?php\nnamespace App\\Base;\nclass ModeleBase {}\n",
+  'app/modeles/Produit.php': "<?php\nnamespace App;\nuse App\\Base\\ModeleBase as Base;\nclass Produit extends Base\n{\n  public function prix($n) { return $n * 2; }\n}\n",
+  'app/liste.php': "<?php\nnamespace App;\nuse App\\Produit as P;\nfunction prix($n) { return $n; }\n$p = new P();\n",
+  'app/outils.php': "<?php\nnamespace App;\nfunction prix($n) { return round($n, 2); }\n",
+  'app/vues/liste.php': "<h1>Catalogue</h1>\n<ul>\n<?php foreach ($items as $i): ?>\n<li><?= prix($i->prix) ?></li>\n<?php endforeach ?>\n</ul>\n",
+  'py/__init__.py': '',
+  'py/modeles.py': 'from sqlalchemy import Column, Integer\nfrom sqlalchemy.orm import declarative_base\n\nBase = declarative_base()\n\n\nclass Panier(Base):\n    __tablename__ = "paniers"\n    id = Column(Integer, primary_key=True)\n',
+  'py/vues.py': 'from .modeles import Panier\nfrom flask import Blueprint\n\nbp = Blueprint("vues", __name__)\n\n\n@bp.route("/paniers")\ndef paniers():\n    return Panier.query.all()\n',
+};
+
+test('projet PHP et Python : couches et genres', (t) => {
+  const m = analyser(projet(t, CATALOGUE));
+  assert.deepEqual(genres(m), {
+    'index.php': 'interface/entry',
+    'app/boot.php': 'server/functions',
+    'app/routes.php': 'server/routes',
+    'app/Base/ModeleBase.php': 'data/model',
+    'app/modeles/Produit.php': 'data/model',
+    'app/liste.php': 'server/functions',
+    'app/outils.php': 'server/functions',
+    'app/vues/liste.php': 'interface/page',
+    'py/modeles.py': 'data/model',
+    'py/vues.py': 'server/routes',
+  });
+  // Un fichier vide (py/__init__.py) n'entre pas dans la ville.
+  assert.equal(m.analysis.files, 10);
+});
+
+test('projet PHP et Python : inclusions, alias d import, appels et routes', (t) => {
+  const m = analyser(projet(t, CATALOGUE));
+  assert.deepEqual(liensDe(m, 'index.php'), ['http:routes.php', 'http:vues.py', 'include:boot.php']);
+  assert.deepEqual(liensDe(m, 'app/boot.php'), ['include:outils.php', 'include:routes.php']);
+  // « use App\Base\ModeleBase as Base » : la classe mère est retrouvée derrière son alias.
+  assert.deepEqual(liensDe(m, 'app/modeles/Produit.php'), ['import:ModeleBase.php']);
+  // « use App\Produit as P ; new P() » : la classe utilisée est retrouvée derrière son alias.
+  assert.deepEqual(liensDe(m, 'app/liste.php'), ['import:Produit.php']);
+  // prix() est déclarée dans deux fichiers : le premier par ordre de chemin l'emporte.
+  assert.deepEqual(liensDe(m, 'app/vues/liste.php'), ['call:liste.php']);
+  assert.deepEqual(liensDe(m, 'py/vues.py'), ['import:modeles.py']);
+});
+
+// ---- .waferscape.json -------------------------------------------------------------------------------
+
+test('.waferscape.json : exclusions et retouches de couche ou de genre', (t) => {
+  const m = analyser(projet(t, { ...BOUTIQUE, '.waferscape.json': '{"exclude":["db/**","*.test.js"],"rules":[{"path":"src/api/server.js","module":"api"},{"path":"main.js","layer":"interface","kind":"page"}]}' }));
+  assert.equal(element(m, 'db/schema.sql'), undefined, 'db/** exclu');
+  assert.equal(element(m, 'src/util.test.js'), undefined, '*.test.js exclu');
+  assert.equal(m.analysis.tables, 0, 'plus de schéma, plus de tables');
+  assert.equal(element(m, 'src/api/server.js').module, 'api');
+  assert.equal(element(m, 'main.js').layer, 'interface');
+  assert.equal(element(m, 'main.js').kind, 'page');
+  // Deux interfaces : l'entrée reste en tête, la seconde a son anneau autour du cœur.
+  assert.equal(m.elements[0].path, 'index.html');
+  assert.deepEqual(layoutRadial(m).ignores, []);
+});
+
+test('.waferscape.json : maxLinks borne les liens dessinés et la limite est dite', (t) => {
+  const m = analyser(projet(t, { ...BOUTIQUE, '.waferscape.json': '{"name":"Boutique","maxLinks":5}' }));
+  const entier = analyser(projet(t, BOUTIQUE));
+  assert.ok(entier.links.length > 5);
+  assert.equal(m.links.length, 5);
+  // Chaque nature garde son tour : le plafond ne garde pas que les cinq premières inclusions et imports.
+  assert.deepEqual(m.links.map((l) => l.kind).sort(), ['fk', 'http', 'import', 'include', 'sql']);
+  assert.equal(m.analysis.limits.length, 1);
+  assert.match(m.analysis.limits[0], new RegExp(`^${entier.links.length - 5} liens non dessinés \\(plafond de 5\\)`));
+  assert.deepEqual(analyser(projet(t, { ...BOUTIQUE, '.waferscape.json': '{"maxLinks":0}' })).links, []);
+});
+
+test('.waferscape.json fautif : la clé ou la valeur fautive est nommée', (t) => {
+  const cas = [
+    ['{"exlude": []}', /clé « exlude » inconnue/],
+    ['{"name": 3}', /« name » doit être un nom/],
+    ['{"exclude": "src"}', /« exclude » doit être une liste de motifs de chemin/],
+    ['{"maxLinks": -1}', /« maxLinks » doit être un nombre entier positif/],
+    ['{"rules": [{"path": "a", "layer": "midi"}]}', /règle 1 de « rules », couche « midi » inconnue/],
+    ['{"rules": [{"path": "a", "kind": "fusee"}]}', /règle 1 de « rules », genre « fusee » inconnu/],
+    ['{"rules": [{"layer": "server"}]}', /règle 1 de « rules », « path » doit être un motif de chemin/],
+    ['{\n  "name": "x",\n}', /n'est pas du JSON valide \(ligne 3, colonne 1\) : un nom de propriété \(entre guillemets\)/],
+    ['{"name": ', /n'est pas du JSON valide \(ligne 1, colonne 10\) : le texte s'arrête avant la fin/],
+    ['{"name": "x" "exclude": []}', /\(ligne 1, colonne 14\) : une virgule ou une accolade fermante est attendue après cette valeur/],
+    ['{"name" "x"}', /deux-points sont attendus après ce nom/],
+    ['{"name": "x"} suite', /du texte suit la fin de l'objet/],
+    ['{"name": "x', /une chaîne n'est pas fermée/],
+    ['{name: 1}', /un nom de propriété \(entre guillemets\)/],
+    ['{"a": 01}', /caractère inattendu ici/],
+    ['[]', /doit contenir un objet/],
+  ];
+  for (const [contenu, motifAttendu] of cas) {
+    const racine = projet(t, { 'index.html': '<html></html>', '.waferscape.json': contenu });
+    assert.throws(() => analyser(racine), (err) => err instanceof ErreurConfig && motifAttendu.test(err.message), contenu);
+  }
+});
+
+test('nom du projet : package.json, composer.json, pyproject.toml, puis le dossier', (t) => {
+  const page = { 'index.html': '<html></html>' };
+  assert.equal(analyser(projet(t, { ...page, 'package.json': '{"name":"mon-paquet"}' })).project.name, 'mon-paquet');
+  assert.equal(analyser(projet(t, { ...page, 'composer.json': '{"name":"editeur/catalogue"}' })).project.name, 'editeur/catalogue');
+  assert.equal(analyser(projet(t, { ...page, 'pyproject.toml': '[project]\nname = "catalogue"\n' })).project.name, 'catalogue');
+  const racine = projet(t, { ...page, 'package.json': '{pas de nom' });
+  assert.equal(analyser(racine).project.name, path.basename(racine), 'package.json illisible : nom du dossier');
+});
+
+test('dossier absent : la cause est dite, sans pile d appels', () => {
+  assert.throws(() => analyser(path.join(os.tmpdir(), 'waferscape-inexistant')), (err) => err instanceof ErreurDossier && /n'est pas un dossier\./.test(err.message));
+});
+
+// ---- Cache ------------------------------------------------------------------------------------------
+
+test('cache : ce qui n a pas changé n est pas relu, un fichier modifié l est', (t) => {
+  const racine = projet(t, BOUTIQUE);
+  const fichierCache = path.join(racine, '.waferscape-cache', 'extraits.json');
+  const reference = analyser(racine);
+  assert.deepEqual(reference.analysis.cache, { reused: 0, read: 11 });
+  assert.ok(fs.existsSync(fichierCache), 'cache écrit dans le projet');
+  assert.deepEqual(analyser(racine).analysis.cache, { reused: 11, read: 0 });
+  ecrire(racine, { 'src/util.js': 'export const double = (n) => n * 2;\nexport const triple = (n) => n * 3;\n' });
+  assert.deepEqual(analyser(racine).analysis.cache, { reused: 10, read: 1 });
+  // Sans cache : tout est relu, et le fichier en place n'est pas touché.
+  const avant = fs.readFileSync(fichierCache, 'utf8');
+  assert.deepEqual(analyser(racine, { cache: false }).analysis.cache, { reused: 0, read: 11 });
+  assert.equal(fs.readFileSync(fichierCache, 'utf8'), avant);
+  // Cache illisible : on analyse sans.
+  fs.writeFileSync(fichierCache, '{pas du JSON');
+  const sansCache = analyser(racine);
+  assert.deepEqual(sansCache.analysis.cache, { reused: 0, read: 11 });
+  assert.equal(sansCache.elements.length, reference.elements.length);
+});
+
+// ---- Promesses faites à la visionneuse ----------------------------------------------------------------
+
+// Identifiants uniques, liens entre éléments existants, complexité dans [0, 1], traits présents, modules et couches connus.
+function verifierPromesses(m) {
+  assert.equal(new Set(m.elements.map((e) => e.id)).size, m.elements.length, 'identifiants uniques');
+  const ids = new Set(m.elements.map((e) => e.id));
+  for (const l of m.links) assert.ok(ids.has(l.from) && ids.has(l.to), `lien orphelin : ${JSON.stringify(l)}`);
+  for (const e of m.elements) {
+    assert.ok(Number.isFinite(e.complexity) && e.complexity >= 0 && e.complexity <= 1, `complexité de ${e.path}`);
+    assert.equal(typeof e.features, 'object');
+    assert.ok(m.modules.includes(e.module), `module de ${e.path} déclaré`);
+    assert.ok(m.layers.includes(e.layer), `couche « ${e.layer} » de ${e.path} déclarée`);
+  }
+}
+
+test('la visionneuse place tout élément d un modèle analysé, sans rien ignorer', (t) => {
+  for (const arbre of [BOUTIQUE, CATALOGUE]) {
+    const m = analyser(projet(t, arbre));
+    verifierPromesses(m);
+    const L = layoutRadial(m);
+    assert.equal(L.core.kind, 'entry');
+    assert.equal(L.placed.length + 1, m.elements.length);
+    assert.deepEqual(L.ignores, []);
+  }
+});
+
+test('classer : le dossier puis le contenu décident ; moduleDe saute les conteneurs', () => {
+  const vide = {};
+  assert.deepEqual(classer('tests/units/FactureTest.php', 'php', vide), { layer: 'server', kind: 'test' });
+  assert.deepEqual(classer('app/views/liste.blade.php', 'php', { hors: 10, dans: 0, balises: 4 }), { layer: 'interface', kind: 'page' });
+  assert.deepEqual(classer('app/Http/Controllers/Produit.php', 'php', { classes: 1 }), { layer: 'server', kind: 'class' });
+  assert.deepEqual(classer('migrations/2024_01_01_users.php', 'php', { classes: 1 }), { layer: 'data', kind: 'model' });
+  assert.deepEqual(classer('src/components/Fiche.jsx', 'js', { composant: 1 }), { layer: 'front', kind: 'component' });
+  assert.deepEqual(classer('src/api/client.js', 'js', { dom: 1 }), { layer: 'front', kind: 'functions' }, 'le DOM dit navigateur, même sous api/');
+  // Sans signal, un fichier JavaScript suit la priorité donnée (le projet a-t-il une bibliothèque front ?).
+  const muet = classer('src/a.js', 'js', vide, 'server');
+  assert.deepEqual([muet.layer, muet.kind, muet.hesite], ['server', 'functions', true]);
+  assert.equal(classer('src/b.py', 'py', vide).layer, 'server');
+  assert.equal(classer('db/a.sql', 'sql', vide).layer, 'database');
+  assert.equal(moduleDe('index.php'), MODULE_RACINE);
+  assert.equal(moduleDe('src/app/Controller/X.php'), MODULE_RACINE);
+  assert.equal(moduleDe('src/Controller/X.php'), MODULE_RACINE, 'un dossier de type n est pas un module');
+  assert.equal(moduleDe('src/orders/a.js'), 'orders', 'le module garde l orthographe de son dossier');
+  assert.equal(moduleDe('tests/units/a.js'), MODULE_RACINE, 'un dossier de tests n est pas un module');
+});

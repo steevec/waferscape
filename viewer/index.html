@@ -79,6 +79,9 @@
       if (/fetch/i.test(message)) {
         return ['Waferscape ne peut pas démarrer', 'La ville n’est pas disponible : /api/model ne répond pas. Ouvre la page par son serveur (npm run demo, ou scripts/demo-windows.vbs sous Windows), pas comme un fichier.', message];
       }
+      // Cause déjà nommée par main.js (modèle refusé par le serveur : dossier disparu, .waferscape.json cassé) :
+      // elle se lit telle quelle, sans détail replié.
+      if (err?.name === 'DemarrageImpossible') return ['Waferscape ne peut pas démarrer', message, ''];
       return ['Waferscape n’a pas pu démarrer', 'Une erreur inattendue est survenue pendant le chargement. Le détail replié dit laquelle.', message + (err?.stack ? '\n' + err.stack : '')];
     }
 

@@ -1,0 +1,165 @@
+// Le lanceur sur un vrai dossier : analyse au démarrage, modèle servi par /api/model, bilan affiché, erreurs
+// d'utilisation, port déjà pris. Le serveur est joué en processus enfant, sans fenêtre (`windowsHide`), sur un
+// port que le système choisit.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const racine = fileURLToPath(new URL('..', import.meta.url));
+const SERVEUR = path.join(racine, 'bin', 'waferscape.js');
+const attends = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Petit projet écrit pour l'occasion : une page, son script, son réglage. Rendu, puis effacé en fin de test.
+function projet(t, fichiers = {}) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'waferscape-cli-'));
+  fs.writeFileSync(path.join(d, 'index.html'), '<!doctype html><html><head><script src="app.js"></script></head><body><a href="/x">x</a></body></html>');
+  fs.writeFileSync(path.join(d, 'app.js'), "document.title = 'Waferscape';\n");
+  fs.writeFileSync(path.join(d, '.waferscape.json'), '{"name":"Projet d\'essai"}');
+  for (const [nom, contenu] of Object.entries(fichiers)) {
+    fs.mkdirSync(path.dirname(path.join(d, nom)), { recursive: true });
+    fs.writeFileSync(path.join(d, nom), contenu);
+  }
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  return d;
+}
+
+function portLibre() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+  });
+}
+
+function lancer(args) {
+  const enfant = spawn(process.execPath, [SERVEUR, '--no-open', ...args], { cwd: racine, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const etat = { enfant, code: null, sortie: '', erreurs: '' };
+  enfant.stdout.setEncoding('utf8').on('data', (d) => { etat.sortie += d; });
+  enfant.stderr.setEncoding('utf8').on('data', (d) => { etat.erreurs += d; });
+  etat.fin = new Promise((r) => enfant.once('close', (code) => { etat.code = code; r(etat); }));
+  return etat;
+}
+// Lance le serveur et attend qu'il réponde ; un serveur qui s'arrête avant rend sa fin.
+async function demarrer(args) {
+  const etat = lancer(args);
+  const port = Number(args[args.indexOf('--port') + 1]);
+  const limite = Date.now() + 20000;
+  for (;;) {
+    if (etat.code !== null) throw new Error(`serveur arrêté (code ${etat.code}) : ${etat.erreurs}`);
+    try { if ((await fetch(`http://127.0.0.1:${port}/`)).ok) break; } catch { /* pas encore prêt */ }
+    if (Date.now() > limite) { etat.enfant.kill(); await etat.fin; throw new Error(`serveur muet : ${etat.sortie} ${etat.erreurs}`); }
+    await attends(100);
+  }
+  return etat;
+}
+// Attend que le journal du serveur contienne `motif` (5 s au plus), et rend ce journal.
+async function journal(etat, motif) {
+  for (const limite = Date.now() + 5000; !motif.test(etat.sortie + etat.erreurs) && Date.now() < limite;) await attends(25);
+  return etat.sortie + etat.erreurs;
+}
+
+test('un dossier en argument : il est analysé au démarrage et servi à la place de la démo', { timeout: 60000 }, async (t) => {
+  const dossier = projet(t);
+  const port = await portLibre();
+  const etat = demarrer([dossier, '--port', String(port)]);
+  t.after(() => etat.then((e) => e.enfant.kill()).catch(() => {}));
+  const serveur = await etat;
+  const texte = await journal(serveur, /Projet « /);
+  assert.match(texte, new RegExp(`Waferscape : http://127\\.0\\.0\\.1:${port}/`));
+  assert.match(texte, /Projet « Projet d'essai » : 2 fichiers, 0 table, 1 lien \([0-9 ]+ ms\)\./);
+  assert.doesNotMatch(texte, /\(démo\)/);
+
+  const m = await (await fetch(`http://127.0.0.1:${port}/api/model`)).json();
+  assert.equal(m.format, 'waferscape/0');
+  assert.equal(m.project.name, "Projet d'essai");
+  assert.equal(m.project.key, dossier.replace(/\\/g, '/').toLowerCase());
+  assert.equal(m.elements[0].path, 'index.html');
+  assert.ok(Array.isArray(m.models), 'la visionneuse reçoit la liste des modèles 3D');
+  assert.equal(m.arretSeul, undefined);
+  const page = m.elements.find((e) => e.path === 'index.html'), script = m.elements.find((e) => e.path === 'app.js');
+  assert.ok(m.links.some((l) => l.from === page.id && l.to === script.id && l.kind === 'include'), 'la page charge son script');
+  assert.ok(fs.existsSync(path.join(dossier, '.waferscape-cache', 'extraits.json')), 'cache écrit dans le projet');
+
+  // Chaque chargement de page relance l'analyse (avec le cache) : un fichier ajouté apparaît au rechargement.
+  fs.writeFileSync(path.join(dossier, 'styles.css'), 'body { margin: 0; }\n');
+  fs.appendFileSync(path.join(dossier, 'index.html'), '</html>\n');
+  const relu = await (await fetch(`http://127.0.0.1:${port}/api/model`)).json();
+  assert.ok(relu.elements.some((e) => e.path === 'styles.css'));
+  assert.equal(relu.analysis.cache.reused, 1, 'le script inchangé n\'est pas relu');
+});
+
+test('--no-cache : le dossier .waferscape-cache n est ni lu ni écrit', { timeout: 60000 }, async (t) => {
+  const dossier = projet(t, { '.waferscape-cache/extraits.json': '{pas du JSON' });
+  const port = await portLibre();
+  const etat = demarrer([dossier, '--no-cache', '--port', String(port)]);
+  t.after(() => etat.then((e) => e.enfant.kill()).catch(() => {}));
+  await etat;
+  const m = await (await fetch(`http://127.0.0.1:${port}/api/model`)).json();
+  assert.deepEqual(m.analysis.cache, { reused: 0, read: 2 });
+  assert.equal(fs.readFileSync(path.join(dossier, '.waferscape-cache', 'extraits.json'), 'utf8'), '{pas du JSON', 'cache en place intacté');
+});
+
+test('un réglage cassé pendant que le serveur tourne : /api/model répond 500 avec la cause, puis repart une fois réparé', { timeout: 60000 }, async (t) => {
+  const dossier = projet(t);
+  const port = await portLibre();
+  const etat = demarrer([dossier, '--port', String(port)]);
+  t.after(() => etat.then((e) => e.enfant.kill()).catch(() => {}));
+  await etat;
+  assert.ok((await fetch(`http://127.0.0.1:${port}/api/model`)).ok);
+  fs.writeFileSync(path.join(dossier, '.waferscape.json'), '{"name": ');
+  const refusee = await fetch(`http://127.0.0.1:${port}/api/model`);
+  assert.equal(refusee.status, 500);
+  assert.match(await refusee.text(), /^analyse impossible : \.waferscape\.json n'est pas du JSON valide \(ligne 1, colonne 10\) : le texte s'arrête avant la fin$/);
+  fs.writeFileSync(path.join(dossier, '.waferscape.json'), '{"name":"Réparé"}');
+  assert.equal((await (await fetch(`http://127.0.0.1:${port}/api/model`)).json()).project.name, 'Réparé');
+});
+
+test('sans dossier ni --demo : la démonstration, comme avant', { timeout: 60000 }, async (t) => {
+  const port = await portLibre();
+  const etat = demarrer(['--port', String(port)]);
+  t.after(() => etat.then((e) => e.enfant.kill()).catch(() => {}));
+  await etat;
+  assert.equal((await (await fetch(`http://127.0.0.1:${port}/api/model`)).json()).project.name, 'Demo shop');
+});
+
+test('dossier absent, deux dossiers, réglage invalide : la cause en une ligne, code 2, rien d écouté', { timeout: 60000 }, async (t) => {
+  const absent = path.join(os.tmpdir(), 'waferscape-inexistant');
+  const cas = [
+    [[absent], /« .+ » n'est pas un dossier\./],
+    [[projet(t), projet(t)], /Un seul dossier attendu : « .+ » est en trop\./],
+    [[projet(t, { '.waferscape.json': '{"exlude": []}' })], /\.waferscape\.json : clé « exlude » inconnue\./],
+  ];
+  for (const [args, motif] of cas) {
+    const port = await portLibre();
+    const { code, sortie, erreurs } = await lancer([...args, '--port', String(port)]).fin;
+    assert.equal(code, 2, String(motif));
+    assert.match(erreurs + sortie, motif);
+    assert.doesNotMatch(erreurs + sortie, /Waferscape : |    at /, 'ni écoute, ni pile d\'appels');
+  }
+});
+
+test('port tenu par un Waferscape : le même projet rouvre sa page, un autre projet rend la main', { timeout: 90000 }, async (t) => {
+  const port = await portLibre();
+  const dossier = projet(t);
+  const premier = demarrer([dossier, '--port', String(port)]);
+  t.after(() => premier.then((e) => e.enfant.kill()).catch(() => {}));
+  await premier;
+  // Même dossier : sa page est rouverte, le premier continue.
+  const pareil = await lancer([dossier, '--port', String(port)]).fin;
+  assert.equal(pareil.code, 0, pareil.sortie + pareil.erreurs);
+  assert.match(pareil.sortie, new RegExp(`Waferscape tourne déjà : http://127\\.0\\.0\\.1:${port}/`));
+  // Autre projet, ou la démo : la main est rendue, avec la cause et la relance.
+  for (const args of [[projet(t)], ['--demo']]) {
+    const autre = await lancer([...args, '--port', String(port)]).fin;
+    assert.equal(autre.code, 1, autre.sortie + autre.erreurs);
+    assert.match(autre.erreurs, new RegExp(`Le port ${port} est tenu par un Waferscape qui sert un autre projet\\. Relance avec --port ${port + 1}\\.`));
+    assert.doesNotMatch(autre.sortie + autre.erreurs, /tourne déjà/);
+  }
+  assert.ok((await fetch(`http://127.0.0.1:${port}/api/model`)).ok, 'le premier serveur continue');
+});

@@ -1,0 +1,346 @@
+# Analyser un projet
+
+Waferscape lit un dossier de code et en dessine la ville.
+Cette page dit ce qui est lu, comment chaque fichier trouve sa place, comment corriger ce que la
+devinette rate, et ce que la ville ne montre pas.
+
+Ce que tu vois reste une **carte déduite** : noms de dossiers, imports, requêtes.
+Ce n’est ni une exécution ni un graphe de dépendances complet.
+
+## Lancer l’analyse
+
+Depuis un clone de ce dépôt :
+
+```bash
+npm install
+node bin/waferscape.js chemin/vers/le-projet
+```
+
+Le projet est analysé, puis le terminal dit ce qui sera dessiné et ce qui a été laissé de côté :
+
+```text
+Waferscape : http://127.0.0.1:4173/
+Projet « waferscape » : 26 fichiers, 0 table, 43 liens (51 ms).
+```
+
+Chaque limite atteinte ajoute une ligne sous le bilan (liens au-delà du plafond, fichiers trop gros,
+fichiers compressés, tables lues une seule fois…).
+
+Le projet est **analysé de nouveau à chaque chargement de page**.
+Un fichier modifié, ajout ou retiré apparaît dès que tu recharges.
+
+`npx waferscape <dossier>` viendra avec l’empaquetage (feuille de route du README, étape 4).
+
+## Ce qui est lu
+
+| Langue | Extensions |
+|---|---|
+| PHP | `.php`, `.phtml` |
+| JavaScript et TypeScript | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.vue`, `.svelte` |
+| Python | `.py` |
+| SQL | `.sql` |
+| HTML | `.html`, `.htm` |
+| CSS | `.css`, `.scss`, `.less`, `.sass`, `.styl`, `.pcss` |
+
+Tout autre fichier n’est pas ouvert.
+Quelques fichiers de réglage sont lus à part, pour un seul renseignement chacun :
+`.waferscape.json` (réglages de l’analyse), `package.json`, `composer.json` et `pyproject.toml`
+(nom du projet), `tsconfig.json` et `jsconfig.json` (alias d’importation).
+
+Ne sont jamais parcourus :
+
+- les dossiers de dépendances tierces et de sorties d’outils :
+  `.git`, `.hg`, `.svn`, `node_modules`, `vendor`, `bower_components`, `third_party`, `__pypackages__`,
+  `.venv`, `venv`, `dist`, `build`, `out`, `coverage`, `.next`, `.nuxt`, `.svelte`, `.angular`, `.output`,
+  `.vercel`, `.netlify`, `.cache`, `.parcel-cache`, `.turbo`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`,
+  `.tox`, `__pycache__`, `.idea`, `.vscode`, `.waferscape-cache` ;
+- les fichiers compressés (`*.min.js`, `*.bundle.js`, `*.chunk.js`, `*.packed.js`) ;
+- les fichiers de plus de 2 Mo ;
+- au-delà de 50 000 fichiers : le parcours s’arrête, le bilan le dit ;
+- les liens symboliques et jonctions, qui ne sont pas suivis ;
+- les fichiers vides ou binaires, qui n’entrent pas dans la ville.
+
+Aucun fichier du projet n’est modifié, hors le dossier de cache (voir plus bas).
+
+## La place de chaque fichier
+
+Chaque fichier devient un bâtiment avec une **couche** (son anneau), un **genre** (sa forme) et un
+**module** (son secteur angulaire).
+
+| Couche | Ce qu’elle porte | Genres |
+|---|---|---|
+| `interface` | la page d’entrée (le cœur de la ville) et les pages HTML | `entry`, `page` |
+| `front` | ce qui tourne dans le navigateur | `page`, `component`, `style`, `functions`, `test` |
+| `server` | ce qui tourne sur le serveur | `routes`, `class`, `functions`, `test` |
+| `data` | l’accès aux données | `model` |
+| `database` | les tables, et les fichiers `.sql` (schémas, migrations) | `table`, `model` |
+
+Hauteur et emprise suivent le nombre de lignes.
+Le nombre d’annexes (ailettes, panneaux, antennes) suit la **complexité** : de 0 à 1, en échelle
+logarithmique, d’après les décisions du fichier (20 donnent 0,46, 200 donnent 0,80, 600 et plus donnent 1).
+Pour une page, ce sont ses balises ; pour une feuille de style, ses règles ; pour un script SQL, ses instructions.
+
+### Deux devinettes, dans cet ordre : le dossier, puis le contenu
+
+**HTML** va dans `interface`, **CSS** dans `front`, un fichier **SQL** dans `database` ; c’est réglé par
+l’extension.
+
+**Un test** garde la couche de son dossier, avec le genre `test` : un dossier de tests parmi les deux
+derniers (`tests`, `test`, `__tests__`, `spec`, `e2e`, `phpunit`, `cypress`…), ou un nom de fichier
+(`*.test.js`, `*.spec.ts`, `*Test.php`, `test_*.py`), ou assez de cas de test repérés dans le fichier.
+
+**Python** (toujours côté serveur) :
+
+- `data` / `model` : un dossier de modèles, un fichier `models.py`, `schema.py`, l’import d’un ORM
+  (`sqlalchemy`, `django.db`, `peewee`…) ou au moins deux requêtes ;
+- `server` / `routes` : `urls.py`, `routes.py`, `views.py`, `api.py`, ou un dossier `api`, `controllers` ;
+- `server` / `class` avec une classe, `functions` sinon.
+
+**PHP** :
+
+- `interface` / `page` : une vue, c’est-à-dire du HTML hors des balises PHP (au moins trois balises et
+  20 % du fichier hors PHP, ou une seule balise dans un dossier `views`, `templates`…) ;
+- `server` / `routes` : un dossier `routes` ou `router`, ou au moins deux routes sans classe ;
+- `data` / `model` : une classe mère qui est un modèle (`Model`, `ModelBase`, `Eloquent`, `Entity`…), un
+  dossier ou un fichier de modèles, ou au moins deux requêtes ;
+- `server` / `class` avec une classe, `server` / `functions` sinon.
+
+**JavaScript et TypeScript** : le dossier le plus profond qui parle l’emporte (`client`, `components`,
+`pages`, `views`, `public` → navigateur ; `server`, `services`, `controllers`, `api`, `bin` → serveur ;
+`models`, `db`, `migrations` → données).
+Un dossier serveur qui touche au DOM ou aux événements repart côté navigateur.
+Sans dossier parlant, l’extension tranche (`.jsx`, `.tsx`, `.vue`, `.svelte`), sinon un score :
+chaque import compte pour 2 (`react`, `vue`, `svelte` → navigateur ; `express`, `koa`, `node:fs` →
+serveur), le DOM, les événements et les requêtes HTTP pour 1 côté navigateur, les routes et le SQL
+pour 1 côté serveur.
+À égalité, le fichier suit le **penchant du projet** : navigateur si `package.json` déclare une
+bibliothèque d’interface, serveur s’il existe sans en déclarer, navigateur sinon.
+Il est alors marqué indécis et suit la **majorité de son module**.
+
+Côté navigateur : `component` (fichier `.vue`, `.svelte`, ou composant repéré), `page` (dossier `pages`,
+`views`, ou nom `index`, `app`, `main`, `page`, `home`), `functions` sinon.
+Côté serveur : `routes` (dossier `routes`, `router`, `api`, `controllers`, ou au moins trois routes),
+`model` (dossier de données, au moins deux requêtes, ou import d’un pilote de base), `class`, `functions`.
+
+### La page d’entrée
+
+Elle devient le cœur de la ville, en tête des éléments.
+C’est le fichier auquel une règle donne le genre `entry` ; sinon le plus proche de la racine parmi
+`index.html`, `index.htm`, `index.php`, `index.vue`, `index.jsx`, `index.tsx`, `index.js`, `index.ts`,
+`app.py`, `main.py`, `manage.py`, `wsgi.py`, `app.js`, `server.js`, `main.js`.
+Un projet sans aucune de ces entrées n’a pas de cœur.
+
+### Le module
+
+Le **premier dossier qui nomme quelque chose** dans le projet.
+Ne comptent pas :
+
+- les dossiers qui rangent sans nommer (`src`, `app`, `lib`, `tests`, `bin`, `scripts`, `docs`…) ;
+- les dossiers de tests ;
+- à partir du second niveau, les dossiers qui rangent par type (`components`, `pages`, `views`,
+  `controllers`, `models`, `services`, `utils`…).
+
+Sans aucun dossier parlant, le fichier appartient au module `racine`.
+
+`src/auth/Login.vue` → `auth` ; `packages/compiler-core/src/parser.ts` → `compiler-core` ;
+`app/Domain/Billing/Invoice.php` → `Domain` ;
+`lib/util.js` et `app/Http/Controllers/UserController.php` → `racine` (il ne reste que des dossiers
+qui rangent).
+
+### Les tables
+
+Une table devient un bâtiment sur le disque central, dans l’anneau `database`.
+Sa hauteur suit son nombre de colonnes.
+
+Une table existe si un fichier du projet la **crée** (`CREATE TABLE`, dans un `.sql` ou une migration),
+l’**écrit**, la **joint**, ou si **deux fichiers au moins** la lisent.
+Un fichier de test ne fait exister aucune table : il en cite pour ses exemples.
+Une table lue par un seul fichier n’est pas dessinée ; le bilan le dit.
+
+Son secteur : celui du module de même nom que son préfixe (`user` pour `user_profile`), sinon celui qui
+la cite le plus, sinon `racine`.
+
+## Les liens
+
+Un lien est un tube entre deux bâtiments.
+Six natures :
+
+| Nature | Ce qui le crée |
+|---|---|
+| `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP |
+| `import` | un import JS/TS ; un import Python ; une classe PHP employée (`use`, espace de noms) |
+| `http` | une adresse demandée par un écran (un lien, un `fetch`, une adresse en clair) qui mène à une route déclarée ou à un fichier servi |
+| `call` | une fonction PHP définie dans le projet et appelée ailleurs |
+| `sql` | un fichier qui cite une table dessinée |
+| `fk` | une clé étrangère entre deux tables dessinées |
+
+**Un seul lien par paire de bâtiments** : quand deux natures se rencontrent, la plus structurante
+gagne, dans l’ordre du tableau.
+
+Les adresses sont résolues **sans toucher au disque** : le chemin tel quel, puis sans tenir compte de la
+casse, puis avec chaque extension, puis son `index`.
+Sont compris : `./x` et `../x`, les alias de `tsconfig.json` (par défaut `@/` et `~/` pour `src/`), les
+racines web (`public/`, `static/`, `www/`, `web/`, `webroot/`, `htdocs/`, `assets/`, `resources/`), et
+pour Python le fichier du module, son paquet (`__init__.py`), puis un de ses membres.
+
+### Le plafond de 2 000 liens
+
+La visionneuse dessine un tube par lien : au-delà, elle rame.
+Chaque nature garde donc sa part, servie tour à tour, la plus importante d’abord (une nature pesante,
+un lien qui relie deux modules, deux couches).
+Le bilan annonce ce qui n’est pas dessiné :
+
+```text
+2 912 liens non dessinés (plafond de 2 000). Lever le plafond : "maxLinks" dans .waferscape.json.
+```
+
+Un classement unique vidait d’abord la base de ses tuyaux : les liens `sql` et `fk` sont les plus
+légers. D’où le partage par nature.
+
+## Régler l’analyse : `.waferscape.json`
+
+Un fichier facultatif à la racine du projet analysé :
+
+```json
+{
+  "name": "Ma boutique",
+  "exclude": ["generated/**", "*.pb.go"],
+  "maxLinks": 4000,
+  "rules": [
+    { "path": "app/Api/**", "layer": "server", "kind": "routes", "module": "api" },
+    { "path": "legacy/*.php", "module": "legacy" }
+  ]
+}
+```
+
+| Clé | Effet | Défaut |
+|---|---|---|
+| `name` | nom affiché | `name` de `package.json`, `composer.json` ou `pyproject.toml`, sinon le nom du dossier |
+| `exclude` | chemins à ignorer | rien |
+| `maxLinks` | plafond de liens dessinés | `2000` |
+| `rules` | couche, genre ou module imposés à des fichiers | aucune |
+
+Un **motif de chemin** accepte `*` (tout sauf `/`), `**` (tout) et `?` (un caractère).
+Il ne tient pas compte de la casse.
+Un motif sans `/` porte sur le nom du fichier (`*.pb.go`).
+
+Les **règles** s’appliquent dans l’ordre ; le premier réglage d’un champ l’emporte.
+`layer` : `interface`, `front`, `server`, `data`, `database`.
+`kind` : `entry`, `page`, `component`, `style`, `class`, `functions`, `routes`, `test`, `model`, `table`.
+`module` : un nom de secteur.
+
+Une clé inconnue ou une valeur hors vocabulaire est **refusée**, avec son nom : un réglage qui ne fait
+rien est pire que pas de réglage.
+Au lancement, le message s’affiche dans le terminal et Waferscape s’arrête (code de sortie 2).
+Pendant que le serveur tourne, l’écran de chargement le montre : « Le projet n’a pas pu être analysé : … ».
+
+```text
+« D:/projets/absent » n'est pas un dossier.
+.waferscape.json n'est pas du JSON valide (ligne 1, colonne 10) : le texte s'arrête avant la fin
+.waferscape.json doit contenir un objet { … }.
+.waferscape.json : clé « exclure » inconnue. Reconnues : name, exclude, maxLinks, rules.
+.waferscape.json : « maxLinks » doit être un nombre entier positif.
+.waferscape.json : règle 1 de « rules », couche « serveur » inconnue. Couches : interface, front, server, data, database.
+```
+
+### Exemple : regrouper des secteurs trop fins
+
+« Le premier dossier qui nomme » fait un secteur par langue et par gabarit sur certains projets.
+Mesuré le 16/12/2026 sur kanboard, projet public : **156 secteurs**, dont 68 d’un seul fichier.
+Deux règles suffisent à ramener ce nombre à 39 :
+
+```json
+{
+  "rules": [
+    { "path": "app/Locale/**", "module": "locale" },
+    { "path": "app/Template/**", "module": "templates" }
+  ]
+}
+```
+
+## Le cache
+
+Ce que l’analyseur a relevé dans chaque fichier est gardé dans
+`<projet>/.waferscape-cache/extraits.json` : compteurs, noms importés, classes, tables citées.
+Jamais le code.
+
+- Un fichier y est reconnu par sa taille et sa date de modification : une relance ne relit que ce qui a
+  changé.
+- Le cache n’est jamais une raison d’échouer : absent, illisible, périmé ou non inscriptible, on analyse
+  sans lui. Si le dossier n’est pas inscriptible, le bilan le dit.
+- Un changement dans `analyzer/scan.js` ou `analyzer/sql.js` le vide de lui-même.
+- Les fichiers vides ou binaires restent hors du cache, donc relus à chaque analyse.
+
+Ajoute ce dossier au `.gitignore` du projet analysé, ou lance avec `--no-cache` : le cache n’est ni lu
+ni écrit.
+
+## Temps mesurés
+
+Le 16/12/2026, Node 24, sur un poste de bureau récent.
+« À froid » : premier passage, sans cache. « À chaud » : plus rien n’a changé.
+
+| Projet | Fichiers | Tables | Liens dessinés | À froid | À chaud |
+|---|---|---|---|---|---|
+| waferscape (ce dépôt) | 26 | 0 | 43 | 51 ms | 4 ms |
+| express | 154 | 0 | 65 | 89 ms | 10 ms |
+| vuejs/core | 567 | 0 | 1 261 | 0,46 s | 25 ms |
+| kanboard | 1 796 | 61 | 2 000 | 1,4 s | 76 ms |
+| django | 2 782 | 22 | 2 000 | 2,1 s | 0,32 s |
+
+Côté visionneuse, dans un vrai Chrome sans fenêtre, carte graphique réelle :
+express et ses 154 bâtiments sont prêts en 3 à 4 secondes, kanboard et ses 1 857 en 43 secondes.
+Sans carte graphique (rendu logiciel), kanboard met 108 secondes.
+
+## Limites connues
+
+- **Par motifs, sans analyseur syntaxique.** Chaînes et commentaires sont masqués avant toute
+  recherche. Une expression régulière JS exotique, un heredoc mal fermé ou une apostrophe typographique
+  tombée hors d’une chaîne peuvent masquer la fin d’un bloc.
+- **Des noms de dossiers en anglais.** `views`, `controllers`, `models`… Un projet qui range autrement
+  tombe sur les devinettes du contenu : reprends la main avec `rules`.
+- **Du code tiers hors des dossiers connus** (un dossier `libs/`, par exemple) est lu comme du code du
+  projet : écarte-le avec `exclude`.
+- **Des secteurs trop fins sur les gros projets** (voir l’exemple plus haut) : regroupe avec `rules`.
+- **Une fonction PHP déclarée dans plusieurs fichiers** : les appels mènent au premier trouvé, par ordre
+  de chemin.
+- **Les tables, par leur nom.** Vues, procédures stockées et déclencheurs ne sont pas suivis. Une
+  requête écrite en clair dans une chaîne du programme n’est une table que si deux fichiers la nomment.
+- **La visionneuse au-delà de quelques centaines de bâtiments** : la ville met des dizaines de secondes à
+  se construire, et les noms de secteurs se chevauchent au-delà de quelques dizaines de modules.
+  Niveau de détail et sélection : feuille de route du README, étape 3.
+
+## Se servir de l’analyseur dans un programme
+
+```js
+import { analyser } from './analyzer/analyze.js';
+
+const modele = analyser('D:/projets/mon-projet');        // { cache: false } pour ignorer le cache
+```
+
+`analyser` lève `ErreurDossier` (dossier absent) ou `ErreurConfig` (`.waferscape.json` fautif), toutes
+deux avec un message en français.
+Elle rend le modèle au format `waferscape/0`, celui que la visionneuse consomme :
+
+| Champ | Contenu |
+|---|---|
+| `format` | `waferscape/0` |
+| `project` | `name`, `root`, `key` (chemin absolu normalisé, qui identifie le projet auprès des autres Waferscape) |
+| `layers` | les couches présentes, de `interface` à `database` |
+| `modules` | les secteurs, du plus fourni au moins fourni |
+| `elements` | un bâtiment par fichier et par table : `id`, `name`, `path`, `layer`, `module`, `kind`, `lines`, `complexity`, `features` |
+| `links` | un lien par paire : `from`, `to`, `kind` |
+| `analysis` | `files`, `tables`, `links`, `limits` (facultatif), `cache` (`reused`, `read`), `ms` |
+
+Le pipeline tient en sept fichiers de `analyzer/` :
+
+| Fichier | Rôle |
+|---|---|
+| `scan.js` | parcourt le dossier, masque chaînes et commentaires, relève par motifs |
+| `sql.js` | tables créées, citées, clés étrangères |
+| `config.js` | lit et contrôle `.waferscape.json` |
+| `classer.js` | couche, genre et module de chaque fichier |
+| `model.js` | le modèle complet, tables comprises |
+| `liens.js` | les liens entre éléments et le plafond |
+| `analyze.js` | enchaîne le tout et tient le cache |
+
+`bin/waferscape.js` appelle `analyser` et sert le modèle sur `/api/model`.

@@ -1,0 +1,86 @@
+// Waferscape — analyse un dossier et construit le modèle de sa ville.
+//
+//   const modele = analyser('D:/projets/mon-projet');
+//
+// Chaque fichier est lu une fois ; ce que scan.js y a relevé est gardé dans .waferscape-cache/ à la
+// racine du projet analysé (reconnu par sa taille et sa date de modification) : une relance ne relit
+// que ce qui a changé. Le cache n'est jamais une raison d'échouer : absent, illisible, périmé ou non
+// inscriptible, on analyse sans lui. Un changement dans scan.js ou sql.js le vide de lui-même : son
+// numéro de version est l'empreinte de leur code.
+
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { lister, extraire } from './scan.js';
+import { lireConfig, correspond } from './config.js';
+import { construireModele } from './model.js';
+
+export class ErreurDossier extends Error {
+  constructor(message) { super(message); this.name = 'ErreurDossier'; }
+}
+
+const DOSSIER_CACHE = '.waferscape-cache';
+const FICHIER_CACHE = 'extraits.json';
+const VERSION_DE = ['scan.js', 'sql.js'];
+
+let version;
+// Numéro de version du format de cache : empreinte du code qui relève les fichiers.
+const versionDuCache = () => version ??= (() => {
+  const h = crypto.createHash('sha256');
+  for (const m of VERSION_DE) h.update(fs.readFileSync(new URL(m, import.meta.url)));
+  return h.digest('hex').slice(0, 12);
+})();
+
+function lireCache(fichier) {
+  try {
+    const doc = JSON.parse(fs.readFileSync(fichier, 'utf8'));
+    if (doc && doc.v === versionDuCache() && doc.fichiers && typeof doc.fichiers === 'object') return doc.fichiers;
+  } catch { /* absent, illisible ou périmé : on analyse sans */ }
+  return {};
+}
+
+// Écriture atomique : fichier temporaire puis renommage. Rend faux si le dossier n'est pas inscriptible.
+function ecrireCache(dossier, fichier, contenu) {
+  try {
+    fs.mkdirSync(dossier, { recursive: true });
+    const tmp = fichier + '.' + process.pid + '.tmp';
+    fs.writeFileSync(tmp, contenu);
+    fs.renameSync(tmp, fichier);
+    return true;
+  } catch { return false; }
+}
+
+// Analyse `dossier` (avec son .waferscape.json). Lève ErreurDossier ou ErreurConfig (config.js).
+// Options : cache (vrai) — relit et met à jour .waferscape-cache/extraits.json.
+export function analyser(dossier, { cache = true } = {}) {
+  const t0 = performance.now();
+  const racine = path.resolve(dossier);
+  let estDossier = false;
+  try { estDossier = fs.statSync(racine).isDirectory(); } catch { /* n'existe pas */ }
+  if (!estDossier) throw new ErreurDossier(`« ${dossier} » n'est pas un dossier.`);
+  const config = lireConfig(racine);
+  const { fichiers, comptes } = lister(racine, (c) => config.exclus.some((re) => correspond(c, re)));
+
+  const fichierCache = path.join(racine, DOSSIER_CACHE, FICHIER_CACHE);
+  const ancien = cache ? lireCache(fichierCache) : {};
+  const extraits = new Map(), frais = {};
+  let reutilises = 0, lus = 0, illisibles = 0;
+  for (const f of fichiers) {
+    const a = ancien[f.chemin];
+    if (a && a.taille === f.taille && a.mtime === f.mtimeMs && a.e) { extraits.set(f.chemin, a.e); frais[f.chemin] = a; reutilises++; continue; }
+    let texte;
+    try { texte = fs.readFileSync(path.join(racine, f.chemin), 'utf8'); } catch { illisibles++; continue; }
+    lus++;
+    const e = extraire(f.langue, texte);
+    // Un fichier vide ou binaire n'a pas de relevé : il n'entre pas dans la ville et reste hors du cache.
+    if (e) { extraits.set(f.chemin, e); frais[f.chemin] = { taille: f.taille, mtime: f.mtimeMs, e }; }
+  }
+  const cacheBloque = cache && lus > 0 && !ecrireCache(path.dirname(fichierCache), fichierCache, JSON.stringify({ v: versionDuCache(), fichiers: frais }));
+  const modele = construireModele({
+    racine, fichiers, extraits, config, compteurs: comptes,
+    meta: { cache: { reused: reutilises, read: lus } },
+    limites: { illisibles, cacheBloque },
+  });
+  modele.analysis.ms = Math.round(performance.now() - t0);   // lecture, construction du modèle et cache compris
+  return modele;
+}

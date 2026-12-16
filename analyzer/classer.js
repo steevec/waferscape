@@ -1,0 +1,140 @@
+// Waferscape — la place de chaque fichier dans la ville.
+//
+// Deux devinettes, dans cet ordre : le dossier, puis le contenu. Le dossier d'un fichier annonce son
+// rôle (tests/, views/, routes/…) ; à défaut, ce qu'il importe et ce qu'il fait disent s'il vit côté
+// navigateur ou côté serveur. Aucun genre ne crée rien : chacun lit les nombres relevés par scan.js.
+// Là où la devinette se trompe, une règle de .waferscape.json reprend la main.
+
+export const MODULE_RACINE = 'racine';
+
+// Un nom de dossier au singulier (« controller », « template ») range comme son pluriel.
+const canon = (d) => d.replace(/ies$/, 'y').replace(/s$/, '');
+const ensemble = (noms) => new Set(noms.split(' ').map(canon));
+const dans = (ensembleDesNoms, dossier) => ensembleDesNoms.has(canon(dossier));
+
+// Dossiers qui rangent sans nommer : jamais un module.
+const CONTENANTS = ensemble('src source app lib library core common shared general includes inc config settings conf tests test specs spec __tests__ __mocks__ testdata fixtures docs doc documentation examples example demo samples bin sbin scripts script tools build dist out output release target packages pkg modules plugins extensions addons themes packages-private');
+// Dossiers qui rangent par type : un module au premier niveau, un simple rangement en dessous.
+const PAR_TYPE = ensemble('components pages views templates layouts partials controllers models entities services repositories handlers routes router api middleware utils helpers migrations seeds http console providers exceptions events listeners jobs commands mail emails notifications policies observers requests forms types typings interfaces constants lang locales i18n server client frontend backend ui renderer assets static public www css styles js ts actions filters validators helpers formatters decorators subscribers plugins db database sql');
+const DOSSIERS_TESTS = ensemble('tests test __tests__ spec specs e2e phpunit testing cypress playwright unit integration functional');
+
+// Rôle du dossier le plus profond qui en porte un.
+const ROLES = new Map();
+for (const [role, noms] of [
+  ['server', 'server backend services controllers routes router middleware cron jobs workers tasks cli cmd api graphql sockets bin scripts tools'],
+  ['front', 'client frontend front components pages views ui widgets renderer browser www public assets static layouts templates partials themes'],
+  ['data', 'models model entities entity db database repositories repository dao schema schemas migrations prisma drizzle'],
+]) for (const n of noms.split(' ')) ROLES.set(canon(n), role);
+
+// Bibliothèques qui tranchent entre navigateur et serveur quand le dossier ne dit rien.
+export const BIBLI_FRONT = new Set('react react-dom react-router react-router-dom react-router-native @remix-run vue vue-router vuex pinia svelte @sveltejs solid-js angular @angular jquery lit alpinejs preact astro gatsby next nuxt @tanstack zustand redux @reduxjs mobx d3 three chart.js htmx.org stimulus bootstrap tailwindcss @ionic @mui @chakra-ui antd vant element-ui framer-motion react-hook-form @hookform wouter svelte-routing marked highlight.js prismjs mermaid katex leaflet mapbox mapbox-gl @mapbox pixi.js @babylonjs'.split(' '));
+const BIBLI_SERVEUR = new Set('express koa @koa fastify @fastify hapi @hapi @nestjs socket.io ws graphql graphql-yoga apollo-server @apollo passport passport-local jsonwebtoken bcrypt bcryptjs dotenv cors helmet morgan multer winston pino bull bullmq agenda nodemailer @nodemailer aws-sdk @aws-sdk grpc @grpc amqplib kafkajs hono elysia restify polka @h3 h3 undici node-fetch node-cache express-session connect compression body-parser cookie-parser serve-static swagger-ui-express swagger-jsdoc zod ajv class-validator type-graphql objection bookshelf cycle @mikro-orm couchbase nats ioredis'.split(' '));
+const ACCES_DONNEES_JS = /^(?:pg|mysql|mysql2|mongodb|redis|sqlite|sqlite3|better-sqlite3|mssql|tedious|oracledb|prisma|@prisma|drizzle-orm|mongoose|sequelize|typeorm|knex|@libsql|dexie|lowdb|@mysql|@planetscale|@neondatabase)$/;
+const CONFIG_JS = /(?:^|[./])config\.[cm]?[jt]s$|\.eslintrc\.[cm]?js$|\.prettierrc\.[cm]?js$|\.babelrc\.[cm]?js$/;
+const PAGE_JS = /^(?:index|app|main|page|home|_app|_layout)$/;
+// Modules fournis par Node : un fichier qui les importe tourne côté serveur.
+const NOYAU_NODE = new Set('assert async_hooks buffer child_process cluster console constants crypto dgram diagnostics_channel dns domain events fs http http2 https inspector module net os path perf_hooks process punycode querystring readline repl stream string_decoder sys timers tls trace_events tty url util v8 vm wasi worker_threads zlib'.split(' '));
+const ORM_PY = /^(?:sqlalchemy|django\.db|peewee|tortoise|pymongo|psycopg2?|pymysql|aiomysql|asyncpg|redis|pony|sqlmodel|databases|aiosqlite|clickhouse|influxdb)(?:\.|$)/i;
+// Une classe mère qui est un modèle (Eloquent, ModelBase, une entité…) : seul son dernier nom compte.
+const ORM_PHP = /^(?:\\?[\p{L}_][\p{L}\p{N}_\\]*)?\\?(?:model|modelbase|modele|modelebase|eloquent|activerecord|entity|orm|record|migration)$/iu;
+
+// Nom du fichier sans dossier, nom sans extension, extension : tout en minuscules.
+function decouper(chemin) {
+  const segs = chemin.split('/'), nom = segs[segs.length - 1], point = nom.lastIndexOf('.');
+  return { nom, base: point > 0 ? nom.slice(0, point) : nom, ext: point > 0 ? nom.slice(point + 1) : '', dossiers: segs.slice(0, -1).map((d) => d.toLowerCase()) };
+}
+
+// Dossier de tests parmi les deux derniers, nom de test, ou assez de cas de test dans le fichier.
+function estTest({ nom, dossiers }, langue, e) {
+  return dossiers.slice(-2).some((d) => dans(DOSSIERS_TESTS, d))
+    || /\.(?:test|spec)\.[a-z]+$/.test(nom) || /Test\.php$/.test(nom) || /^test_\w+\.py$/.test(nom) || /^[A-Z]\w*Test\.py$/.test(nom) || /^tests?_\w+\.(?:php|js|ts)$/.test(nom)
+    || (langue === 'py' ? e.tests >= 1 : e.tests >= 2);
+}
+
+function roleLePlusProfond(dossiers) {
+  for (let i = dossiers.length - 1; i >= 0; i--) { const r = ROLES.get(canon(dossiers[i])); if (r) return r; }
+  return '';
+}
+
+// Navigateur ou serveur : le dossier d'abord, puis l'extension, puis les bibliothèques importées.
+// Sans aucun indice, le penchant du projet (prior) l'emporte et le fichier est marqué indécis :
+// il suivra ensuite la majorité de son module.
+function coteJs(e, dossiers, nom, prior) {
+  const role = roleLePlusProfond(dossiers);
+  // Un dossier serveur (api, services) abrite parfois un client du navigateur : le DOM ou les événements en témoignent.
+  if (role === 'server' && (e.dom || e.evenements)) return { cote: 'front', hesite: false };
+  if (role) return { cote: role === 'data' ? 'server' : role, hesite: false };
+  if (/\.[jt]sx$|\.vue$|\.svelte$/.test(nom) || e.composant) return { cote: 'front', hesite: false };
+  let front = 0, serveur = 0;
+  for (const s of e.imports || []) {
+    const tete = s.startsWith('@') ? s.split('/').slice(0, 2).join('/') : s.split('/')[0];
+    if (BIBLI_FRONT.has(tete)) front += 2;
+    else if (BIBLI_SERVEUR.has(tete) || s.startsWith('node:') || NOYAU_NODE.has(tete)) serveur += 2;
+  }
+  if (e.dom || e.evenements || e.fetch) front += 1;
+  if (e.routes || e.sql) serveur += 1;
+  return serveur === front ? { cote: prior, hesite: true } : { cote: serveur > front ? 'server' : 'front', hesite: false };
+}
+
+// Un JavaScript côté navigateur : composant, page ou fonctions ; côté serveur : route, modèle de
+// données, classe ou fonctions. Les genres ne se ressemblent pas d'un côté à l'autre.
+function classerJs(e, nom, base, ext, dossiers, test, prior) {
+  const { cote, hesite } = coteJs(e, dossiers, nom, prior), dernier = dossiers[dossiers.length - 1] || '', data = roleLePlusProfond(dossiers) === 'data';
+  const g = {};
+  if (test) { g.layer = cote; g.kind = 'test'; }
+  else if (cote === 'server' && CONFIG_JS.test(nom)) { g.layer = 'server'; g.kind = 'functions'; }
+  else if (cote === 'front' && (ext === 'vue' || ext === 'svelte' || e.composant)) { g.layer = 'front'; g.kind = 'component'; }
+  else if (cote === 'front' && (canon(dernier) === 'page' || canon(dernier) === 'view' || PAGE_JS.test(base))) { g.layer = 'front'; g.kind = 'page'; }
+  else if (cote === 'server' && e.routes && (['route', 'router', 'api', 'controller'].includes(canon(dernier)) || e.routes >= 3)) { g.layer = 'server'; g.kind = 'routes'; }
+  else if (cote === 'server' && (data || e.sql >= 2 || (e.imports || []).some((s) => ACCES_DONNEES_JS.test(s.split('/')[0])))) { g.layer = 'data'; g.kind = 'model'; }
+  else if (cote === 'server' && e.classes) { g.layer = 'server'; g.kind = 'class'; }
+  else { g.layer = cote; g.kind = 'functions'; }
+  if (hesite) g.hesite = true;
+  return g;
+}
+
+function classerPy(e, base, dossiers, test) {
+  if (test) return { layer: 'server', kind: 'test' };
+  if (roleLePlusProfond(dossiers) === 'data' || /^(?:models?|entities|schema|database|db)$/.test(base) || (e.imports || []).some((s) => ORM_PY.test(s.split(':')[0])) || e.sql >= 2) return { layer: 'data', kind: 'model' };
+  if (e.routes || /^(?:urls|routes|controllers?|views?|api)$/.test(base) || ['route', 'router', 'api', 'controller', 'view'].includes(canon(dossiers[dossiers.length - 1] || ''))) return { layer: 'server', kind: 'routes' };
+  return { layer: 'server', kind: e.classes ? 'class' : 'functions' };
+}
+
+function classerPhp(e, base, dossiers, test) {
+  if (test) return { layer: 'server', kind: 'test' };
+  // Une vue : du HTML hors des balises PHP, et peu de code à côté.
+  const role = roleLePlusProfond(dossiers), dernier = dossiers[dossiers.length - 1] || '';
+  if (e.hors > 0 && ((e.balises >= 3 && e.hors >= 0.2 * (e.hors + e.dans)) || (role === 'front' && e.balises >= 1))) return { layer: 'interface', kind: 'page' };
+  if (['route', 'router'].includes(canon(dernier)) || (e.routes >= 2 && !e.classes)) return { layer: 'server', kind: 'routes' };
+  // Un modèle : par sa classe mère ou son propre nom (Model, ModeleBase, Entity…), derrière un alias d'importation au besoin.
+  const modele = (n) => ORM_PHP.test(n) || ORM_PHP.test(e.alias?.[n.toLowerCase().replace(/\\+$/, '')] || '');
+  const donnees = role === 'data' || /^(?:models?|entities|schemas?)$/.test(base) || (e.utilise || []).some(modele) || (e.types || []).some(modele) || (e.sql >= 2 && !e.routes);
+  if (e.classes) return donnees ? { layer: 'data', kind: 'model' } : { layer: 'server', kind: 'class' };
+  if (donnees) return { layer: 'data', kind: 'model' };
+  return { layer: 'server', kind: 'functions' };
+}
+
+// Couche et genre d'un fichier. Chemin relatif avec des « / », langue et relevé de scan.js ;
+// prior : penchant du projet (« front » ou « server ») pour un JavaScript sans indice.
+export function classer(chemin, langue, e, prior = 'front') {
+  const { nom, base, ext, dossiers } = decouper(chemin);
+  if (langue === 'html') return { layer: 'interface', kind: 'page' };
+  if (langue === 'css') return { layer: 'front', kind: 'style' };
+  if (langue === 'sql') return { layer: 'database', kind: 'model' };
+  const test = estTest({ nom, dossiers }, langue, e);
+  if (langue === 'py') return classerPy(e, base, dossiers, test);
+  if (langue === 'php') return classerPhp(e, base, dossiers, test);
+  return classerJs(e, nom, base, ext, dossiers, test, prior);
+}
+
+// Le premier dossier qui nomme quelque chose : ni un conteneur générique, ni un dossier de tests,
+// ni — à partir du second niveau — un dossier qui range par type.
+export function moduleDe(chemin) {
+  const segs = chemin.split('/');
+  for (let i = 0; i < segs.length - 1; i++) {
+    const d = segs[i].toLowerCase();
+    if (dans(CONTENANTS, d) || dans(DOSSIERS_TESTS, d) || (i > 0 && dans(PAR_TYPE, d))) continue;
+    return segs[i];
+  }
+  return MODULE_RACINE;
+}

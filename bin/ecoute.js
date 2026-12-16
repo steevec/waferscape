@@ -1,6 +1,7 @@
 // Mise en écoute du serveur local, utilisée par bin/waferscape.js.
 // Un démarrage impossible dit la vérité au lieu de terminer sur une pile d'appels :
-//   - port tenu par un autre Waferscape  → on rouvre sa page (code 0) ;
+//   - port tenu par le même projet (même clé, ou deux démos)  → on rouvre sa page (code 0) ;
+//   - port tenu par un Waferscape qui sert un autre projet   → « sert un autre projet » (code 1), rien n'est ouvert ;
 //   - port tenu par un autre programme   → « occupé par un autre programme » (code 1), rien n'est ouvert ;
 //   - port refusé par le système         → message et parade (code 2).
 // Et avec --arret-seul : la page ouverte tient une connexion sur /api/flux, le serveur
@@ -9,30 +10,43 @@ import http from 'node:http';
 
 const LIMITE = 1048576; // octets lus dans /api/model : le programme inconnu peut envoyer n'importe quoi.
 
-function annonceWaferscape(corps) {
-  try { return String(JSON.parse(corps).format).startsWith('waferscape/'); }
-  catch { return /"format"\s*:\s*"waferscape\//.test(corps); } // modèle plus gros que LIMITE
+// Ce qu'annonce le programme du port : un Waferscape ou non (sa réponse à /api/model est au format
+// « waferscape/<version> »), et la clé du projet qu'il sert (null pour la démo). Modèle plus gros que
+// LIMITE : l'en-tête est lu par motif, `project` vient en tête du JSON.
+function identite(corps) {
+  try {
+    const m = JSON.parse(corps);
+    return { waferscape: String(m.format).startsWith('waferscape/'), cle: m.project?.key ?? null };
+  } catch {
+    const projet = /"project"\s*:\s*\{[^}]*\}/.exec(corps)?.[0];
+    return { waferscape: /"format"\s*:\s*"waferscape\//.test(corps), cle: projet ? /"key"\s*:\s*"([^"]*)"/.exec(projet)?.[1] ?? null : undefined };
+  }
 }
 
-// Dit si c'est un Waferscape qui répond sur le port : sa réponse à /api/model annonce « waferscape/<version> ».
-// Pas de réponse, ou réponse illisible, sous `delai` ms : ce n'en est pas un.
-export function estWaferscape(port, delai = 1500) {
+// interroger : rend { waferscape, cle } — sans réponse, ou réponse illisible, sous `delai` ms : ce n'en est pas un.
+export function interroger(port, delai = 1500) {
   return new Promise((resolve) => {
     let fini = false;
-    const clore = (oui) => { if (!fini) { fini = true; clearTimeout(expiration); resolve(oui); } };
+    const clore = (rep) => { if (!fini) { fini = true; clearTimeout(expiration); resolve(rep); } };
     const requete = http.get({ host: '127.0.0.1', port, path: '/api/model' }, (res) => {
       let morceaux = [], taille = 0;
       res.on('data', (morceau) => {
         taille += morceau.length;
-        if (taille > LIMITE) { res.destroy(); clore(annonceWaferscape(Buffer.concat(morceaux).toString())); return; }
+        if (taille > LIMITE) { res.destroy(); clore(identite(Buffer.concat(morceaux).toString())); return; }
         morceaux.push(morceau);
       });
-      res.on('end', () => clore(annonceWaferscape(Buffer.concat(morceaux).toString())));
-      res.on('error', () => clore(false));
+      res.on('end', () => clore(identite(Buffer.concat(morceaux).toString())));
+      res.on('error', () => clore({ waferscape: false }));
     });
-    const expiration = setTimeout(() => { requete.destroy(); clore(false); }, delai);
-    requete.on('error', () => clore(false));
+    const expiration = setTimeout(() => { requete.destroy(); clore({ waferscape: false }); }, delai);
+    requete.on('error', () => clore({ waferscape: false }));
   });
+}
+
+// Dit si c'est un Waferscape qui répond sur le port : sa réponse à /api/model annonce « waferscape/<version> ».
+// Pas de réponse, ou réponse illisible, sous `delai` ms : ce n'en est pas un.
+export function estWaferscape(port, delai) {
+  return interroger(port, delai).then((rep) => rep.waferscape);
 }
 
 function refus(err, port) {
@@ -44,18 +58,21 @@ function refus(err, port) {
 }
 
 // Écoute sur 127.0.0.1 et rend l'adresse servie. Un échec affiche sa cause et termine le processus.
-export function ecouter(server, { port, ouvrir, sortir = (code) => process.exit(code) }) {
+// `convient(cle)` dit si le Waferscape déjà en place sert ce qu'on vient chercher (absent : n'importe lequel).
+export function ecouter(server, { port, ouvrir, convient, sortir = (code) => process.exit(code) }) {
   return new Promise((resolve) => {
     server.on('error', async (err) => {
-      if (err.code === 'EADDRINUSE' && await estWaferscape(port)) {
+      const servi = err.code === 'EADDRINUSE' ? await interroger(port) : null;
+      if (servi?.waferscape && (!convient || convient(servi.cle))) {
         const url = `http://127.0.0.1:${port}/`;
         console.log(`Waferscape tourne déjà : ${url}`);
         ouvrir(url);
         return setTimeout(() => sortir(0), 500);
       }
-      const [message, code] = err.code === 'EADDRINUSE'
-        ? [`Le port ${port} est occupé par un autre programme. ${port < 65535 ? `Relance avec --port ${port + 1}.` : ''}`.trim(), 1]
-        : refus(err, port);
+      const relance = port < 65535 ? `Relance avec --port ${port + 1}.` : 'Relance avec un autre port.';
+      const [message, code] = servi?.waferscape
+        ? [`Le port ${port} est tenu par un Waferscape qui sert un autre projet. ${relance}`, 1]
+        : err.code === 'EADDRINUSE' ? [`Le port ${port} est occupé par un autre programme. ${relance}`, 1] : refus(err, port);
       console.error(message);
       sortir(code);
     });

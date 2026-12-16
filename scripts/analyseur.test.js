@@ -1,0 +1,291 @@
+// Contrôles de l'analyseur : lecture d'un fichier, SQL, classement, configuration, cache et lancement.
+// Chaque contrôle fabrique un petit projet dans un dossier temporaire : rien ne dépend du projet
+// waferscape lui-même ni d'un projet réel.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { extraire, lister, EXTENSIONS } from '../analyzer/scan.js';
+import { releverSql, nomTable } from '../analyzer/sql.js';
+import { analyser } from '../analyzer/analyze.js';
+import { construireModele } from '../analyzer/model.js';
+import { layoutRadial } from '../viewer/layout.js';
+
+const racine = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
+const ecrire = (dossier, arbre) => {
+  for (const [rel, contenu] of Object.entries(arbre)) {
+    const cible = path.join(dossier, rel);
+    fs.mkdirSync(path.dirname(cible), { recursive: true });
+    fs.writeFileSync(cible, contenu);
+  }
+};
+const projet = (arbre) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'waferscape-')); ecrire(d, arbre); return d; };
+
+// ---- SQL ---------------------------------------------------------------------------
+
+test('SQL : noms de table reconnus et écartés', () => {
+  for (const [brut, attendu] of [['users', 'users'], ['`db`.`users`', 'users'], ['[dbo].[Users]', 'Users'], ['"public"."users"', 'users'], ['information_schema.tables', null], ['the', null], ['x', null], ['FROM', null], ['sqlite_master', null]]) {
+    assert.equal(nomTable(brut), attendu, brut);
+  }
+});
+
+test('SQL : CREATE TABLE lit les colonnes et les clés étrangères', () => {
+  const r = releverSql(`-- schéma
+/*!40101 SET NAMES utf8 */;
+CREATE TABLE IF NOT EXISTS \`users\` (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(50) NOT NULL DEFAULT 'x, y',
+  role_id INT, CONSTRAINT fk_role FOREIGN KEY (role_id) REFERENCES \`roles\` (id) ON DELETE CASCADE,
+  UNIQUE KEY name (name),
+  INDEX ix (role_id, name),
+  created DATETIME
+) ENGINE=InnoDB;
+CREATE TABLE roles (id INT PRIMARY KEY, parent_id INT REFERENCES roles (id));
+ALTER TABLE posts ADD COLUMN vu TINYINT DEFAULT 0, ADD CONSTRAINT fk_a FOREIGN KEY (author_id) REFERENCES users(id);
+`);
+  assert.deepEqual(r.tables, [['users', 4, 1], ['roles', 2, 1]]);
+  assert.deepEqual(r.fks, [['users', 'roles'], ['roles', 'roles'], ['posts', 'users']]);
+  assert.equal(r.instructions, 3);
+});
+
+test('SQL : lectures, écritures, prose et jointures', () => {
+  const r = releverSql(`insert into users (name) values ('a'), ('b');
+INSERT INTO log SELECT * FROM users LEFT JOIN roles ON roles.id = users.role_id;
+UPDATE users SET name = 'x' WHERE id IN (SELECT id FROM archive);
+DELETE FROM posts WHERE x = 1;
+select from the list of users;
+SELECT SUBSTRING(name FROM 1 FOR 3) FROM information_schema.tables;
+TRUNCATE TABLE sessions; DROP TABLE IF EXISTS old;
+CREATE UNIQUE INDEX ix2 ON comments (post_id);
+SELECT p.id FROM posts p, tags t WHERE p.a = t.a;
+`);
+  const citation = (nom) => r.citations.find((c) => c[0] === nom);
+  assert.deepEqual(citation('users'), ['users', 1, 1, 0]);
+  assert.deepEqual(citation('roles'), ['roles', 1, 0, 1]);
+  assert.deepEqual(citation('archive'), ['archive', 1, 0, 0]);
+  assert.deepEqual(citation('posts'), ['posts', 1, 1, 0]);
+  assert.deepEqual(citation('tags'), ['tags', 1, 0, 0]);
+  assert.deepEqual(citation('sessions'), ['sessions', 1, 1, 0]);
+  assert.deepEqual(citation('comments'), ['comments', 1, 0, 0]);
+  assert.equal(citation('name'), undefined, 'SUBSTRING(… FROM …) n\'est pas une table');
+  assert.equal(citation('tables'), undefined, 'les tables système sont écartées');
+  assert.equal(citation('the'), undefined, 'une phrase en anglais ne cite aucune table');
+  assert.equal(r.instructions, 8);
+});
+
+// ---- Lecture d'un fichier -------------------------------------------------------------
+
+const php = `<?php
+namespace App\\Modèles;
+use App\\Base as B;
+/* class Faux { function f() {} } */
+// class Faux2 {}
+/** @property Repo $r */
+#[]
+final class User extends Modèle implements JsonSerializable {
+  private ?Repo $repo;
+  public const X = 'class PasUneClasse {}';
+  #[Route('/users', methods: ['GET'])]
+  public function nom(): string { return $this->trouve('SELECT * FROM users WHERE id = ' . $this->id); }
+  public function liste(int $n = 1) {
+    if ($n > 2 && $n < 5) { foreach ($this->all() as $x) echo $x; }
+    $sql = <<<SQL
+    SELECT * FROM posts p JOIN commentaires c ON c.post_id = p.id WHERE p.slug = 'x'
+    SQL;
+    return $n ?? 3;
+  }
+}
+function helper(string $a, callable $cb = null) {
+  $r = new \\App\\Autre(); $u = new User(); $x = B::create(); $y = User::class;
+  try {} catch (RuntimeException $e) {}
+  return strlen($a);
+}
+function testNom() { assertTrue(helper('x')); }
+include __DIR__ . '/../lib/outils.php';
+require_once dirname(__DIR__) . '/vendor_x/init.php';
+$app->get('/api/users/:id', 'liste');
+$router->group('/admin', function () { $this->get('/users', 'liste'); });
+file_get_contents('https://exemple.org/feed');
+?>
+<!doctype html>
+<html><body class="page"><h1>Titre</h1>
+<script src="/js/app.js?v=3"></script>
+<link rel="stylesheet" href="styles.css">
+<a href="autre.html">autre</a>
+<form action="/save" method="post"><input name="a"></form>
+<?php if (true): ?>
+<p><?= helper('x') ?></p>
+<?php endif; ?>
+</body></html>
+<?xml version="1.0"?>`;
+
+test('PHP : classes, méthodes, fonctions, usages, inclusions, routes, HTML', () => {
+  const e = extraire('php', php);
+  assert.equal(e.classes, 1);
+  assert.equal(e.methodes, 2);
+  assert.equal(e.fonctions, 2, 'les fermetures d’un groupe de routes ne comptent pas');
+  assert.equal(e.tests, 1);
+  assert.equal(e.ns, 'App\\Modèles');
+  assert.deepEqual(e.types, ['App\\Modèles\\User']);
+  assert.ok(e.utilise.includes('App\\Autre') && e.utilise.includes('B') && e.utilise.includes('Repo') && e.utilise.includes('Modèle'));
+  assert.ok(!e.utilise.includes('RuntimeException'), 'un type fourni par PHP n’est pas une classe du projet');
+  assert.equal(e.alias.b, 'app\\base', 'un alias d’importation donne le nom complet de la classe');
+  assert.deepEqual(e.def, ['helper', 'testnom'], 'fonctions déclarées à la racine du fichier');
+  assert.ok(!e.utilise.includes('PasUneClasse') && !e.utilise.includes('Faux'), 'chaînes et commentaires masqués');
+  assert.ok(e.appels.includes('strlen') && !e.appels.includes('helper') && !e.appels.includes('trouve'), 'les méthodes et les fonctions du fichier ne sont pas des appels');
+  assert.deepEqual(e.includes, [['../lib/outils.php', 0, false], ['vendor_x/init.php', 1, false]]);
+  assert.deepEqual(e.chemins, ['/api/users/:id']);
+  assert.ok(e.branchements >= 5);
+  assert.equal(e.externes, 1);
+  assert.ok(e.balises >= 8 && e.hors > 0 && e.dans > 0);
+  assert.deepEqual(e.scripts, ['/js/app.js?v=3']);
+  assert.deepEqual(e.styles, ['styles.css']);
+  assert.deepEqual(e.liens, ['autre.html', '/save'], 'liens de navigation et action de formulaire');
+  assert.deepEqual(e.urls, ['/api/users/:id'], 'une route dans un groupe n’est pas celle du groupe ; une inclusion relative n’est pas une adresse web');
+  assert.ok(e.profondeur >= 2 && e.formulaires === 1);
+  assert.equal(e.sql, 2, 'une requête simple et un heredoc');
+  assert.deepEqual(e.citations.map((c) => c[0]).sort(), ['commentaires', 'posts', 'users']);
+});
+
+const js = `import React, { useState } from 'react';
+import type { T } from './types';
+import './styles.css';
+import _ from 'lodash';
+export { a } from "./reexport";
+const x = require('./cjs');
+const charger = () => import('./paresseux');
+/* class Faux { m() {} } */
+// function faux() {}
+export default class Panneau extends React.Component {
+  état = 0;
+  private async charge(id) { return fetch('/api/panneaux/' + id); }
+  static fabrique = (n) => n * 2;
+  render() { return <div onClick={() => this.état++}>{this.props.titre}</div>; }
+}
+export function util(a, b) { return a ? b : 0; }
+const flechee = (n) => {
+  const interne = (m) => m + 1;
+  return interne(n) && true || false;
+};
+const adresse = \`/api/items/\${id}\`;
+const masque = 'l\\'été arrive';
+const division = total / 2 / 3;
+const re = /class Bidon|function faux\\(/g;
+document.querySelector('#x').addEventListener('click', sauver);
+it('fait le total', () => {});
+describe('x', () => { test('y', () => {}); });
+`;
+
+test('JS : imports, classe, méthodes, fonctions, routes, URL, événements, tests', () => {
+  const e = extraire('js', js);
+  assert.deepEqual(e.imports.sort(), ['./cjs', './paresseux', './reexport', './styles.css', './types', 'lodash', 'react']);
+  assert.equal(e.classes, 1);
+  assert.equal(e.methodes, 3, 'render, charge et fabrique');
+  assert.equal(e.fonctions, 3, 'util, flechee et charger ; interne est dans le corps de flechee');
+  assert.deepEqual(e.urls.sort(), ['/api/items/', '/api/panneaux/']);
+  assert.equal(e.tests, 2);
+  assert.equal(e.dom, 2, 'document. et querySelector( valent chacun un usage');
+  assert.ok(e.composant > 0);
+  assert.ok(e.branchements >= 3);
+  assert.equal(e.fetch, 1);
+});
+
+test('JS : une route déclarée et une requête SQL dans une chaîne', () => {
+  const e = extraire('ts', `import express from 'express';
+const app = express();
+app.get('/api/users/:id', (req, res) => { db.all('SELECT * FROM users WHERE id = ?', req.params.id, cb); });
+app.delete('/api/users/:id', del);
+export async function trouver(): Promise<{ n: number }> {
+  await run("INSERT INTO logs (txt) VALUES ('a')");
+  return { n: 1 };
+}
+`);
+  assert.deepEqual(e.chemins, ['/api/users/:id']);
+  assert.equal(e.fonctions, 1);
+  assert.equal(e.sql, 2);
+  assert.deepEqual(e.citations, [['users', 1, 0, 0], ['logs', 1, 1, 0]]);
+});
+
+test('Python : classes, indentation, imports, routes', () => {
+  const e = extraire('py', `"""Module."""
+import os
+from .frère import utile, autre as a
+from ..pkg import (x,
+    y)
+class Panier:
+    def total(self):
+        if self.prix and self.qty:
+            return self.prix * self.qty
+def route_home():
+    cur.execute("SELECT * FROM items WHERE id = %s", (1,))
+    return "select from the list"
+def test_total():
+    assert 1
+`);
+  assert.equal(e.classes, 1);
+  assert.equal(e.methodes, 1);
+  assert.equal(e.fonctions, 2);
+  assert.deepEqual(e.imports, ['os', '.frère:utile,autre', '..pkg:x,y']);
+  assert.equal(e.sql, 1);
+  assert.deepEqual(e.citations, [['items', 1, 0, 0]]);
+});
+
+test('HTML, CSS, composant à fichier unique', () => {
+  const h = extraire('html', `<!doctype html>
+<!-- <p class="x"> -->
+<html><head><link rel="stylesheet" href="/styles.css"><script src="app.js"></script>
+<script>const a = 1; function f() { document.title = 'x'; }</script></head>
+<body><ul><li>a<li>b</ul><p>x</p><p>y</p><style>.a { color: red; }</style></body></html>
+`);
+  assert.equal(h.balises, 12);
+  assert.equal(h.profondeur, 4, 'html > body > ul > li');
+  assert.deepEqual(h.scripts, ['app.js']);
+  assert.deepEqual(h.styles, ['/styles.css']);
+  assert.equal(h.fonctions, 1);
+  assert.equal(h.dom, 1);
+  const c = extraire('css', '/* { */\n.a { color: red; }\n.b { .c { x: 1; } }\n@media print { .d { y: "{"; } }\n');
+  assert.deepEqual([c.regles, c.profondeur], [5, 2], 'ni le commentaire ni la chaîne « { » ne comptent');
+  const v = extraire('vue', `<template>
+  <div>
+    <!-- @click="faux" -->
+    <button @click.stop="ouvrir" v-on:keydown="fermer" v-if="ouvert">{{ titre }}</button>
+    <style>.a { color: red; }</style>
+  </div>
+</template>
+<script setup>
+import { ref } from 'vue';
+import api from '@/api';
+const ouvert = ref(false);
+const ouvrir = async () => { await api.get('/api/x'); };
+</script>
+`);
+  assert.equal(v.lang, 'vue');
+  assert.equal(v.composant, 1);
+  assert.equal(v.evenements, 2);
+  assert.equal(v.fonctions, 1);
+  assert.deepEqual(v.imports, ['vue', '@/api']);
+  assert.equal(v.branchements, 1);
+});
+
+test('Fichiers illisibles ou vides', () => {
+  assert.equal(extraire('js', ''), null);
+  assert.equal(extraire('js', 'a\0b'), null);
+  assert.equal(extraire('sql', '   \n'), null);
+  assert.deepEqual(extraire('js', 'const a = 1;\n'), { lang: 'js', lignes: 1, classes: 0, methodes: 0, fonctions: 0, tests: 0, branchements: 0, dom: 0, fetch: 0, evenements: 0, externes: 0, sql: 0, tables: [], fks: [], citations: [] });
+});
+
+test('Parcours : tiers, exclusions, compressés, ordre déterministe', () => {
+  const d = projet({
+    'src/z.js': 'a', 'src/a.ts': 'a', 'a.php': 'a', 'index.html': 'a', 'b.min.js': 'a', 'x.txt': 'a', 'lire.png': 'a',
+    'node_modules/p/i.js': 'a', 'vendor/a.php': 'a', 'dist/out.js': 'a', '.waferscape-cache/extraits.json': '{}',
+    'gros.js': 'a'.repeat(2 * 1024 * 1024 + 1),
+  });
+  const { fichiers, comptes } = lister(d, (c) => c === 'src/a.ts' || c.startsWith('inde'));
+  fs.rmSync(d, { recursive: true, force: true });
+  assert.deepEqual(fichiers.map((f) => f.chemin), ['a.php', 'src/z.js']);
+  assert.deepEqual(comptes, { tiers: 4, exclus: 2, compres: 1, gros: 1, limite: 0 });
+  assert.ok(EXTENSIONS.vue && EXTENSIONS.svelte && EXTENSIONS.py && EXTENSIONS.sql);
+});

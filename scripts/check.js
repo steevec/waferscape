@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Contrôle du dépôt, joué par `npm run check` sur le poste et par GitHub Actions.
-// 1. syntaxe de tous les scripts .js de bin/, demo/, scripts/ et viewer/ ;
+// Contrôle du dépôt, joué par `npm run check` sur le poste, avant chaque commit.
+// 1. syntaxe de tous les scripts .js de analyzer/, bin/, demo/, scripts/ et viewer/ ;
 // 2. tests (`node --test`).
 // Sans dépendance, et parcours des dossiers en Node : sous Windows les scripts npm
 // passent par cmd.exe, qui n'a ni joker de shell, ni grep, ni xargs.
@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
-const DOSSIERS = ['bin', 'demo', 'scripts', 'viewer'];
+const DOSSIERS = ['analyzer', 'bin', 'demo', 'scripts', 'viewer'];
 
 function listerJs(dossier) {
   let trouves = [];

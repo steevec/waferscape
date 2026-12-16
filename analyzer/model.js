@@ -1,0 +1,198 @@
+// Waferscape — du relevé de chaque fichier à la ville.
+//
+// Entrée : les fichiers d'un projet et ce que scan.js y a relevé. Sortie : le modèle lu par la
+// visionneuse (format « waferscape/0 », voir demo/generate-demo.js) : pour chaque fichier une couche,
+// un genre, un module, une taille, une complexité de 0 à 1 et des traits ; pour chaque table citée un
+// bâtiment sur le disque central ; un lien par paire d'éléments qui dépendent l'un de l'autre.
+//
+// Promesses tenues à la visionneuse, quel que soit le projet analysé : `features` toujours présent,
+// `modules` couvre tous les éléments, identifiants uniques, complexité entre 0 et 1, liens entre
+// identifiants existants, et l'élément d'entrée en tête (le cœur de la ville est le premier élément
+// de la couche « interface » — viewer/layout.js).
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { COUCHES, correspond, nombre } from './config.js';
+import { classer, moduleDe, MODULE_RACINE, BIBLI_FRONT } from './classer.js';
+import { construireLiens } from './liens.js';
+
+export const FORMAT = 'waferscape/0';
+
+// La page d'entrée du projet, par ordre de préférence, la plus proche de la racine d'abord.
+const ENTREES = ['index.html', 'index.htm', 'index.php', 'index.vue', 'index.jsx', 'index.tsx', 'index.js', 'index.ts', 'app.py', 'main.py', 'manage.py', 'wsgi.py', 'app.js', 'server.js', 'main.js'];
+// Un nom de table cité qui est un mot du langage n'est pas une table.
+const MOTS_SQL = new Set('select from where insert update delete into values set join left right inner outer on as and or not null order group by having limit offset union all distinct case when then else end create alter drop table index primary key foreign references default unique constraint engine charset collate text varchar int integer bigint boolean datetime timestamp true false unknown exists in is like between truncate rename add column if begin commit rollback transaction with recursive using natural cross full count sum avg min max coalesce cast concat now dual');
+// Complexité : le nombre de décisions d'un fichier, en échelle logarithmique — 20 donnent 0,46,
+// 200 donnent 0,80, 600 et plus donnent 1. La densité de branchements par ligne ne distingue rien
+// (mesuré sur waferscape le 16/12/2026 : de 0,47 à 0,82 pour tous les fichiers).
+const SEUIL = 601;
+
+// Clé qui identifie un projet servi : son chemin absolu normalisé (deux projets différents ne se
+// partagent pas un port occupé par un Waferscape déjà lancé).
+export function cleDuProjet(racine) {
+  const c = path.resolve(racine).replace(/\\/g, '/').replace(/\/+$/, '') || '/';
+  return process.platform === 'win32' ? c.toLowerCase() : c;
+}
+
+// Penchant d'un projet pour un JavaScript sans indice : navigateur s'il déclare une bibliothèque
+// d'interface dans package.json, serveur s'il a un package.json sans aucune, navigateur sinon.
+function priorProjet(racine) {
+  let p;
+  try { p = JSON.parse(fs.readFileSync(path.join(racine, 'package.json'), 'utf8')); } catch { return 'front'; }
+  const noms = Object.keys({ ...p.dependencies, ...p.devDependencies, ...p.peerDependencies });
+  return noms.some((n) => BIBLI_FRONT.has(n.startsWith('@') ? n.split('/').slice(0, 2).join('/') : n)) ? 'front' : 'server';
+}
+
+// Alias d'importation de tsconfig.json ou jsconfig.json (« paths ») : [préfixe, [dossiers de départ]].
+// À défaut, « @/ » et « ~/ » désignent src/.
+function aliasTypescript(racine) {
+  const alias = [];
+  for (const fichier of ['tsconfig.json', 'jsconfig.json']) {
+    let doc;
+    try {
+      const texte = fs.readFileSync(path.join(racine, fichier), 'utf8').replace(/^\uFEFF/, '').replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/,(\s*[}\]])/g, '$1');
+      doc = JSON.parse(texte);
+    } catch { continue; }
+    const options = doc.compilerOptions || {}, base = typeof options.baseUrl === 'string' ? options.baseUrl.replace(/\\/g, '/').replace(/\/+$/, '') : '';
+    for (const [motif, cibles] of Object.entries(options.paths || {})) {
+      const i = motif.indexOf('*');
+      if (Array.isArray(cibles)) alias.push([i < 0 ? motif : motif.slice(0, i + 1), cibles.filter((c) => typeof c === 'string').map((c) => [base, c.indexOf('*') < 0 ? c : c.slice(0, c.indexOf('*'))].filter(Boolean).join('/').replace(/\\/g, '/'))]);
+    }
+    if (alias.length) return alias;
+  }
+  return [['@/', ['src/', '']], ['~/', ['src/', '']]];
+}
+
+// Complexité de 0 à 1 : décisions d'un fichier (branchements ; balises d'une page, règles d'une
+// feuille, instructions d'un script SQL) en échelle logarithmique.
+function complexite(r) {
+  const e = r.e;
+  const n = r.langue === 'html' ? e.balises || 0 : r.langue === 'css' ? e.regles || 0 : r.langue === 'sql' ? e.instructions || 0 : e.branchements || 0;
+  return Math.min(1, Math.log(1 + n) / Math.log(SEUIL));
+}
+
+// Ce que la ville montre d'un élément (hauteurs, variantes de bâtiment dans viewer/variants.js).
+function traits(r) {
+  const e = r.e;
+  switch (r.kind) {
+    case 'entry': return { pages: e.pages || 0, scripts: (e.scripts || []).length, styles: (e.styles || []).length };
+    case 'page': case 'component': return { fetch: e.fetch || 0, events: e.evenements || 0, dom: e.dom || 0 };
+    case 'class': return { externalCalls: e.externes || 0, sql: e.sql || 0, methods: e.methodes || 0 };
+    case 'routes': return { routes: e.routes || 0 };
+    case 'model': return { sql: e.sql || e.instructions || 0, tables: (e.citations || []).length };
+    case 'functions': return { functions: e.fonctions || 0 };
+    case 'test': return { tests: e.tests || 0 };
+    default: return {};
+  }
+}
+
+// fichiers : ceux de lister() ; extraits : Map chemin -> relevé (un fichier sans relevé est vide ou
+// binaire) ; config : celui de lireConfig(). Rend le modèle complet, `project.key` et `analysis` compris.
+export function construireModele({ racine, fichiers, extraits, config, compteurs = {}, meta = {}, limites = {} }) {
+  const notes = [];
+
+  // 1. La place de chaque fichier : devinette de classer.js, puis règles de .waferscape.json
+  //    (appliquées dans l'ordre ; le premier réglage d'un champ emporté).
+  const recs = [], prior = priorProjet(racine);
+  for (const f of fichiers) {
+    const e = extraits.get(f.chemin);
+    if (!e) continue;
+    const r = { chemin: f.chemin, langue: f.langue, e, ...classer(f.chemin, f.langue, e, prior), module: moduleDe(f.chemin) };
+    const pris = {};
+    for (const re of config.regles) {
+      if (!correspond(f.chemin, re.motif)) continue;
+      for (const champ of ['layer', 'module', 'kind']) if (re[champ] && !pris[champ]) { r[champ] = re[champ]; pris[champ] = true; }
+    }
+    if (r.kind === 'table') r.kind = 'model';
+    if (pris.layer) r.hesite = false;
+    recs.push(r);
+  }
+  recs.sort((a, b) => (a.chemin < b.chemin ? -1 : 1));
+  // Un JavaScript sans indice (ni dossier parlant, ni import qui tranche) suit la majorité de son module.
+  const voix = new Map();
+  for (const r of recs) if (!r.hesite && (r.layer === 'front' || r.layer === 'server')) voix.set(r.module, (voix.get(r.module) || 0) + (r.layer === 'server' ? 1 : -1));
+  for (const r of recs) {
+    if (!r.hesite) continue;
+    const v = voix.get(r.module) || 0;
+    r.layer = v ? (v > 0 ? 'server' : 'front') : prior;
+    if (r.layer === 'server' && (r.kind === 'page' || r.kind === 'component')) r.kind = 'functions';
+    delete r.hesite;
+  }
+
+  // 2. Le cœur de la ville : la page d'entrée, en tête des éléments.
+  let entree = recs.find((r) => r.kind === 'entry') || null;
+  if (!entree) {
+    let cle = Infinity;
+    for (const r of recs) {
+      const rang = ENTREES.indexOf(r.chemin.slice(r.chemin.lastIndexOf('/') + 1).toLowerCase());
+      if (rang < 0 || r.kind === 'test' || r.layer === 'database') continue;
+      const c = r.chemin.split('/').length * 100 + rang;
+      if (c < cle) { entree = r; cle = c; }
+    }
+  }
+  if (entree) { entree.layer = 'interface'; entree.kind = 'entry'; recs.splice(recs.indexOf(entree), 1); recs.unshift(entree); }
+
+  // 3. Les tables : créées par un fichier SQL ou une migration, ou citées assez pour exister.
+  const tables = new Map();
+  const table = (nom, r) => {
+    let t = tables.get(nom);
+    if (!t) tables.set(nom, t = { nom, fichier: r.chemin, colonnes: 0, cles: 0, fks: [], lecteurs: new Set(), ecritures: 0, jointes: 0, creee: false, parModule: {} });
+    t.parModule[r.module] = (t.parModule[r.module] || 0) + 1;
+    return t;
+  };
+  for (const r of recs) {
+    // Un fichier de test crée ou cite des tables pour ses exemples : il ne fait exister aucune
+    // (sans cette règle, les jeux d'essai de Waferscape lui dessinaient une table « produits »).
+    if (r.kind === 'test') continue;
+    for (const [nom, colonnes, cles] of r.e.tables || []) Object.assign(table(nom, r), { creee: true, fichier: r.chemin, colonnes, cles });
+    for (const [nom, lue, ecrite, jointe] of r.e.citations || []) {
+      if (!/^[a-z_]\w*$/i.test(nom) || MOTS_SQL.has(nom.toLowerCase())) continue;
+      const t = table(nom, r);
+      if (lue) t.lecteurs.add(r.chemin);
+      t.ecritures += ecrite; t.jointes += jointe;
+    }
+    for (const [de, vers] of r.e.fks || []) table(de, r).fks.push([de, vers]);
+  }
+  const gardees = [...tables.values()].filter((t) => t.creee || t.ecritures || t.jointes || t.lecteurs.size >= 2);
+  const ignorees = tables.size - gardees.size;
+  const nomsModules = new Map(recs.map((r) => [r.module.toLowerCase(), r.module]));
+  for (const t of gardees) {
+    let module = nomsModules.get(t.nom.split('_')[0].toLowerCase()) || '';
+    if (!module) { let max = 0; for (const [m, n] of Object.entries(t.parModule)) if (n > max) { max = n; module = m; } }
+    t.module = module || MODULE_RACINE;
+  }
+
+  // 4. Éléments et liens.
+  recs.forEach((r, i) => { r.n = i; });
+  gardees.forEach((t, i) => { t.n = recs.length + i; });
+  const arrondi = (x) => Math.round(x * 100) / 100;
+  const nomDe = (c) => c.slice(c.lastIndexOf('/') + 1);
+  const elements = recs.map((r) => ({ id: 'e' + r.n, name: nomDe(r.chemin), path: r.chemin, layer: r.layer, module: r.module, kind: r.kind, lines: r.e.lignes || 0, complexity: arrondi(complexite(r)), features: traits(r) }));
+  for (const t of gardees) elements.push({ id: 'e' + t.n, name: t.nom, path: t.fichier, layer: 'database', module: t.module, kind: 'table', lines: t.colonnes, complexity: Math.max(0.05, arrondi(Math.min(1, t.colonnes / 32))), features: { columns: t.colonnes, foreignKeys: new Set(t.fks.map((p) => p.join('>'))).size, rows: 0 } });
+  const { liens, coupes } = construireLiens({ recs, tables: gardees, aliasTs: aliasTypescript(racine), maxLinks: config.maxLinks });
+
+  // 5. Ce que la ville ne montre pas.
+  if (coupes) notes.push(`${nombre(coupes)} liens non dessinés (plafond de ${nombre(config.maxLinks)}). Lever le plafond : "maxLinks" dans .waferscape.json.`);
+  if (ignorees) notes.push(`${nombre(ignorees)} tables lues une seule fois non dessinées.`);
+  if (compteurs.limite) notes.push(`Parcours arrêté à ${nombre(recs.length)} fichiers : ${nombre(compteurs.limite)} fichiers ou dossiers de plus non lus.`);
+  if (compteurs.gros) notes.push(`${nombre(compteurs.gros)} fichiers de plus de 2 Mo ignorés.`);
+  if (compteurs.compres) notes.push(`${nombre(compteurs.compres)} fichiers compressés (*.min.js, bundles) ignorés.`);
+  if (limites.illisibles) notes.push(`${nombre(limites.illisibles)} fichiers illisibles.`);
+  if (limites.cacheBloque) notes.push('Cache non écrit : le dossier .waferscape-cache n\'est pas inscriptible, chaque lancement relira tout.');
+
+  const comptes = new Map();
+  for (const el of elements) comptes.set(el.module, (comptes.get(el.module) || 0) + 1);
+  const modules = [...comptes.keys()].sort((a, b) => comptes.get(b) - comptes.get(a) || (a < b ? -1 : 1));
+  const analysis = { files: recs.length, tables: gardees.length, links: liens.length };
+  if (notes.length) analysis.limits = notes;
+  for (const [cle, valeur] of Object.entries(meta)) if (valeur !== undefined && valeur !== null) analysis[cle] = valeur;
+  return {
+    format: FORMAT,
+    project: { name: config.nom, root: path.basename(racine) || racine, key: cleDuProjet(racine) },
+    layers: COUCHES.filter((c) => elements.some((el) => el.layer === c)),
+    modules,
+    elements,
+    links: liens,
+    analysis,
+  };
+}

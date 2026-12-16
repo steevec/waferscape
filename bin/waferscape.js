@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // Waferscape — serveur local de la visionneuse.
-//   waferscape --demo            ville de démonstration (données synthétiques)
-//   waferscape --port 4173       port d'écoute (défaut 4173)
-//   waferscape --no-open         ne pas ouvrir le navigateur
-//   waferscape --arret-seul      s'arrête quand plus aucune page n'est ouverte (lanceur scripts/demo-windows.vbs)
-// L'analyse d'un vrai dossier (waferscape <dossier>) arrive avec l'analyseur (phase 2).
+//   waferscape mon-projet/      analyse ce projet et construit sa ville
+//   waferscape --demo           ville de démonstration (données synthétiques), aussi sans aucun argument
+//   waferscape --port 4173      port d'écoute (défaut 4173)
+//   waferscape --no-open        ne pas ouvrir le navigateur
+//   waferscape --no-cache       analyse sans le cache du projet (.waferscape-cache), ni lu ni écrit
+//   waferscape --arret-seul     s'arrête quand plus aucune page n'est ouverte (lanceur scripts/demo-windows.vbs)
+// Un projet analysé se règle par un .waferscape.json à sa racine (docs/analyseur.md).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { generateDemo } from '../demo/generate-demo.js';
 import { createVeille, ecouter } from './ecoute.js';
 import { profile, variants } from '../viewer/variants.js';
+import { analyser, ErreurDossier } from '../analyzer/analyze.js';
+import { ErreurConfig, nombre } from '../analyzer/config.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 // three se résout là où npm l'a posé (à côté de nous, ou remonté par npx) : on part de son point d'entrée.
@@ -22,6 +26,14 @@ const threeRoot = path.dirname(path.dirname(createRequire(import.meta.url).resol
 const args = process.argv.slice(2);
 const opt = (name) => args.includes(name);
 const val = (name, def) => { const i = args.indexOf(name); return i >= 0 && args[i + 1] ? args[i + 1] : def; };
+// Dossier du projet à analyser : premier argument qui n'est ni une option ni la valeur d'une option.
+// --demo le ignore ; sans dossier ni --demo, c'est la démonstration.
+const AVEC_VALEUR = ['--port', '--seed'];
+const dossiers = args.filter((a, i) => !a.startsWith('-') && !AVEC_VALEUR.includes(args[i - 1]));
+if (dossiers.length > 1) {
+  console.error(`Un seul dossier attendu : « ${dossiers[1]} » est en trop.`);
+  process.exit(2);
+}
 // Port d'écoute : entier de 0 à 65535. Une valeur aberrante s'explique en une ligne au lieu de
 // sortir une pile d'appels (code de sortie 2 : erreur d'utilisation).
 const argPort = String(val('--port', 4173)).trim();
@@ -36,14 +48,32 @@ const veille = opt('--arret-seul') ? createVeille(90000) : null;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.glb': 'model/gltf-binary', '.hdr': 'application/octet-stream' };
 
 let model = null;
+// Projet analysé : son dossier, puis la clé qui l'identifie auprès des autres Waferscape (après la première
+// analyse). Null pour la démonstration.
+let projet = dossiers.length && !opt('--demo') ? { dossier: path.resolve(dossiers[0]) } : null;
 function modelPath(name) {
   const local = path.join(root, 'viewer', 'models', name + '.glb');
   if (!variants.includes(name) || fs.existsSync(local)) return local;
   return path.join(root, 'assets-src', 'variantes', name, name + '_trellis.glb');
 }
 function getModel() {
-  if (!model) model = generateDemo({ seed: Number(val('--seed', 7)) });
-  return model;
+  if (!projet) return model ??= generateDemo({ seed: Number(val('--seed', 7)) });
+  // Recalculé à chaque chargement de page : le cache de l'analyseur fait qu'on ne relit que ce qui a changé.
+  const m = analyser(projet.dossier, { cache: !opt('--no-cache') });
+  projet.cle = m.project.key;
+  return m;
+}
+// Bilan de l'analyse, affiché au lancement : ce qui est dessiné, puis chaque limite atteinte (elle est
+// aussi dans le modèle, `analysis.limits`).
+function bilanDe(m) {
+  const a = m.analysis;
+  // En français, zéro prend le singulier (« 0 table ») : le pluriel ne vient qu'à partir de deux.
+  const compte = (n, mot) => `${nombre(n)} ${mot}${n > 1 ? 's' : ''}`;
+  const duree = a.ms < 1000 ? `${a.ms} ms` : `${(a.ms / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s`;
+  return [
+    `Projet « ${m.project.name} » : ${compte(a.files, 'fichier')}, ${compte(a.tables, 'table')}, ${compte(a.links, 'lien')} (${duree}).`,
+    ...(a.limits || []),
+  ];
 }
 
 // Sert un fichier sous `base` sans jamais en sortir (chemin normalisé puis comparé à la base).
@@ -76,12 +106,16 @@ const server = http.createServer((req, res) => {
   try {
   if (p === '/' || p === '/index.html') return serveFrom(path.join(root, 'viewer'), 'index.html', res);
   if (p === '/api/model') {
+    let m;
+    // Le projet a bougé depuis le lancement (dossier déplacé, .waferscape.json devenu invalide).
+    try { m = getModel(); }
+    catch (err) { console.error(`Analyse impossible (500) : ${err.message}`); return refuser(res, 500, `analyse impossible : ${err.message}`); }
     res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache' });
-    const models = [...new Set(getModel().elements.flatMap(e => {
+    const models = [...new Set(m.elements.flatMap(e => {
       const { key, base } = profile(e);
       return [key, base];
     }))].filter(name => name && fs.existsSync(modelPath(name)));
-    return res.end(JSON.stringify({ ...getModel(), models, ...(veille ? { arretSeul: true } : {}) }));
+    return res.end(JSON.stringify({ ...m, models, ...(veille ? { arretSeul: true } : {}) }));
   }
   if (p === '/api/flux' && veille) return veille.tenir(res);
   const variant = p.match(/^\/viewer\/models\/([a-z_]+)\.glb$/)?.[1];
@@ -97,8 +131,21 @@ function ouvrir(url) {
   const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
   spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true, windowsHide: true }).unref();
 }
-// Un port occupé ne plante pas : un autre Waferscape → on rouvre sa page ; autre chose → message (bin/ecoute.js).
-const url = await ecouter(server, { port, ouvrir });
+// Le projet est analysé avant d'écouter : un dossier ou un .waferscape.json fautif s'arrête ici, en une
+// ligne (code de sortie 2 : erreur d'utilisation).
+let bilan = [];
+if (projet) {
+  try { bilan = bilanDe(getModel()); }
+  catch (err) {
+    if (!(err instanceof ErreurDossier || err instanceof ErreurConfig)) throw err;
+    console.error(err.message);
+    process.exit(2);
+  }
+}
+// Un port occupé ne plante pas : le même projet déjà servi → on rouvre sa page ; un autre Waferscape ou
+// autre chose → message (bin/ecoute.js).
+const url = await ecouter(server, { port, ouvrir, convient: (cle) => cle === (projet ? projet.cle : null) });
 veille?.demarrer();
 console.log(`Waferscape : ${url}${opt('--demo') ? ' (démo)' : ''}`);
+bilan.forEach((ligne) => console.log(ligne));
 ouvrir(url);

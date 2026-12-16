@@ -1,0 +1,213 @@
+// Waferscape — les dépendances entre fichiers, devenues des liens.
+//
+// Un lien est une paire d'éléments et une nature : include, import, http, call, sql, fk. Il en va au
+// plus un par paire (la visionneuse dessine un tube par paire) : quand deux natures se rencontrent,
+// la plus structurante gagne, dans l'ordre ci-dessus. Les adresses sont résolues sans toucher au
+// disque : extensions et index compris, puis sans tenir compte de la casse, jamais au-delà.
+
+export const NATURES = ['include', 'import', 'http', 'call', 'sql', 'fk'];
+// Poids d'une nature quand le plafond de liens oblige à choisir.
+export const POIDS = { include: 6, import: 5, http: 4, call: 3, sql: 2, fk: 1 };
+
+// Racines d'où le serveur web sert ses fichiers : une adresse « /js/app.js » y est cherchée.
+const RACINES_WEB = ['', 'public/', 'static/', 'www/', 'web/', 'webroot/', 'htdocs/', 'assets/', 'resources/'];
+const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.css', '.scss', '.less', '.py', '.php', '.html', '.htm'];
+// Tronçon de route qui reçoit une valeur : {id}, :id, <int:id>, (?P<id>…).
+const PARAMETRE = /^\{.*\}$|^:|^<.*>$|^\(.*\)$/;
+
+// Résout « . » et « .. » ; null si le chemin quitte la racine du projet.
+function normaliser(rel) {
+  const pile = [];
+  for (const s of rel.split('/')) {
+    if (!s || s === '.') continue;
+    if (s === '..') { if (!pile.length) return null; pile.pop(); } else pile.push(s);
+  }
+  return pile.join('/');
+}
+
+const dossierDe = (chemin) => chemin.slice(0, chemin.lastIndexOf('/') + 1);
+const segments = (u) => u.split(/[?#]/)[0].replace(/^\/+|\/+$/g, '').split('/').filter(Boolean).map((s) => s.toLowerCase());
+const dernier = (s) => s.slice(s.lastIndexOf('\\') + 1);
+
+// recs : fichiers classés, portant n (numéro d'élément), chemin, langue, couche (layer), module et relevé (e).
+// tables : tables gardées, portant n, nom, fks. Rend { liens: [{ from, to, kind }], coupes }.
+export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
+  const parChemin = new Map(), insensibles = new Map(), parBase = new Map(), parNom = new Map(), parFqn = new Map(), parDef = new Map(), parTable = new Map();
+  for (const r of recs) {
+    parChemin.set(r.chemin, r);
+    if (!insensibles.has(r.chemin.toLowerCase())) insensibles.set(r.chemin.toLowerCase(), r);
+    const b = r.chemin.slice(r.chemin.lastIndexOf('/') + 1).toLowerCase();
+    if (!parBase.has(b)) parBase.set(b, []);
+    parBase.get(b).push(r);
+    if (r.langue === 'php') {
+      for (const t of r.e.types || []) {
+        const k = t.toLowerCase();
+        if (!parFqn.has(k)) parFqn.set(k, r);
+        const c = dernier(k);
+        if (!parNom.has(c)) parNom.set(c, []);
+        parNom.get(c).push(r);
+      }
+      for (const d of r.e.def || []) if (!parDef.has(d)) parDef.set(d, r);
+    }
+  }
+  for (const t of tables) parTable.set(t.nom, t);
+
+  // Cherche un fichier du projet : tel quel, sans casse, avec chaque extension, puis son index. Le même
+  // import est cherché par des centaines de fichiers : chaque cible n'est résolue qu'une fois
+  // (sans ce souvenir, 1,8 s à chaud sur un projet public de 2 782 fichiers Python, mesuré le 16/12/2026).
+  const exact = (c) => parChemin.get(c) || insensibles.get(c.toLowerCase());
+  const memo = new Map();
+  const chercher = (cible) => {
+    if (!cible) return null;
+    let r = memo.get(cible);
+    if (r === undefined) {
+      r = exact(cible);
+      for (const x of EXTENSIONS) r ||= exact(cible + x);
+      for (const x of EXTENSIONS) r ||= exact(cible + '/index' + x);
+      memo.set(cible, r ||= null);
+    }
+    return r;
+  };
+
+  const resoudreJs = (spec, dossier) => {
+    if (spec.startsWith('.')) return chercher(normaliser(dossier + spec));
+    if (spec.startsWith('/')) return chercher(spec.slice(1));
+    for (const [prefixe, cibles] of aliasTs) {
+      if (!spec.startsWith(prefixe)) continue;
+      for (const c of cibles) { const t = chercher(normaliser(c + spec.slice(prefixe.length))); if (t) return t; }
+      return null;
+    }
+    return null;
+  };
+
+  // « package.module » depuis la racine puis chaque dossier ancêtre ; « .module:nom » depuis le dossier du fichier.
+  const memoPy = new Map();
+  const resoudrePy = (spec, dossier) => {
+    const [nom, noms] = spec.split(':'), parts = dossier.split('/').filter(Boolean), relatif = nom.startsWith('.');
+    const niveaux = relatif ? nom.match(/^\.+/)[0].length - 1 : 0;
+    if (niveaux > parts.length) return null;
+    const base = (relatif ? nom.replace(/^\.+/, '') : nom).replace(/\./g, '/');
+    for (let i = 0; i <= (relatif ? 0 : parts.length); i++) {
+      const c = [...parts.slice(0, parts.length - niveaux - i), base].filter(Boolean).join('/');
+      const cle = c + ':' + (noms || '');
+      let t = memoPy.get(cle);
+      if (t === undefined) {
+        // Le fichier du module, son paquet (__init__.py), puis un de ses membres (« from c import x » : x.py).
+        t = exact(c + '.py') || exact(c + '/__init__.py') || null;
+        for (const n of (noms || '').split(',')) { const u = exact(c + '/' + n.trim() + '.py'); if (u) { t = u; break; } }
+        memoPy.set(cle, t);
+      }
+      if (t) return t;
+    }
+    return null;
+  };
+
+  // include : [littéral, niveaux au-dessus du dossier du fichier, depuis la racine du projet].
+  const resoudreInclude = ([lit, haut, racine], dossier) => {
+    const parts = dossier.split('/').filter(Boolean);
+    const cibles = racine ? [lit, ...RACINES_WEB.map((r) => r + lit)] : [[...parts.slice(0, Math.max(0, parts.length - haut)), lit].join('/'), lit];
+    for (const c of cibles) { const r = chercher(normaliser(c)); if (r) return r; }
+    const l = parBase.get(lit.split('/').pop().toLowerCase()) || [];
+    return l.length === 1 ? l[0] : null;
+  };
+
+  // Une adresse du site (src, href, chaîne « /api/… ») : depuis le dossier du fichier, puis les racines web.
+  const resoudreWeb = (ref, dossier) => {
+    const c = ref.split(/[?#]/)[0];
+    if (!c || c.startsWith('#') || /^[a-z][\w+.-]*:/i.test(ref)) return null;
+    const cibles = c.startsWith('/') ? RACINES_WEB.map((r) => r + c.slice(1)) : [dossier + c, ...RACINES_WEB.map((r) => r + c)];
+    for (const x of cibles) { const r = chercher(normaliser(x)); if (r) return r; }
+    return null;
+  };
+
+  // Routes déclarées par les fichiers serveur et données, indexées par leur premier tronçon.
+  const indexRoutes = new Map();
+  for (const r of recs) {
+    if (r.layer !== 'server' && r.layer !== 'data') continue;
+    for (const c of r.e.chemins || []) {
+      const segs = segments(c);
+      if (!segs.length) continue;
+      if (!indexRoutes.has(segs[0])) indexRoutes.set(segs[0], []);
+      indexRoutes.get(segs[0]).push({ segs, rec: r });
+    }
+  }
+  // La route qui répond à cette adresse : mêmes tronçons, un paramètre pouvant en tenir lieu ; la exacte d'abord.
+  const routePour = (url) => {
+    const segs = segments(url);
+    if (!segs.length) return null;
+    let trouve = null, avecParam = false;
+    for (const r of indexRoutes.get(segs[0]) || []) {
+      const fin = r.segs[r.segs.length - 1] === '*', n = r.segs.length - (fin ? 1 : 0);
+      if (fin ? segs.length < n : segs.length !== n) continue;
+      let ok = true, param = false;
+      for (let i = 0; i < n; i++) {
+        if (PARAMETRE.test(r.segs[i])) param = true;
+        else if (r.segs[i] !== segs[i]) { ok = false; break; }
+      }
+      if (ok && (!trouve || (avecParam && !param))) { trouve = r.rec; avecParam = param; }
+    }
+    return trouve;
+  };
+
+  const paires = new Map();
+  const ajouter = (a, b, kind) => {
+    if (!a || !b || a === b) return;
+    const cle = a.n < b.n ? a.n + '-' + b.n : b.n + '-' + a.n;
+    const l = paires.get(cle);
+    if (!l) paires.set(cle, { de: a, vers: b, kind });
+    else if (NATURES.indexOf(kind) < NATURES.indexOf(l.kind)) l.kind = kind;
+  };
+  const sql = (r, nom) => ajouter(r, parTable.get(nom), 'sql');
+
+  for (const r of recs) {
+    const e = r.e, dossier = dossierDe(r.chemin);
+    // Une page charge ses scripts et ses feuilles de style, en PHP comme en HTML statique.
+    if (r.langue === 'php' || r.langue === 'html') for (const s of [...(e.scripts || []), ...(e.styles || [])]) ajouter(r, resoudreWeb(s, dossier), 'include');
+    if (r.langue === 'php') {
+      for (const inc of e.includes || []) ajouter(r, resoudreInclude(inc, dossier), 'include');
+      // Une classe employée : son alias d'importation, sinon son nom depuis l'espace de noms courant.
+      for (const n of e.utilise || []) {
+        const k = n.toLowerCase().replace(/\\+$/, ''), court = dernier(k);
+        const fqn = e.alias?.[k] ?? (k.includes('\\') ? (k.startsWith('\\') ? k.slice(1) : (e.ns ? e.ns.toLowerCase() + '\\' + k : null)) : null);
+        const candidats = parNom.get(court) || [];
+        ajouter(r, (fqn && parFqn.get(fqn)) || (candidats.length === 1 ? candidats[0] : null), 'import');
+      }
+      for (const n of e.appels || []) ajouter(r, parDef.get(n), 'call');
+    } else if (r.langue === 'py') {
+      for (const s of e.imports || []) ajouter(r, resoudrePy(s, dossier), 'import');
+    } else if (r.langue !== 'html' && r.langue !== 'css' && r.langue !== 'sql') {
+      for (const s of e.imports || []) ajouter(r, resoudreJs(s, dossier), 'import');
+    }
+    // Une adresse n'est une requête que depuis un écran : vers une route déclarée, sinon vers un fichier servi.
+    if (r.layer === 'interface' || r.layer === 'front') {
+      for (const u of (e.urls || []).concat(e.liens || [])) {
+        const cible = routePour(u) || resoudreWeb(u, dossier);
+        if (cible && cible.layer !== 'front') ajouter(r, cible, 'http');
+      }
+    }
+    for (const c of e.citations || []) sql(r, c[0]);
+  }
+  for (const t of tables) for (const [de, vers] of t.fks || []) ajouter(parTable.get(de), parTable.get(vers), 'fk');
+
+  let liens = [...paires.values()], coupes = 0;
+  if (liens.length > maxLinks) {
+    // Chaque nature garde sa part : on les sert tour à tour, chacune dans son ordre d'importance.
+    // Un classement unique éliminait d'abord les liens sql et fk, les plus légers : la base se
+    // retrouvait sans aucun tuyau (mesuré sur deux projets publics le 16/12/2026).
+    const importance = (l) => POIDS[l.kind] + (l.de.module !== l.vers.module ? 3 : 0) + (l.de.layer !== l.vers.layer ? 1 : 0);
+    const tas = NATURES.map((kind) => liens.filter((l) => l.kind === kind).sort((a, b) => importance(b) - importance(a) || a.de.n - b.de.n || a.vers.n - b.vers.n));
+    const total = liens.length;
+    liens = [];
+    for (let tour = 0; liens.length < maxLinks; tour++) {
+      let servis = 0;
+      for (const t of tas) {
+        if (liens.length >= maxLinks) break;
+        if (tour < t.length) { liens.push(t[tour]); servis++; }
+      }
+      if (!servis) break;
+    }
+    coupes = total - liens.length;
+  }
+  liens.sort((a, b) => a.de.n - b.de.n || a.vers.n - b.vers.n);
+  return { liens: liens.map((l) => ({ from: 'e' + l.de.n, to: 'e' + l.vers.n, kind: l.kind })), coupes };
+}

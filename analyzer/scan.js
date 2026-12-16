@@ -1,0 +1,666 @@
+// Waferscape — lecture des fichiers d'un projet.
+//
+// Ce que la ville montre d'un fichier (lignes, genre, traits) et ce qui le relie aux autres
+// (imports, includes, tables citées) est relevé ICI, par motifs, sans analyseur syntaxique ni
+// dépendance. Avant toute recherche, chaînes et commentaires sont remplacés par des espaces en
+// conservant les retours à la ligne : un « class="…" » d'attribut HTML n'est pas une classe, un
+// « SELECT … FROM … » en commentaire n'est pas une requête. `m` est ce texte masqué ; `code` garde
+// les chaînes (commentaires masqués) pour les motifs qui lisent un littéral : import … from 'x',
+// include 'x.php', app.get('/x') ; `chaines` est la liste des valeurs des chaînes.
+// Limites assumées : une expression régulière JS exotique, un heredoc mal fermé ou une apostrophe
+// typographique (« l'été ») tombée hors d'une chaîne peuvent masquer la fin d'un bloc.
+//
+// Coût : un passage par fichier et par variante, en mémoire. Jamais « ^\s* » en mode multiligne sur
+// du texte masqué (les espaces rendent la recherche quadratique) : « ^[ \t]* » seulement.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { releverSql } from './sql.js';
+
+// Extension -> langue. Tout autre fichier n'est pas ouvert.
+export const EXTENSIONS = {
+  php: 'php', phtml: 'php',
+  js: 'js', mjs: 'js', cjs: 'js', jsx: 'js', ts: 'ts', tsx: 'ts', mts: 'ts', cts: 'ts', vue: 'vue', svelte: 'svelte',
+  py: 'py', sql: 'sql', html: 'html', htm: 'html',
+  css: 'css', scss: 'css', less: 'css', sass: 'css', styl: 'css', pcss: 'css',
+};
+
+// Dépendances tierces, sorties d'outils, réglages d'éditeur : jamais parcourus.
+const TIERS = new Set(['.git', '.hg', '.svn', 'node_modules', 'vendor', 'bower_components', 'third_party', 'third-party', 'thirdparty', '__pypackages__', '.venv', 'venv', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.svelte', '.angular', '.output', '.vercel', '.netlify', '.cache', '.parcel-cache', '.turbo', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.tox', '__pycache__', '.idea', '.vscode', '.waferscape-cache']);
+const OCTETS_MAX = 2 * 1024 * 1024;
+const FICHIERS_MAX = 50000;
+
+// Parcourt `racine` et rend les fichiers de code, en chemin relatif à barres obliques, triés par
+// ordre d'octets (deux analyses du même projet donnent le même modèle). Liens symboliques et
+// jonctions ne sont pas suivis ; un dossier illisible est sauté.
+export function lister(racine, exclus = () => false) {
+  const fichiers = [], comptes = { tiers: 0, exclus: 0, compres: 0, gros: 0, limite: 0 };
+  const parcourir = (absolu, rel) => {
+    let entrees;
+    try { entrees = fs.readdirSync(absolu, { withFileTypes: true }); } catch { return; }
+    entrees.sort((a, b) => (a.name < b.name ? -1 : 1));
+    for (const ent of entrees) {
+      const nom = ent.name, relatif = rel + nom;
+      if (ent.isDirectory()) {
+        if (TIERS.has(nom.toLowerCase())) { comptes.tiers++; continue; }
+        if (exclus(relatif)) { comptes.exclus++; continue; }
+        if (fichiers.length >= FICHIERS_MAX) { comptes.limite++; continue; }   // le plafond atteint, on ne descend plus
+        parcourir(path.join(absolu, nom), relatif + '/');
+      } else if (ent.isFile()) {
+        const langue = EXTENSIONS[nom.slice(nom.lastIndexOf('.') + 1).toLowerCase()];
+        if (!langue || exclus(relatif)) { if (langue) comptes.exclus++; continue; }
+        if (/\.(?:min|packed|bundle|chunk)\.\w+$/.test(nom)) { comptes.compres++; continue; }
+        let etat;
+        try { etat = fs.statSync(path.join(absolu, nom)); } catch { continue; }
+        if (etat.size > OCTETS_MAX) { comptes.gros++; continue; }
+        if (fichiers.length >= FICHIERS_MAX) { comptes.limite++; continue; }
+        fichiers.push({ chemin: relatif, langue, taille: etat.size, mtimeMs: etat.mtimeMs });
+      }
+    }
+  };
+  parcourir(racine, '');
+  return { fichiers, comptes };
+}
+
+// ---- Outils ---------------------------------------------------------------------
+
+class Masque {
+  constructor(texte) { this.t = texte; this.morceaux = []; this.debut = 0; }
+  // Masque [de, a) : espaces, retours à la ligne conservés.
+  blanc(de, a) {
+    if (a <= de) return;
+    if (de > this.debut) this.morceaux.push(this.t.slice(this.debut, de));
+    let retours = 0;
+    for (let k = de; k < a; k++) if (this.t.charCodeAt(k) === 10) retours++;
+    this.morceaux.push(retours ? ' '.repeat(a - de - retours) + '\n'.repeat(retours) : ' '.repeat(a - de));
+    this.debut = a;
+  }
+  // La queue non masquée est poussée même quand rien n'a été masqué (un fichier sans commentaire).
+  texte() { if (this.debut < this.t.length) this.morceaux.push(this.t.slice(this.debut)); return this.morceaux.join(''); }
+}
+
+// `i` est sur le guillemet ouvrant : rend l'indice juste après le fermant (`arretLigne` : une
+// chaîne non fermée s'arrête en fin de ligne, règle de JS et de Python).
+function finChaine(t, i, q, arretLigne) {
+  i++;
+  while (i < t.length) {
+    const c = t[i];
+    if (c === '\\') { i += 2; continue; }
+    if (c === q) return i + 1;
+    if (arretLigne && c === '\n') return i;
+    i++;
+  }
+  return i;
+}
+
+// Un « / » commence-t-il une expression régulière JS ? Après un opérateur ou un mot-clé, oui ;
+// après un identifiant, « ) » ou « ] », c'est une division.
+function avantRegex(dernier, t, i) {
+  if (!dernier || '(,=:[!&|?{};+-*%<>~^'.includes(dernier)) return true;
+  if (/[\w$)]/.test(dernier)) {
+    const mm = /([A-Za-z_$]+)[ \t]*$/.exec(t.slice(Math.max(0, i - 12), i));
+    return !!mm && /^(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/.test(mm[1]);
+  }
+  return true;
+}
+
+// Profondeur d'accolade à chaque position du texte masqué (0 : haut du fichier ; n : dans n accolades).
+function profondeurs(m) {
+  const p = new Int32Array(m.length);
+  let d = 0;
+  for (let i = 0; i < m.length; i++) { const c = m.charCodeAt(i); if (c === 123) p[i] = ++d; else if (c === 125) p[i] = d = d > 0 ? d - 1 : 0; else p[i] = d; }
+  return p;
+}
+
+// Indice de l'accolade fermant celle qui est à `o` (fin du texte si jamais fermée).
+function fermeture(m, o) {
+  let p = 0;
+  for (let i = o; i < m.length; i++) { const c = m.charCodeAt(i); if (c === 123) p++; else if (c === 125 && --p === 0) return i; }
+  return m.length - 1;
+}
+
+// Indice de la parenthèse fermant celle qui est à `o` (-1 si jamais fermée à moins de 4 000 caractères).
+function parentheseFermante(m, o) {
+  let p = 0;
+  for (let i = o, fin = Math.min(m.length, o + 4000); i < fin; i++) { const c = m.charCodeAt(i); if (c === 40) p++; else if (c === 41 && --p === 0) return i; }
+  return -1;
+}
+
+// Accolade du corps qui suit une liste de paramètres fermée en `i - 1` (type de retour TypeScript
+// compris), -1 si le corps n'est pas un bloc.
+function debutCorps(m, i) {
+  while (i < m.length && /\s/.test(m[i])) i++;
+  if (m[i] !== ':') return m[i] === '{' ? i : -1;
+  let prof = 0, j = i;
+  for (; j < m.length; j++) {
+    const c = m[j];
+    if (c === '(' || c === '[') prof++;
+    else if (c === ')' || c === ']') prof--;
+    else if (c === '{' && prof === 0) break;
+    else if (c === ';' || c === '\n') return -1;
+  }
+  if (j >= m.length) return -1;
+  const suite = fermeture(m, j) + 1, k = suite + m.slice(suite, suite + 20).search(/\S/);
+  return m[k] === '{' ? k : j;
+}
+
+function compter(re, t) { let n = 0; for (const _ of t.matchAll(re)) n++; return n; }
+
+// Nombre de lignes : un retour à la ligne final n'en ajoute pas ; un fichier vide en a zéro.
+function compterLignes(t) {
+  let n = 1;
+  for (let i = 0; i < t.length; i++) if (t.charCodeAt(i) === 10) n++;
+  return t.endsWith('\n') ? n - 1 : n;
+}
+
+// Caractères autres qu'espaces ou retours à la ligne.
+function pleins(t) { let n = 0; for (let i = 0; i < t.length; i++) if (t.charCodeAt(i) > 32) n++; return n; }
+
+// ---- Masquage ---------------------------------------------------------------------
+
+// PHP. Le HTML hors balises est masqué ; quand `html` est un tableau, chaque morceau y est déposé
+// avant d'être masqué et `hors` compte ses caractères (sert à reconnaître une vue).
+function masquerPhp(t, chaines, html) {
+  const M = new Masque(t), valeurs = chaines ? [] : null;
+  let hors = 0, i = 0;
+  while (i < t.length) {
+    const o = t.indexOf('<?', i), fin = o < 0 ? t.length : o;
+    if (fin > i && html) { html.push(t.slice(i, fin)); hors += pleins(t.slice(i, fin)); }
+    M.blanc(i, fin);
+    if (o < 0) break;
+    const tete = t.slice(o + 2, o + 6);
+    const lg = /^php(?![\w])/i.test(tete) ? 5 : tete[0] === '=' ? 3 : tete[0] === undefined || /\s/.test(tete[0]) ? 2 : 0;
+    if (!lg) { if (html) { html.push('<?'); hors += 2; } M.blanc(o, o + 2); i = o + 2; continue; }
+    M.blanc(o, o + lg); i = o + lg;
+    while (i < t.length) {
+      const c = t[i];
+      if (c === '?' && t[i + 1] === '>') { M.blanc(i, i + 2); i += 2; break; }
+      if ((c === '/' && t[i + 1] === '/') || (c === '#' && t[i + 1] !== '[')) {
+        // « #[ » ouvre un attribut (PHP 8), pas un commentaire.
+        let k = i;
+        while (k < t.length && t[k] !== '\n' && !(t[k] === '?' && t[k + 1] === '>')) k++;
+        M.blanc(i, k); i = k; continue;
+      }
+      if (c === '/' && t[i + 1] === '*') { const f = t.indexOf('*/', i + 2); const fin = f < 0 ? t.length : f + 2; M.blanc(i, fin); i = fin; continue; }
+      if (c === '\'' || c === '"' || c === '`') {
+        const f = finChaine(t, i, c, false);
+        if (chaines) { M.blanc(i, f); valeurs.push(t.slice(i + 1, f > i + 1 && t[f - 1] === c ? f - 1 : f)); }
+        i = f; continue;
+      }
+      if (c === '<' && t.startsWith('<<<', i)) {
+        const mm = /^<<<[ \t]*(['"]?)([A-Za-z_]\w*)\1\r?\n/.exec(t.slice(i, i + 120));
+        if (!mm) { i++; continue; }
+        const ferme = new RegExp('\\n[ \\t]*' + mm[2] + '(?![\\w])', 'g');
+        ferme.lastIndex = i + mm[0].length;
+        const r = ferme.exec(t), fin = r ? r.index + r[0].length : t.length;
+        if (chaines) { M.blanc(i, fin); valeurs.push(t.slice(i + mm[0].length, r ? r.index : t.length)); }
+        i = fin; continue;
+      }
+      i++;
+    }
+  }
+  return { m: M.texte(), chaines: valeurs, hors };
+}
+
+// JS, TS et dérivés : chaînes d'une ligne non fermée, littéraux gabarit avec « ${ … } », expressions
+// régulières devinées d'après le signe qui les précède.
+function masquerJs(t, chaines) {
+  const M = new Masque(t), valeurs = chaines ? [] : null, gabarits = [], attente = [];
+  let prof = 0, dernier = '', i = 0, morceau = '';
+  // `i` est après « ` » ou après le « } » d'un « ${ … } » : masque jusqu'à la fin du gabarit ou de l'interpolation.
+  const gabarit = () => {
+    const de = i;
+    for (;;) {
+      if (i >= t.length) { M.blanc(de, i); break; }
+      const c = t[i];
+      if (c === '\\') { i += 2; continue; }
+      if (c === '`') {
+        M.blanc(de, i + 1);
+        if (chaines) { valeurs.push(morceau + t.slice(de, i)); morceau = attente.pop(); }
+        i++; dernier = '`'; break;
+      }
+      if (c === '$' && t[i + 1] === '{') { M.blanc(de, i + 2); if (chaines) morceau += t.slice(de, i) + '\u0000'; gabarits.push(prof); prof++; dernier = '{'; i += 2; break; }
+      i++;
+    }
+  };
+  while (i < t.length) {
+    const c = t[i];
+    if (c === '/' && t[i + 1] === '/') { const f = t.indexOf('\n', i); const fin = f < 0 ? t.length : f; M.blanc(i, fin); i = fin; continue; }
+    if (c === '/' && t[i + 1] === '*') { const f = t.indexOf('*/', i + 2); const fin = f < 0 ? t.length : f + 2; M.blanc(i, fin); i = fin; continue; }
+    if (c === '\'' || c === '"') {
+      const f = finChaine(t, i, c, true);
+      if (chaines) { M.blanc(i, f); valeurs.push(t.slice(i + 1, t[f - 1] === c ? f - 1 : f)); }
+      i = f; dernier = c; continue;
+    }
+    if (c === '`') { if (chaines) { attente.push(morceau); morceau = ''; } i++; gabarit(); continue; }
+    // « </ » ferme une balise JSX, ce n'est pas une expression régulière.
+    if (c === '/' && t[i - 1] !== '<' && avantRegex(dernier, t, i)) {
+      const de = i;
+      let classe = false;
+      for (i++; i < t.length && t[i] !== '\n'; i++) {
+        const d = t[i];
+        if (d === '\\') { i++; continue; }
+        if (d === '[') classe = true;
+        else if (d === ']') classe = false;
+        else if (d === '/' && !classe) break;
+      }
+      if (t[i] === '/') { i++; while (/[a-z]/i.test(t[i] || '')) i++; }
+      M.blanc(de, i); dernier = '/'; continue;
+    }
+    if (c === '{') { prof++; dernier = c; i++; continue; }
+    if (c === '}') {
+      if (gabarits.length && gabarits[gabarits.length - 1] === prof - 1) { gabarits.pop(); prof--; M.blanc(i, i + 1); i++; gabarit(); continue; }
+      if (prof > 0) prof--;
+      dernier = c; i++; continue;
+    }
+    if (c > ' ') dernier = c;
+    i++;
+  }
+  return { m: M.texte(), chaines: valeurs };
+}
+
+// Python : « # » en commentaire, chaînes simples ou triples.
+function masquerPython(t, chaines) {
+  const M = new Masque(t), valeurs = chaines ? [] : null;
+  let i = 0;
+  while (i < t.length) {
+    const c = t[i];
+    if (c === '#') { const f = t.indexOf('\n', i); const fin = f < 0 ? t.length : f; M.blanc(i, fin); i = fin; continue; }
+    if (c === '\'' || c === '"') {
+      const triple = t[i + 1] === c && t[i + 2] === c;
+      let f;
+      if (triple) { const k = t.indexOf(c + c + c, i + 3); f = k < 0 ? t.length : k + 3; }
+      else f = finChaine(t, i, c, true);
+      if (chaines) {
+        M.blanc(i, f);
+        const fermee = triple ? f > i + 3 : t[f - 1] === c;
+        valeurs.push(t.slice(i + (triple ? 3 : 1), triple ? (fermee ? f - 3 : f) : fermee ? f - 1 : f));
+      }
+      i = f; continue;
+    }
+    i++;
+  }
+  return { m: M.texte(), chaines: valeurs };
+}
+
+function masquerSql(t) {
+  const M = new Masque(t);
+  let i = 0, q = '';
+  while (i < t.length) {
+    const c = t[i];
+    if (q) { if (c === '\\') i++; else if (c === q) q = ''; i++; continue; }
+    if (c === '\'' || c === '"' || c === '`') { q = c; i++; continue; }
+    if ((c === '-' && t[i + 1] === '-') || (c === '#' && !/[>\-#]/.test(t[i + 1] || ''))) { const f = t.indexOf('\n', i); const fin = f < 0 ? t.length : f; M.blanc(i, fin); i = fin; continue; }
+    if (c === '/' && t[i + 1] === '*') { const f = t.indexOf('*/', i + 2); const fin = f < 0 ? t.length : f + 2; M.blanc(i, fin); i = fin; continue; }
+    i++;
+  }
+  return M.texte();
+}
+
+// HTML : commentaires et corps de <script> et de <style> masqués (les balises ouvrantes restent,
+// elles portent src et href) ; les scripts en ligne sont rendus.
+function masquerHtml(t) {
+  const M = new Masque(t), enLigne = [], bas = t.toLowerCase();
+  let i = 0;
+  while (i < t.length) {
+    if (t[i] !== '<') { i++; continue; }
+    if (t.startsWith('<!--', i)) { const f = t.indexOf('-->', i + 4); const fin = f < 0 ? t.length : f + 3; M.blanc(i, fin); i = fin; continue; }
+    const b = /^<(script|style)\b/i.exec(t.slice(i, i + 8));
+    if (b) {
+      const nom = b[1].toLowerCase(), ouvrant = t.indexOf('>', i), f = ouvrant < 0 ? -1 : bas.indexOf('</' + nom, ouvrant);
+      if (ouvrant < 0) { i++; continue; }
+      if (nom === 'script' && f > ouvrant) enLigne.push(t.slice(ouvrant + 1, f));
+      M.blanc(ouvrant + 1, f < 0 ? t.length : f); i = f < 0 ? t.length : f; continue;
+    }
+    i++;
+  }
+  return { m: M.texte(), enLigne };
+}
+
+function masquerCss(t) {
+  const M = new Masque(t);
+  let i = 0;
+  while (i < t.length) {
+    const c = t[i];
+    if (c === '\'' || c === '"') { const f = finChaine(t, i, c, false); M.blanc(i, f); i = f; continue; }
+    if (c === '/' && t[i + 1] === '*') { const f = t.indexOf('*/', i + 2); const fin = f < 0 ? t.length : f + 2; M.blanc(i, fin); i = fin; continue; }
+    i++;
+  }
+  return M.texte();
+}
+
+// ---- Motifs ----------------------------------------------------------------------
+
+const CLES_PHP = new Set(('self static parent array callable string int float bool void mixed null false true object iterable never class interface trait enum new instanceof catch extends implements function abstract final public private protected readonly var const static global echo print return if else elseif while for foreach do switch case default break continue goto try finally throw use namespace match fn clone declare unset isset empty list and or xor yield from as require include true false null').split(' '));
+// Types fournis par PHP ou ses extensions : employés partout, jamais déclarés par le projet.
+const NOYAU_PHP = new Set(('exception error throwable typeerror valueerror errorexception assertionerror compilationerror parseerror argumentcounterror arithmeticerror divisionbyzeroerror unhandledmatcherror invalidargumentexception domainexception lengthexception logicexception outofrangeexception overflowexception rangeexception runtimeexception underflowexception unexpectedvalueexception badfunctioncallexception badmethodcallexception jsonexception pdo pdostatement pdoexception mysqli mysqli_result mysqli_stmt stdclass closure generator fiber enum arrayobject arrayiterator iterator iteratoraggregate traversable countable jsonserializable serializable stringable arrayaccess datetime datetimeimmutable datetimeinterface datetimezone dateinterval dateperiod domdocument domelement domnode domnodelist domxpath domattr simplexmlelement xmlreader xmlwriter reflectionclass reflectionmethod reflectionfunction reflectionobject reflectionproperty reflectionparameter reflectionnamedtype reflectionuniontype reflectionexception splstack splqueue splobjectstorage splpriorityqueue splfixedarray spldoublylinkedlist splfileinfo splfileobject spltempfileobject splsubject splobserver recursivedirectoryiterator recursiveiteratoriterator directoryiterator filesystemiterator globiterator iteratoriterator limititerator appenditerator callbackfilteriterator filteriterator curlfile curlhandle curlmultihandle finfo sessionhandler sessionhandlerinterface sessionidinterface sessionupdatetimestamphandlerinterface ziparchive phar redis memcached memcache imagick gdimage soapclient soapserver soapfault weakmap weakreference intldateformatter numberformatter collator locale normalizer messageformatter transliterator intltimezone intlcalendar resourcebundle sensitiveparameter sensitiveparametervalue attribute allowdynamicproperties returntypewillchange deprecated override unitenum backedenum').split(' '));
+
+const METHODE_JS = /^[ \t]*(?:(?:public|private|protected|static|async|get|set|override|readonly|abstract|declare)\s+)*\*?\s*(#?[A-Za-z_$][\w$]*)\s*(?:<[^>{]*?>)?\s*\(/gm;
+const PROP_FLECHEE = /^[ \t]*(?:(?:public|private|protected|static|readonly|override|declare)\s+)*(#?[A-Za-z_$][\w$]*)\s*(?::[^=\n]{1,120}?)?=\s*(?:async\s*)?(?:\((?:[^()\n]|\([^()]*\))*\)|[A-Za-z_$][\w$]*)\s*(?::[^=\n]{1,120}?)?=>/gm;
+const MOTS_METHODE = new Set(['if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'with', 'await', 'typeof', 'new', 'else', 'do', 'try', 'throw', 'case', 'yield', 'delete', 'void', 'in', 'of']);
+const FLECHEE = /(?<![\w$.])(?:export\s+(?:default\s+)?)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]{1,160}?)?=\s*(?:async\s+)?(?:\((?:[^()]|\([^()]*\))*\)|[A-Za-z_$][\w$]*)\s*(?::[^=;]{1,160}?)?=>/g;
+
+const BRANCHEMENTS = /\b(?:if|elseif|for|foreach|while|case|catch)\b|&&|\|\||\?\?|\?(?=[\s$'"\d(])/g;
+const BRANCHEMENTS_PY = /\b(?:if|elif|for|while|except|and|or|assert|case)\b/g;
+const DOM = /\bdocument\s*\.|\bwindow\s*\.|\blocalStorage\b|\bsessionStorage\b|\bnavigator\s*\.|\bcustomElements\b|\bHTMLElement\b|\bquerySelector(?:All)?\s*\(|\bgetElementBy\w+\s*\(|\.innerHTML\b|\.classList\b|\blocation\s*\./g;
+const FETCH = /\bfetch\s*\(|\bXMLHttpRequest\b|\baxios\b|\$\.(?:ajax|get|post)\s*\(|\bWebSocket\b|\bEventSource\b/g;
+const EVENEMENTS_JS = /\bon[A-Z]\w*\s*=\s*[{"']|\bon(?:click|change|input|submit|keydown|keyup|load|error|mouse\w+|focus|blur)\s*=\s*["']/g;
+const EXTERNES_JS = /\bhttps?:\/\/[^\s'"`<>)\\]+/g;
+const TESTS_JS = /(?<![\w$.])(?:it|test)(?:\.(?:each|skip|only|todo|concurrent|fails|sequential))*\s*\(\s*['"`]/g;
+const COMPOSANT_JS = /\bdefineComponent\s*\(|\bVue\.(?:component|extend)\s*\(|\bcustomElements\.define\s*\(|\bReact\.createElement\s*\(|(?<![\w$.])createElement\s*\(/g;
+// Un client HTTP (axios, une encapsulation nommée api…) appelle les mêmes méthodes pour appeler une adresse : ce n'est pas une route déclarée.
+const ROUTES_JS = /(?:\b[\w$]+\.|@[\w$.]*\.)(?<!\b(?:axios|api|http|https|fetch|request|req|superagent|ky|got|ajax|client|resource)\.)(?:get|post|put|patch|delete|all|any|head|options)\s*\(\s*(['"`])(\/[^'"`\n]*)\1|\bpath\s*:\s*(['"`])(\/[^'"`\n]*)\3/g;
+const ROUTES_DECORATEUR = /@(?:[\w$]+\.)*(?:Get|Post|Put|Patch|Delete|Route)\s*\(\s*(['"`])(\/[^'"`\n]*)\1/g;
+const STATIQUE = new Set(['jpg', 'jpeg', 'png', 'gif', 'svg', 'webp', 'ico', 'css', 'js', 'map', 'woff', 'woff2', 'ttf', 'eot', 'json', 'txt', 'xml', 'pdf', 'mp3', 'mp4', 'webm', 'ogg', 'wav', 'zip', 'gz', 'csv', 'wasm']);
+const BIBLIOTHEQUES = new Set(['react', 'react-dom', 'react-router', 'react-router-dom', '@remix-run/react', 'vue', 'vue-router', 'vuex', 'pinia', 'svelte', '@sveltejs/kit', 'solid-js', 'angular', 'jquery', 'lit', 'alpinejs', 'preact', 'astro', 'gatsby', '@tanstack/react-query', 'zustand', 'redux', '@reduxjs/toolkit', 'mobx', 'd3', 'three', 'chart.js', 'htmx.org', 'stimulus', 'bootstrap', 'tailwindcss', 'react-native', 'ionic', '@ionic', 'electron']);
+
+// Adresses en chemin absolu (« /api/users ») trouvées dans les chaînes : elles relient un fichier
+// frontal à la route qui le sert. Un gabarit est coupé à sa première interpolation.
+function urlsDesChaines(chaines) {
+  const urls = new Set();
+  for (const v of chaines) {
+    const c = v.replace(/\u0000[\s\S]*$/, '').replace(/[.,;:!?)]+$/, '');
+    if (c.length > 1 && c.length < 200 && /^\/[\w\-./:@]*[\w@/]$/.test(c) && c.includes('/', 1) && !/^\/+$/.test(c) && !STATIQUE.has(c.split('.').pop().toLowerCase())) urls.add(c);
+  }
+  return urls;
+}
+
+// Plages du corps des groupes de routes (« ->group('/admin', function () { … }) ») : un chemin
+// déclaré à l'intérieur est relatif à un préfixe qu'on ne suit pas.
+function plagesGroupes(code, m) {
+  const plages = [];
+  for (const r of code.matchAll(/(?:->|::)\s*group\s*\(/g)) {
+    let p = 0;
+    const o = r.index + r[0].length - 1;
+    for (let i = o; i < m.length; i++) { const c = m.charCodeAt(i); if (c === 40) p++; else if (c === 41 && --p === 0) { plages.push([o, i]); break; } }
+  }
+  return plages;
+}
+
+// SQL écrit dans les chaînes d'un programme.
+function sqlDesChaines(chaines) {
+  let sql = 0;
+  const tables = [], fks = [], citations = new Map();
+  for (const c of chaines) {
+    if (c.length < 12 || c.length > 300000 || !/^\s*(?:select|insert|update|delete|replace|with|create|alter|truncate|drop)\b/i.test(c)) continue;
+    const r = releverSql(c);
+    if (!r.instructions) continue;
+    sql += r.instructions;
+    for (const t of r.tables) if (!tables.some((x) => x[0].toLowerCase() === t[0].toLowerCase())) tables.push(t);
+    for (const f of r.fks) if (!fks.some((x) => x[0] === f[0] && x[1] === f[1])) fks.push(f);
+    for (const c2 of r.citations) { const x = citations.get(c2[0].toLowerCase()); if (x) { x[1] |= c2[1]; x[2] |= c2[2]; x[3] |= c2[3]; } else citations.set(c2[0].toLowerCase(), c2); }
+  }
+  return { sql, tables, fks, citations: [...citations.values()] };
+}
+
+function attribut(attrs, nom) {
+  const m = new RegExp('\\b' + nom + '\\s*=\\s*(?:(["\'])(.*?)\\1|([^\\s>]+))', 'i').exec(attrs);
+  return m ? m[2] ?? m[3] : null;
+}
+
+const VIDES = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+// Sans contenu imbriqué : balise vide, ou <script> et <style> dont le corps est masqué.
+const SANS_PROFONDEUR = new Set([...VIDES, 'script', 'style']);
+const SOEURS = { li: ['li'], option: ['option'], p: ['p'], dt: ['dt', 'dd'], dd: ['dt', 'dd'], tr: ['td', 'th', 'tr'], td: ['td', 'th'], th: ['td', 'th'] };
+
+// Balises d'un HTML déjà masqué : nombre, profondeur d'imbrication la plus grande, scripts et
+// feuilles liés, pages sœurs liées, formulaires, adresses de navigation et d'envoi.
+function releverHtml(h) {
+  let balises = 0, profondeur = 0, formulaires = 0, pages = 0;
+  const pile = [], scripts = [], styles = [], liens = new Set();
+  for (const r of h.matchAll(/<(\/?)([a-zA-Z][\w:-]*)\b([^>]*)>/g)) {
+    const nom = r[2].toLowerCase();
+    if (r[1]) { const k = pile.lastIndexOf(nom); if (k >= 0) pile.length = k; continue; }
+    balises++;
+    const attrs = r[3];
+    if (nom === 'script') { const src = attribut(attrs, 'src'); if (src) scripts.push(src); }
+    else if (nom === 'link') { const href = attribut(attrs, 'href'); if (href && /\bstylesheet\b/i.test(attrs)) styles.push(href); }
+    else if (nom === 'a') {
+      const href = attribut(attrs, 'href');
+      if (href && /^[.\w@/~][\w\-./?=&%@:+~#]*$/.test(href) && !/^#/.test(href)) {
+        liens.add(href);
+        if (/\.html?($|[?#])/i.test(href)) pages++;
+      }
+    } else if (nom === 'form') { formulaires++; const action = attribut(attrs, 'action'); if (action && /^\/[\w\-./?=&]*$/.test(action)) liens.add(action); }
+    if (SANS_PROFONDEUR.has(nom)) continue;
+    // Fin implicite : <li>, <p>, <td>… un frère de même nom ferme l'élément ouvert.
+    for (const s of SOEURS[nom] || []) if (pile[pile.length - 1] === s) pile.pop();
+    pile.push(nom);
+    if (pile.length > profondeur) profondeur = pile.length;
+  }
+  return { balises, profondeur, formulaires, pages, scripts, styles, liens: [...liens].slice(0, 40) };
+}
+
+// ---- Extraction, une fonction par langue -------------------------------------------
+
+function extrairePhp(texte) {
+  const html = [];
+  const a = masquerPhp(texte, true, html), b = masquerPhp(texte, false, null);
+  const m = a.m, code = b.m;
+  const e = { lang: 'php', lignes: compterLignes(texte) };
+  const prof = profondeurs(m);
+  // Types nommés (classe, interface, trait, enum). « new class » (classe anonyme) et « ::class » n'en sont pas.
+  const types = [], utilise = new Set();
+  for (const r of m.matchAll(/(?<![\w$\\>])(?:(?:abstract|final|readonly)\s+)*(?:class|interface|trait|enum)\s+([\p{L}_][\p{L}\p{N}_]*)[^{;]*\{/gu)) {
+    const o = r.index + r[0].length - 1, f = fermeture(m, o);
+    types.push([r[1], o, f]);
+    for (const x of r[0].matchAll(/\b(?:extends|implements)\s+((?:\\?[\p{L}_][\p{L}\p{N}_]*\s*,\s*)*\\?[\p{L}_][\p{L}\p{N}_]*)/gu)) for (const n of x[1].split(',')) utilise.add(n.trim());
+  }
+  // Fonctions nommées : dans le corps d'un type, ce sont des méthodes ; dans le corps d'une autre fonction, des fermetures.
+  const candidats = [], declarations = new Set();
+  for (const r of m.matchAll(/(?<![\w$>:])function\s*&?\s*([\p{L}_][\p{L}\p{N}_]*)\s*\(/gu)) {
+    const p = parentheseFermante(m, r.index + r[0].length - 1), corps = p < 0 ? -1 : debutCorps(m, p + 1);
+    candidats.push({ nom: r[1], pos: r.index, fin: corps < 0 ? -1 : fermeture(m, corps) });
+    declarations.add(r.index + r[0].lastIndexOf(r[1]));
+  }
+  candidats.sort((x, y) => x.pos - y.pos);
+  const ouvertes = [], declares = [];
+  let methodes = 0, fonctions = 0;
+  for (const c of candidats) {
+    while (ouvertes.length && ouvertes[ouvertes.length - 1] < c.pos) ouvertes.pop();
+    if (ouvertes.length) continue;
+    if (types.some(([, o, f]) => o < c.pos && c.pos < f)) methodes++;
+    else { fonctions++; declares.push(c.nom.toLowerCase()); }
+    if (c.fin >= 0) ouvertes.push(c.fin);
+  }
+  const dans = pleins(m);
+  const ns = /(?<![\w$\\])namespace\s+([\p{L}_][\p{L}\p{N}_\\]*)\s*[;{]/u.exec(m);
+  // Classes employées : instanciation, type d'un paramètre, type de retour, appel statique, attribut.
+  // Les noms acceptent les lettres accentuées (Modèle, Clé…).
+  const ID = '[\\p{L}_][\\p{L}\\p{N}_]*', QUALIFIE = '(' + '\\\\?' + ID + '(?:\\\\' + ID + ')*' + ')';
+  for (const re of [new RegExp(`\\bnew\\s+${QUALIFIE}`, 'gu'), new RegExp(`\\binstanceof\\s+${QUALIFIE}`, 'gu'), new RegExp(`\\bcatch\\s*\\(\\s*${QUALIFIE}`, 'gu'), new RegExp(`[(,]\\s*\\??${QUALIFIE}\\s+\\$`, 'gu'), new RegExp(`\\)[ \\t]*:[ \\t]*\\??${QUALIFIE}[ \\t]*(?=[{;]|=>|$)`, 'gmu'), new RegExp(`\\b(?:public|protected|private)\\s+(?:static\\s+)?(?:readonly\\s+)?\\??${QUALIFIE}\\s+\\$`, 'gu'), new RegExp(`(?<![\\w$\\\\>])${QUALIFIE}::`, 'gu'), new RegExp(`#[\\[(]\\s*${QUALIFIE}`, 'gu')]) {
+    for (const r of m.matchAll(re)) if (!CLES_PHP.has(r[1].toLowerCase()) && !NOYAU_PHP.has(r[1].toLowerCase())) utilise.add(r[1].replace(/^\\+/, ''));
+  }
+  // Appels de fonction (le nom des fonctions du projet suffit : les autres ne donnent aucun lien).
+  // Une déclaration n'est pas un appel.
+  const appels = new Set();
+  for (const r of m.matchAll(/(?<![\w$>:\\])([\p{L}_][\p{L}\p{N}_]*)\s*\(/gu)) if (!declarations.has(r.index) && !CLES_PHP.has(r[1].toLowerCase()) && !declares.includes(r[1].toLowerCase())) appels.add(r[1].toLowerCase());
+  // Alias d'importation (« use App\Base as B; », « use App\{A, B as C}; », traits) : nom employé -> nom complet,
+  // tout en minuscules (PHP ne distingue pas la casse des noms de type). Une fermeture « function () use ($x) »
+  // n'a pas de nom après « use » : ignorée.
+  const alias = {};
+  const lier = (fqn, court) => { alias[(court || fqn.slice(fqn.lastIndexOf('\\') + 1)).toLowerCase()] = fqn.toLowerCase(); };
+  for (const r of m.matchAll(/(?<![\w$\\])use\s+(?:(?:function|const)\s+)?\\*([\p{L}_][\p{L}\p{N}_\\]*)(?:\\\{([^}]*)\}|(?:\s+as\s+([\p{L}_][\p{L}\p{N}_]*))?)\s*[;,{]/gu)) {
+    if (r[2] === undefined) lier(r[1], r[3]);
+    else for (const n of r[2].split(',')) { const mm = /^\s*([\p{L}_][\p{L}\p{N}_\\]*)\s*(?:as\s+([\p{L}_][\p{L}\p{N}_]*))?/u.exec(n); if (mm) lier(r[1] + '\\' + mm[1], mm[2]); }
+  }
+  // Inclusions : [littéral, niveaux au-dessus du dossier du fichier, depuis la racine du projet].
+  const includes = [];
+  for (const r of code.matchAll(/\b(?:include|require)(?:_once)?\b\s*\(?\s*([^;]{1,240});/g)) {
+    const lits = [...r[1].matchAll(/['"]([^'"]+?\.(?:php|inc|html?|tpl|phtml))['"]/gi)];
+    if (!lits.length) continue;
+    const expr = r[1], lit = lits[lits.length - 1][1];
+    const profonde = (expr.match(/dirname\s*\(/g) || []).length + (expr.match(/dirname\s*\([^)]*,\s*(\d+)/g) || []).reduce((n, s) => n + Number(/(\d+)\s*$/.exec(s)[1]) - 1, 0);
+    includes.push([lit.replace(/^\/+/, ''), /__DIR__|__FILE__/.test(expr) ? profonde : 0, /DOCUMENT_ROOT/.test(expr) || (!/__DIR__|__FILE__/.test(expr) && lit.startsWith('/'))]);
+  }
+  const chemins = new Set(), groupes = plagesGroupes(code, m);
+  for (const r of code.matchAll(/(?:->|::)(?<!\b(?:client|http|api|guzzle|request|curl|fetch)->)\s*(?:get|post|put|patch|delete|any|all|head|options|route|map|match|addRoute)\s*\(\s*(['"])(\/[^'"\s]*)\1|\bregister_rest_route\s*\(\s*['"][^'"]+['"]\s*,\s*(['"])(\/[^'"]*)\3/g)) {
+    if (!groupes.some(([a, b]) => r.index >= a && r.index <= b)) chemins.add(r[2] ?? r[4]);
+  }
+  e.classes = types.length; e.methodes = methodes; e.fonctions = fonctions;
+  if (ns) e.ns = ns[1];
+  if (types.length) e.types = types.map(([n]) => (ns ? ns[1] + '\\' : '') + n);
+  if (utilise.size) e.utilise = [...utilise];
+  if (appels.size) e.appels = [...appels];
+  if (declares.length) e.def = declares;
+  if (Object.keys(alias).length) e.alias = alias;
+  if (includes.length) e.includes = includes;
+  if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
+  e.tests = compter(/\bfunction\s+test[\p{L}\p{N}_]*\s*\(/gu, m) || (/@test\b|#\[Test\b/.test(texte) || /extends\s+(?:\\?[\w\\]*\\)?TestCase\b/.test(m) ? 1 : 0);
+  e.branchements = compter(BRANCHEMENTS, m);
+  e.externes = compter(/\bfile_get_contents\s*\(\s*['"]https?:|\bcurl_(?:exec|init)\b|new\s+SoapClient\b|\bfsockopen\b|\bGuzzleHttp\\|\bwp_remote_(?:get|post|request)\b|\bstream_socket_client\b|->(?:request|get|post)\s*\(\s*['"](?:https?:|GET\b|POST\b|PUT\b|DELETE\b|PATCH\b)/g, code);
+  if (html.length) {
+    const r = releverHtml(html.map((h) => masquerHtml(h).m).join('\n'));
+    e.balises = r.balises; e.hors = a.hors; e.dans = dans;
+    if (r.profondeur) e.profondeur = r.profondeur;
+    if (r.formulaires) e.formulaires = r.formulaires;
+    if (r.scripts.length) e.scripts = r.scripts;
+    if (r.styles.length) e.styles = r.styles;
+    if (r.liens.length) e.liens = r.liens;
+  }
+  // Une adresse d'inclusion relative (« dirname(__DIR__) . '/vendor/init.php' ») n'est pas une adresse web.
+  const urls = urlsDesChaines(a.chaines);
+  for (const inc of includes) { urls.delete('/' + inc[0]); urls.delete(inc[0]); }
+  if (urls.size) e.urls = [...urls];
+  Object.assign(e, sqlDesChaines(a.chaines));
+  return e;
+}
+
+function extraireJs(texte) {
+  const a = masquerJs(texte, true), b = masquerJs(texte, false);
+  const m = a.m, code = b.m;
+  const e = { lang: 'js', lignes: compterLignes(texte) };
+  const prof = profondeurs(m);
+  // Classes nommées et leurs méthodes (deux syntaxes : « nom(…) { » et « nom = (…) => »).
+  const classes = [];
+  let methodes = 0;
+  for (const r of m.matchAll(/(?<![\w$.])(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)\s*[^{;]*\{/g)) {
+    const o = r.index + r[0].length - 1, f = fermeture(m, o), d = prof[o], base = o + 1, corps = m.slice(base, f);
+    classes.push([r[1], o, f]);
+    for (const q of corps.matchAll(METHODE_JS)) if (!MOTS_METHODE.has(q[1]) && prof[base + q.index + q[0].lastIndexOf(q[1])] === d) methodes++;
+    for (const q of corps.matchAll(PROP_FLECHEE)) if (prof[base + q.index + q[0].lastIndexOf(q[1])] === d) methodes++;
+  }
+  // Fonctions nommées hors d'une classe et hors du corps d'une autre fonction.
+  const candidats = [];
+  for (const r of m.matchAll(/(?<![\w$.])(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(/g)) {
+    const p = parentheseFermante(m, r.index + r[0].length - 1), corps = p < 0 ? -1 : debutCorps(m, p + 1);
+    candidats.push({ nom: r[1], pos: r.index, fin: corps < 0 ? -1 : fermeture(m, corps), motCle: true });
+  }
+  for (const r of m.matchAll(FLECHEE)) {
+    const fin = r.index + r[0].length, bloc = /^\s*\{/.exec(m.slice(fin, fin + 60));
+    candidats.push({ nom: r[1], pos: r.index, fin: bloc ? fermeture(m, fin + bloc[0].length - 1) : -1, motCle: false });
+  }
+  candidats.sort((x, y) => x.pos - y.pos);
+  const ouvertes = [];
+  let fonctions = 0;
+  for (const c of candidats) {
+    while (ouvertes.length && ouvertes[ouvertes.length - 1] < c.pos) ouvertes.pop();
+    if (ouvertes.length) continue;
+    if (classes.some(([, o, f]) => o < c.pos && c.pos < f)) { if (c.motCle) methodes++; continue; }
+    fonctions++;
+    if (c.fin >= 0) ouvertes.push(c.fin);
+  }
+  const imports = new Set();
+  for (const r of code.matchAll(/\bimport\s*(?:type\s+)?(?:[\w$*{},\s]+?\s*from\s*)?(['"])([^'"\n]+)\1|\bimport\s*\(\s*(['"])([^'"\n]+)\3|\bexport\s*(?:type\s+)?[\w$*{},\s]+?from\s*(['"])([^'"\n]+)\5|\b(?:require|import\.resolve)\s*\(\s*(['"])([^'"\n]+)\7/g)) imports.add(r[2] ?? r[4] ?? r[6] ?? r[8]);
+  const chemins = new Set();
+  for (const r of code.matchAll(ROUTES_JS)) chemins.add(r[2] ?? r[4]);
+  for (const r of code.matchAll(ROUTES_DECORATEUR)) chemins.add(r[2]);
+  const urls = urlsDesChaines(a.chaines);
+  e.classes = classes.length; e.methodes = methodes; e.fonctions = fonctions;
+  if (imports.size) e.imports = [...imports];
+  if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
+  if (urls.size) e.urls = [...urls];
+  e.tests = compter(TESTS_JS, code);
+  e.branchements = compter(BRANCHEMENTS, m);
+  e.dom = compter(DOM, m);
+  e.fetch = compter(FETCH, m);
+  e.evenements = compter(/\baddEventListener\s*\(/g, m) + compter(EVENEMENTS_JS, code);
+  e.externes = new Set([...code.matchAll(EXTERNES_JS)].map((r) => r[0].replace(/[?#/].*$/, ''))).size + compter(/\bhttps\.(?:request|get)\s*\(/g, m);
+  const marqueurs = compter(COMPOSANT_JS, m) || compter(/<\/[A-Za-z]/g, m);
+  if (marqueurs) e.composant = marqueurs;
+  Object.assign(e, sqlDesChaines(a.chaines));
+  return e;
+}
+
+// Composant à fichier unique (.vue, .svelte) : le script est lu comme du JS, le gabarit compte
+// ses liaisons d'événement et ses directives.
+function extraireComposant(texte, langue) {
+  const scripts = [];
+  const reste = texte.replace(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi, (_, corps) => { scripts.push(corps); return ''; });
+  const e = scripts.length ? extraireJs(scripts.join('\n;\n')) : { lang: 'js' };
+  const gabarit = reste.replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>|<!--[\s\S]*?-->/gi, '');
+  e.lang = langue; e.lignes = compterLignes(texte); e.composant = 1;
+  e.evenements = (e.evenements || 0) + compter(langue === 'vue' ? /@[a-z][\w:.-]*\s*=|\bv-on:[\w-]+\s*=|\bon[a-z]+\s*=\s*["']/gi : /(?<![\w:])on:[a-z][\w-]*\s*=|\bon[a-z]+\s*=\s*["']/gi, gabarit);
+  e.branchements = (e.branchements || 0) + compter(/\bv-(?:if|for|else-if|show)\b|\{#(?:if|each|await)\b/g, gabarit);
+  return e;
+}
+
+function extrairePython(texte) {
+  const a = masquerPython(texte, true), b = masquerPython(texte, false);
+  const m = a.m, code = b.m;
+  const e = { lang: 'py', lignes: compterLignes(texte) };
+  // « paquet » pour import, « depuis:noms » pour from (les points d'un import relatif sont conservés).
+  const imports = new Set();
+  for (const r of code.matchAll(/^[ \t]*import\s+([\p{L}.\d]+)/gmu)) imports.add(r[1]);
+  for (const r of code.matchAll(/^[ \t]*from\s+([\p{L}.\d]*)\s+import\s+(\([\s\S]*?\)|[^\n(#]+)/gmu)) imports.add(r[1] + ':' + r[2].replace(/[()]/g, '').split(',').map((n) => n.trim().split(/\s+as\s+/)[0]).join(','));
+  let classes = 0, methodes = 0, fonctions = 0;
+  const pile = [];
+  for (const r of m.matchAll(/^([ \t]*)(?:async\s+)?(class|def)\s+([\p{L}_][\w\u0080-\uFFFF]*)/gmu)) {
+    const indentation = r[1].replace(/\t/g, '  ').length;
+    while (pile.length && pile[pile.length - 1] >= indentation) pile.pop();
+    if (r[2] === 'class') { classes++; pile.push(indentation); } else if (pile.length) methodes++; else fonctions++;
+  }
+  const chemins = new Set();
+  for (const r of code.matchAll(/(?<!\b(?:requests|httpx|aiohttp|client|api|session)\.)\b(?:route|get|post|put|patch|delete|add_url_rule)\s*\(\s*(['"])(\/[^'"]*)\1/g)) chemins.add(r[2]);
+  // Django : les chemins de urlpatterns ne commencent pas par une barre oblique.
+  if (/\burlpatterns\b/.test(code)) for (const r of code.matchAll(/\bpath\s*\(\s*r?(['"])([^'"]*)\1/g)) if (r[2]) chemins.add('/' + r[2].replace(/^\/+|\/+$/g, ''));
+  e.classes = classes; e.methodes = methodes; e.fonctions = fonctions;
+  if (imports.size) e.imports = [...imports];
+  if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
+  e.tests = compter(/^def\s+test_\w*/gm, m) || compter(/^class\s+Test\w*/gm, m);
+  e.branchements = compter(BRANCHEMENTS_PY, m);
+  e.externes = compter(/\brequests\.(?:get|post|put|delete|request|head)\b|\burllib\.request\.urlopen\b|\bhttpx\.|\bhttp\.client\.|\baiohttp\.|\bsmtplib\.|\bsocket\.socket\b|\bboto3\./g, code);
+  Object.assign(e, sqlDesChaines(a.chaines));
+  return e;
+}
+
+function extraireHtml(texte) {
+  const { m, enLigne } = masquerHtml(texte);
+  const e = { lang: 'html', lignes: compterLignes(texte), ...releverHtml(m) };
+  const s = e.scripts, t = e.styles, l = e.liens;
+  delete e.scripts; delete e.styles; delete e.liens;
+  if (s.length) e.scripts = s;
+  if (t.length) e.styles = t;
+  if (l.length) e.liens = l;
+  if (enLigne.join('').trim()) {
+    const x = extraireJs(enLigne.join('\n;\n'));
+    for (const k of ['fonctions', 'dom', 'fetch', 'evenements', 'branchements', 'sql', 'tests']) if (x[k]) e[k] = (e[k] || 0) + x[k];
+    for (const k of ['imports', 'urls', 'tables', 'fks', 'citations']) if (x[k] && x[k].length) e[k] = x[k];
+    if (x.chemins) { e.routes = x.routes; e.chemins = x.chemins; }
+  }
+  return e;
+}
+
+function extraireCss(texte) {
+  const m = masquerCss(texte);
+  let regles = 0, prof = 0, profondeur = 0;
+  for (let i = 0; i < m.length; i++) { if (m[i] === '{') { regles++; if (++prof > profondeur) profondeur = prof; } else if (m[i] === '}') prof--; }
+  return { lang: 'css', lignes: compterLignes(texte), regles, profondeur };
+}
+
+// Relève ce que la ville montre d'un texte de code. Rend null si le texte n'est pas lisible
+// (binaire). Les champs absents valent zéro.
+export function extraire(langue, texte) {
+  const t = texte.charCodeAt(0) === 0xfeff ? texte.slice(1) : texte;
+  if (!t.trim() || t.slice(0, 8000).includes('\u0000')) return null;
+  switch (langue) {
+    case 'php': return extrairePhp(t);
+    case 'js': case 'ts': return extraireJs(t);
+    case 'vue': case 'svelte': return extraireComposant(t, langue);
+    case 'py': return extrairePython(t);
+    case 'html': return extraireHtml(t);
+    case 'css': return extraireCss(t);
+    case 'sql': return { lang: 'sql', lignes: compterLignes(t), ...releverSql(masquerSql(t)) };
+  }
+  return null;
+}

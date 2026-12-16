@@ -21,7 +21,10 @@ const host = document.getElementById('scene');
 
 // Un démarrage impossible dit sa cause : ce message s'affiche dans l'écran de chargement
 // (la garde de index.html), au lieu de laisser « WAFERSCAPE » figé avec l'erreur en console.
-class DemarrageImpossible extends Error {}
+// Le nom se pose à la main : une sous-classe d'Error hérite du nom « Error » de son prototype.
+class DemarrageImpossible extends Error {
+  constructor(message) { super(message); this.name = 'DemarrageImpossible'; }
+}
 // Sans WebGL 2 (bureau distant, vieux portable), three.js lève une erreur opaque : on la nomme.
 const sonde = document.createElement('canvas');
 if (!sonde.getContext('webgl2')) throw new DemarrageImpossible('WAFERSCAPE : WebGL 2 indisponible dans ce navigateur');
@@ -52,9 +55,16 @@ try {
 scene.environmentIntensity = Number(params.get('env') || 0.42);
 
 const M = createMaterials(renderer);
-// Page ouverte hors de bin/waferscape.js : le modèle manque, on le dit au lieu d'un « fetch » muet.
+// Page ouverte hors de bin/waferscape.js, ou analyse refusée par lui (dossier disparu, .waferscape.json
+// cassé) : la cause du serveur est montrée au lieu d'un « fetch » muet.
 const reponseModele = await fetch('/api/model');
-if (!reponseModele.ok) throw new DemarrageImpossible(`fetch de /api/model refusé (réponse ${reponseModele.status}) : ouvre la page par npm run demo`);
+if (!reponseModele.ok) {
+  // Un 404 vient d'un autre serveur (son corps, « not found », ne parle pas de ce projet) ; son serveur à lui
+  // ne répond jamais 404 ici. « erreur interne du serveur » ne dit rien non plus à qui lit l'écran.
+  const cause = (reponseModele.status === 404 ? '' : await reponseModele.text()).trim();
+  const nommee = cause && cause !== 'erreur interne du serveur';
+  throw new DemarrageImpossible(nommee ? cause.replace(/^analyse impossible : /, 'Le projet n’a pas pu être analysé : ') : `Le serveur n’a pas donné de modèle (/api/model, réponse ${reponseModele.status}). Ouvre la page par son serveur : npm run demo, ou node bin/waferscape.js <dossier>.`);
+}
 const model = await reponseModele.json();
 // Lancé par le lanceur Windows (scripts/demo-windows.vbs) : le serveur caché s'arrête quand cette connexion se ferme.
 if (model.arretSeul) new EventSource('/api/flux');
