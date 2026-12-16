@@ -1,0 +1,81 @@
+// Deux bâtiments de deux modules différents ne doivent jamais se recouvrir, quel que soit le nombre
+// de modules. Avant la correction du 16/12/2026 (viewer/layout.js), un secteur étroit posait quand
+// même son plus gros bâtiment, à cheval sur l'avenue : 9 paires recouvrées à 24 modules, 463 à 80.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { layoutRadial } from '../viewer/layout.js';
+
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const COUCHE = { page: 'front', component: 'front', style: 'front', routes: 'server', class: 'server', functions: 'server', test: 'server', model: 'data', table: 'database' };
+
+// Projet fictif de n modules de 6 éléments : page, routes, dépôt, table, puis 2 tirés au sort.
+function modeleLarge(n, seed = 1) {
+  const r = rng(seed), pick = (a) => a[Math.floor(r() * a.length)], skew = () => Math.pow(r(), 1.8);
+  const elements = [], add = (e) => { e.id = 'e' + elements.length; elements.push(e); return e; };
+  add({ name: 'index.html', layer: 'interface', module: '*', kind: 'entry', lines: 420, complexity: 0.75, features: {} });
+  for (let m = 0; m < n; m++) {
+    const module = 'module' + m;
+    const tirage = (kind) => {
+      if (kind === 'table') { const cols = Math.round(3 + r() * 29); return { kind, lines: cols, complexity: cols / 32, features: { columns: cols } }; }
+      return { kind, lines: Math.round(40 + skew() * 1200), complexity: skew(), features: {} };
+    };
+    for (const kind of ['page', 'routes', 'model', 'table', pick(Object.keys(COUCHE)), pick(Object.keys(COUCHE))]) {
+      add({ ...tirage(kind), name: module + '-' + kind, layer: COUCHE[kind], module });
+    }
+  }
+  return { project: { name: 'Projet large' }, layers: ['interface', 'front', 'server', 'data', 'database'], modules: elements.map((e) => e.module), links: [], elements };
+}
+
+// Deux bâtiments carrés, tournés chacun vers l'extérieur, se recouvrent-ils réellement ? Deux
+// formes convexes se recouvrent s'il n'existe aucun axe (normale d'un côté de l'une ou de l'autre)
+// qui les sépare.
+function seRecouvrent(a, b) {
+  const vecteurs = (p) => [[Math.cos(p.theta), -Math.sin(p.theta)], [Math.sin(p.theta), Math.cos(p.theta)]];
+  const [xa, za, xb, zb] = [...vecteurs(a), ...vecteurs(b)], dx = a.x - b.x, dz = a.z - b.z;
+  const portee = (axe, x, z, p) => (p.s / 2) * (Math.abs(axe[0] * x[0] + axe[1] * x[1]) + Math.abs(axe[0] * z[0] + axe[1] * z[1]));
+  return [xa, za, xb, zb].every((axe) => Math.abs(dx * axe[0] + dz * axe[1]) <= portee(axe, xa, za, a) + portee(axe, xb, zb, b));
+}
+
+// Paires de bâtiments de deux modules différents qui se recouvrent, et bâtiments sortis de leur secteur.
+function conflits(L) {
+  let paires = 0; const sortis = [];
+  for (const p of L.placed) {
+    const sec = L.sectors.find((s) => s.module === p.e.module);
+    if (p.theta - p.s / 2 / p.r < sec.t0 || p.theta + p.s / 2 / p.r > sec.t1) sortis.push(p.e.id);
+  }
+  for (let i = 0; i < L.placed.length; i++) for (let j = i + 1; j < L.placed.length; j++) {
+    if (L.placed[i].e.module !== L.placed[j].e.module && seRecouvrent(L.placed[i], L.placed[j])) paires++;
+  }
+  return { paires, sortis };
+}
+
+test('aucun bâtiment ne recouvre celui d un autre module, de 8 à 160 modules', () => {
+  for (const n of [8, 16, 24, 40, 80, 160]) {
+    const L = layoutRadial(modeleLarge(n));
+    assert.equal(L.placed.length, n * 6, `${n} modules : tout est placé`);
+    const { paires, sortis } = conflits(L);
+    assert.deepEqual({ paires, sortis }, { paires: 0, sortis: [] }, `${n} modules`);
+  }
+});
+
+test('le cœur grandit avec le nombre de modules et reste borné', () => {
+  const coeur = (n) => layoutRadial(modeleLarge(n)).R0;
+  assert.ok(coeur(8) < coeur(24) && coeur(24) < coeur(80), 'plus de modules, plus grand cœur');
+  // Le pire cas : autant de modules que d'éléments, chacun portant le plus large bâtiment possible.
+  const monstres = { layers: ['interface', 'front'], modules: [], links: [], elements: Array.from({ length: 400 }, (_, i) => ({ id: 'm' + i, layer: 'front', module: 'mod' + i, kind: 'page', lines: 1e6, complexity: 1, features: {} })) };
+  const L = layoutRadial(monstres);
+  // 400 côtés de 9 posés côte à côte font 4 800 d'arc : aucun cercle ne fait moins de ~770 de rayon.
+  assert.ok(Number.isFinite(L.R0) && L.R0 < 1100, `cœur borné (${L.R0.toFixed(1)})`);
+  assert.equal(conflits(L).paires, 0);
+});
+
+test('un module presque vide garde sa place parmi des modules chargés', () => {
+  const model = modeleLarge(60);
+  model.elements.push({ id: 'peu', name: 'petit', layer: 'front', module: 'annexe', kind: 'style', lines: 3, complexity: 0.1, features: {} });
+  const L = layoutRadial(model);
+  assert.ok(L.sectors.some((s) => s.module === 'annexe' && s.t1 > s.t0), 'secteur non vide');
+  assert.deepEqual(conflits(L), { paires: 0, sortis: [] });
+});

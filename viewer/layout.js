@@ -34,7 +34,6 @@ export function layoutRadial(model) {
   });
   // Cœur : la première interface ; les suivantes ont leur anneau, juste autour du cœur.
   const core = elements.find((e) => e.layer === 'interface');
-  const R0 = core ? 13 + core.complexity * 6 : 8;
   const ROAD = 3.6, AVENUE = 2.4, PAD = 0.7;
   const items = elements.filter((e) => e !== core).map((e) => ({ e, s: footprint(e) }));
   // Tout module porté par un élément a son secteur, même absent de `modules`.
@@ -43,9 +42,31 @@ export function layoutRadial(model) {
   // Poids angulaire d'un module = emprise totale de ses éléments, tous anneaux confondus.
   const poids = new Map(modules.map((m) => [m, 0]));
   for (const it of items) poids.set(it.e.module, (poids.get(it.e.module) || 0) + (it.s + PAD) ** 2);
-  const total = [...poids.values()].reduce((a, b) => a + b, 0) || 1;
+  const plusGros = new Map(modules.map((m) => [m, 0]));
+  for (const it of items) plusGros.set(it.e.module, Math.max(plusGros.get(it.e.module), it.s));
+
+  // Cœur : la première interface ; les suivantes ont leur anneau, juste autour du cœur.
+  // Sa part du poids ne suffit pas à un secteur peu chargé : au bord du cœur, un secteur étroit fait
+  // moins large que l'avenue et son plus gros bâtiment passe dessus. Le cœur grandit donc avec le
+  // nombre de modules, jusqu'à ce que l'angle minimal de chaque secteur tienne dans les trois quarts
+  // du cercle (mesuré le 16/12/2026 : 80 modules de 6 éléments faisaient 463 paires de bâtiments
+  // recouverts ; avec cette règle, zéro).
+  const sommeAngles = [...plusGros.values()].reduce((a, s) => a + s + AVENUE + PAD, 0);
+  const R0 = Math.max(core ? 13 + core.complexity * 6 : 8, sommeAngles / (Math.PI * 2 * 0.75) - ROAD);
+  // Angle dont un secteur a besoin au bord du premier anneau : son plus gros bâtiment, l'avenue et l'écart.
+  const besoin = (m) => (plusGros.get(m) + AVENUE + PAD) / (R0 + ROAD);
+
+  // Chaque secteur reçoit sa part du poids, sans descendre sous l'angle dont il a besoin ; ce que
+  // prennent en plus les secteurs trop serrés est retiré aux autres, au prorata de leur poids.
+  const span = new Map(); const libre = new Set(modules.filter((m) => poids.get(m) > 0)); let reste = Math.PI * 2;
+  while (libre.size) {
+    const somme = [...libre].reduce((a, m) => a + poids.get(m), 0);
+    const serres = [...libre].filter((m) => besoin(m) > (reste * poids.get(m)) / somme);
+    if (!serres.length) { for (const m of libre) span.set(m, (reste * poids.get(m)) / somme); break; }
+    for (const m of serres) { span.set(m, besoin(m)); reste -= besoin(m); libre.delete(m); }
+  }
   const sectors = []; let t = 0;
-  for (const m of modules) { const span = (poids.get(m) / total) * Math.PI * 2; sectors.push({ module: m, t0: t, t1: t + span }); t += span; }
+  for (const m of modules) { const s = span.get(m) || 0; sectors.push({ module: m, t0: t, t1: t + s }); t += s; }
 
   // Ordre des anneaux : celui déclaré par le modèle, sinon l'ordre de référence. Les interfaces
   // surnuméraires viennent en premier ; une couche inconnue (absente de la déclaration) est ajoutée
