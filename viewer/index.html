@@ -15,6 +15,30 @@
   #legende i { width:18px; height:4px; border-radius:2px; box-shadow:0 0 8px currentColor; }
   #info { position:fixed; pointer-events:none; padding:6px 10px; font-size:12px; background:rgba(255,255,255,.88); border-radius:6px; box-shadow:0 4px 16px rgba(40,50,70,.18); display:none; }
   #info b { display:block; }
+  #info small { color:#5b6570; }
+  /* Fiche de l’élément sélectionné (viewer/main.js, remplirFiche) : construite nœud par nœud. */
+  #fiche { position:fixed; right:22px; top:18px; width:340px; max-width:calc(100% - 44px); max-height:calc(100% - 40px); overflow:auto; padding:14px 16px 12px; font-size:12px; line-height:1.5; color:#dfe6ee; background:rgba(30,36,44,.82); backdrop-filter:blur(8px); border:1px solid rgba(120,170,220,.25); border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.35); }
+  #fiche[hidden] { display:none; }
+  #fiche header { display:flex; align-items:flex-start; gap:10px; }
+  #fiche h2 { flex:1; margin:0; font-size:15px; font-weight:600; line-height:1.3; overflow-wrap:anywhere; }
+  #fiche button { font:inherit; color:inherit; background:transparent; border:0; border-radius:6px; cursor:pointer; }
+  #fiche .fermer { flex:none; padding:0 7px; font-size:16px; line-height:24px; color:#9aa4b0; }
+  #fiche .chemin { margin:2px 0 10px; font-size:11px; color:#9aa4b0; overflow-wrap:anywhere; }
+  #fiche dl { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; margin:0; }
+  #fiche dt { color:#9aa4b0; }
+  #fiche dd { margin:0; font-weight:600; text-align:right; overflow-wrap:anywhere; }
+  #fiche .traits { display:flex; flex-wrap:wrap; gap:4px 6px; margin:10px 0 0; }
+  #fiche .traits span { padding:1px 8px; border-radius:999px; font-size:11px; color:#cfe3f7; background:rgba(120,170,220,.14); }
+  #fiche .voir { width:100%; margin-top:12px; padding:6px 10px; font-weight:600; color:#1c2229; background:#dfe6ee; }
+  #fiche h3 { display:flex; justify-content:space-between; margin:14px 0 4px; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:#9aa4b0; }
+  #fiche ul { margin:0; padding:0; list-style:none; }
+  #fiche .lien { display:flex; align-items:baseline; gap:8px; width:100%; padding:4px 6px; text-align:left; }
+  #fiche .lien i { flex:none; align-self:center; width:8px; height:8px; border-radius:50%; box-shadow:0 0 8px currentColor; }
+  #fiche .lien b { flex:1; font-weight:400; overflow-wrap:anywhere; }
+  #fiche .lien small { flex:none; color:#9aa4b0; }
+  #fiche .aucun { margin:0; color:#7a838e; font-style:italic; }
+  #fiche button:hover, #fiche button:focus-visible { background:rgba(120,170,220,.16); }
+  #fiche .voir:hover, #fiche .voir:focus-visible { background:#ffffff; }
   .etiquette-module { padding:4px 10px; font-size:12px; font-weight:600; letter-spacing:.32em; text-transform:uppercase; color:#3a414a; background:rgba(255,255,255,.78); border:1px solid rgba(255,255,255,.95); border-radius:999px; box-shadow:0 4px 14px rgba(40,50,70,.14); }
   #chargement { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; letter-spacing:.4em; font-size:12px; color:#7a838e; }
   #chargement .panneau { max-width:560px; padding:24px 28px; text-align:left; letter-spacing:normal; font-size:14px; line-height:1.55; color:#dfe6ee; background:rgba(30,36,44,.88); border:1px solid rgba(120,170,220,.25); border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,.35); }
@@ -121,6 +145,7 @@
   <section id="symboles"></section>
 </details>
 <div id="info"></div>
+<aside id="fiche" hidden aria-label="Fiche de l’élément sélectionné"></aside>
 <script type="module" src="/viewer/main.js"></script>
 </body>
 </html>

@@ -79,6 +79,16 @@ The server runs hidden on port 4173 and the browser opens once Waferscape answer
 Closing the tab stops the server about 90 s later; launching again reopens the page.
 The port is written at the top of that file.
 
+### In the viewer
+
+- **Hover** a building: a tooltip names it.
+- **Left-click** a building: it turns amber and its card opens, top right. The card says its layer, kind, module, size, complexity and traits, then what it uses and what uses it.
+- **Click a link** in the card: the other end is selected, and framed if it was off screen.
+- **« Voir sur le wafer »** frames the selected building, keeping the direction of the view.
+- **Escape** or a click on empty ground closes the card and clears the selection. Dragging and right-click only move the camera.
+
+The card is drawn over the wafer: it can hide the module label of the top-right sector while it is open.
+
 ### If the demo does not start
 
 The loading screen names the cause instead of staying frozen on « WAFERSCAPE »:
@@ -101,7 +111,7 @@ npm test        # tests only
 
 1. Visual prototype on synthetic data ← done (PBR maps, studio HDRI and [optional local GLB models](docs/modeles.md))
 2. Generic analyzer (PHP, JS/TS, Python, SQL schemas) and model format ← done: [map your own project](#map-your-own-project)
-3. Full viewer: selection, details, search, database quarter, live flows, level of detail for large projects ← next
+3. Full viewer: selection and details ← done ([in the viewer](#in-the-viewer)); search, database quarter, live flows, level of detail for large projects ← next
 4. Packaging: `npx waferscape <folder>`
 5. Integrations
 

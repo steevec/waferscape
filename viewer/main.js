@@ -10,7 +10,8 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
-import { createMaterials, ACCENT } from './materials.js';
+import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
+import { NOMS, NOMS_LIEN, lignesDe, liensDe, traitsDe } from './fiche.js';
 import { buildCity } from './city.js';
 import { loadParts } from './parts.js';
 import { profile } from './variants.js';
@@ -158,9 +159,7 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.
 if (params.get('bloom') !== '0') composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
-// Légende : la lumière dit le genre. Libellés communs à toutes les langues de l’analyseur (PHP,
-// JS/TS, Python, SQL, HTML, CSS) : le genre dit le rôle du fichier, jamais sa langue.
-const NOMS = { entry: 'Interface (cœur)', page: 'Page / vue', component: 'Composant', style: 'Feuille de style', class: 'Classe', functions: 'Fonctions', routes: 'Routes / API', test: 'Tests', model: 'Accès aux données', table: 'Table de base' };
+// Légende : la lumière dit le genre (noms dans fiche.js, partagés avec la fiche).
 // Deux genres de la même lumière (page et composant, tous deux côté navigateur) ne se distinguent
 // pas à l’œil : une seule ligne de légende les nomme l’un et l’autre.
 const lumieres = [];
@@ -183,17 +182,22 @@ const placerInfo = (clientX, clientY) => {
   const y = clientY + 14 + hauteur > innerHeight - MARGE ? clientY - 14 - hauteur : clientY + 14;
   Object.assign(info.style, { left: Math.max(MARGE, x) + 'px', top: Math.max(MARGE, y) + 'px' });
 };
-renderer.domElement.addEventListener('pointermove', (ev) => {
-  souris.set((ev.clientX / innerWidth) * 2 - 1, -(ev.clientY / innerHeight) * 2 + 1);
+// Élément sous un point de l'écran, ou null (fond, décor du wafer).
+function vise(clientX, clientY) {
+  souris.set((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(souris, camera);
-  const hit = ray.intersectObjects(pickables, false).find((h) => h.object.userData.owner);
-  if (!hit) { masquerInfo(); return; }
-  const e = hit.object.userData.owner;
+  return ray.intersectObjects(pickables, false).find((h) => h.object.userData.owner)?.object.userData.owner || null;
+}
+renderer.domElement.addEventListener('pointermove', (ev) => {
+  const e = vise(ev.clientX, ev.clientY);
+  if (!e) { masquerInfo(); return; }
   // Construite nœud par nœud : le nom vient du projet analysé et ne doit jamais être lu comme du HTML.
   const nom = document.createElement('b'); nom.textContent = e.name || e.id || e.kind;
+  const aide = document.createElement('small'); aide.textContent = 'Clic : sa fiche';
   info.replaceChildren(nom, `${NOMS[e.kind] || e.kind} · ${e.lines} ${e.kind === 'table' ? 'colonnes' : 'lignes'} · complexité ${Math.round(e.complexity * 100)} %`);
   const { detail } = profile(e);
-  if (detail) info.append(document.createElement('br'), detail);
+  info.append(document.createElement('br'), detail || aide);
+  if (detail) info.append(document.createElement('br'), aide);
   // Affichée d'abord : sa taille ne se mesure qu'une fois rendue.
   info.style.display = 'block';
   placerInfo(ev.clientX, ev.clientY);
@@ -202,6 +206,144 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
 // Le masquage se fait donc aussi à la sortie du canevas (légende, bord de la fenêtre).
 renderer.domElement.addEventListener('pointerleave', masquerInfo);
 document.getElementById('legende').addEventListener('pointerenter', masquerInfo);
+
+// Sélection : un clic (gauche, sans glisser) sur un bâtiment le met en surbrillance et ouvre sa
+// fiche. Échap ou un clic à vide referment. Le clic droit reste au déplacement de la vue.
+// Maillages de chaque élément : la surbrillance les parcourt, elle ne relance aucun rayon.
+const maillages = new Map();
+for (const m of pickables) { if (!m.userData.owner) continue; if (!maillages.has(m.userData.owner.id)) maillages.set(m.userData.owner.id, []); maillages.get(m.userData.owner.id).push(m); }
+
+// Surbrillance : chaque maillage du bâtiment sélectionné porte une copie de sa matière, teintée
+// ambre et faiblement émissive. Les matières de la ville sont partagées (materials.js) : modifier
+// l'une allumerait tous les bâtiments de même teinte. Une copie par matière d'origine, gardée d'une
+// sélection à l'autre. Les maillages restent les mêmes, donc le nombre d'appels de dessin ne bouge
+// pas. Émission tenue à 0,9 (mesuré le 16/12/2026, démo, 1920×1080) : à 1,2 une céramique au
+// soleil dépasse le seuil de la lueur (2,45) et le bâtiment sélectionné s'entoure d'un halo blanc ;
+// à 0,45 la teinte pâle se repère à peine. Les matières lumineuses (émission au-delà de 2, sans
+// carte d'émission) restent telles quelles : leurs voyants disent le genre.
+const SURBRILLANCE = new THREE.Color('#ffb347');
+const EMISSION = 0.9;
+const surlignantes = new WeakMap();
+const surlignante = (mat) => {
+  let s = surlignantes.get(mat);
+  if (!s) { s = mat.clone(); s.color.copy(SURBRILLANCE); s.emissiveMap = null; s.emissive = SURBRILLANCE; s.emissiveIntensity = EMISSION; surlignantes.set(mat, s); }
+  return s;
+};
+// Lumière : émission forte sans carte d'émission. Les coques des bâtiments complexes portent une
+// carte d'émission avec une intensité de 3,5 à 5 : ce ne sont pas des lumières, elles se surlignent.
+const estLumiere = (mat) => mat.emissiveIntensity > 2 && !mat.emissiveMap;
+const aSurligner = (m) => !Array.isArray(m.material) && m.material.emissive && !estLumiere(m.material);
+function surligner(id, oui) {
+  for (const m of maillages.get(id) || []) {
+    if (!aSurligner(m)) continue;
+    if (oui) { m.userData.matiere = m.material; m.material = surlignante(m.material); }
+    else if (m.userData.matiere) { m.material = m.userData.matiere; delete m.userData.matiere; }
+  }
+}
+
+// Fiche de l'élément sélectionné (contenu calculé dans fiche.js). Tout est posé nœud par nœud :
+// le nom et le chemin viennent du projet analysé et ne sont jamais lus comme du HTML.
+const fiche = document.getElementById('fiche');
+// noeud(balise, { propriétés…}, enfants…) : une classe ou un attribut se posent par leur nom de propriété du DOM.
+const noeud = (balise, ...enfants) => {
+  const n = document.createElement(balise), premier = enfants[0];
+  if (premier && typeof premier === 'object' && !premier.nodeType) { Object.assign(n, premier); enfants.shift(); }
+  for (const x of enfants.flat()) if (x != null && x !== false) n.append(x);
+  return n;
+};
+const bouton = (action, ...enfants) => { const b = noeud('button', ...enfants); b.type = 'button'; b.className = b.dataset.action = action; return b; };
+function listeLiens(titre, liste, parId) {
+  const h3 = noeud('h3', titre, liste.length ? noeud('span', String(liste.length)) : '');
+  if (!liste.length) return noeud('section', h3, noeud('p', { className: 'aucun' }, 'Aucun lien dessiné.'));
+  const ul = document.createElement('ul');
+  for (const g of liste) {
+    const autre = parId.get(g.autre);
+    const pastille = document.createElement('i'); pastille.style.background = pastille.style.color = LINK_COLOR[g.kind] || '#ffffff';
+    const b = bouton('lien', pastille, noeud('b', autre.name || autre.id), noeud('small', `${(NOMS_LIEN[g.kind] || [g.kind, g.kind])[g.sens === 'entrant' ? 1 : 0]}${g.n > 1 ? ' × ' + g.n.toLocaleString('fr-FR') : ''}`));
+    b.dataset.id = g.autre; b.title = autre.path || '';
+    ul.append(noeud('li', b));
+  }
+  return noeud('section', h3, ul);
+}
+function remplirFiche(e, liens, parId) {
+  const fermer = bouton('fermer', '×'); fermer.title = 'Fermer (Échap)'; fermer.setAttribute('aria-label', 'Fermer la fiche');
+  const dl = document.createElement('dl');
+  for (const [libelle, valeur] of lignesDe(e)) dl.append(noeud('dt', libelle), noeud('dd', valeur));
+  const voir = bouton('voir', 'Voir sur le wafer'); voir.title = 'Cadre le bâtiment dans la vue';
+  fiche.replaceChildren(
+    noeud('header', noeud('h2', e.name || e.id || e.kind), fermer),
+    e.path ? noeud('p', { className: 'chemin' }, e.path) : null,
+    dl,
+    noeud('p', { className: 'traits' }, traitsDe(e).map((t) => noeud('span', t))),
+    voir,
+    listeLiens('Il utilise', liens.sortants, parId),
+    listeLiens('Utilisé par', liens.entrants, parId),
+  );
+}
+
+const parId = new Map(model.elements.map((e) => [e.id, e]));
+let selection = null;
+function deselectionner() {
+  if (!selection) return;
+  surligner(selection.id, false); selection = null;
+  fiche.hidden = true; fiche.replaceChildren();
+}
+function selectionner(e) {
+  if (!e || (selection && selection.id === e.id)) return;
+  deselectionner();
+  selection = e; surligner(e.id, true);
+  remplirFiche(e, liensDe(model, e.id), parId);
+  fiche.hidden = false;
+  masquerInfo();
+}
+
+// « Voir » : cadre le bâtiment sélectionné (ou celui qu'on nomme) en gardant la direction de la vue.
+// La recherche par nom s'en servira. Coût payé au geste seulement, jamais par image.
+const boite = new THREE.Box3(), direction = new THREE.Vector3(), centre = new THREE.Vector3();
+function cadrer(e = selection) {
+  const groupe = maillages.get(e?.id)?.[0]?.parent;
+  if (!groupe) return;
+  boite.setFromObject(groupe); boite.getCenter(centre);
+  direction.copy(camera.position).sub(controls.target).normalize();
+  const distance = Math.min(controls.maxDistance, Math.max(8, boite.getSize(new THREE.Vector3()).length() * 4.1));
+  controls.target.copy(centre);
+  camera.position.copy(centre).addScaledVector(direction, distance);
+  controls.update();
+}
+
+// L'autre bout d'un lien est hors du cadre, ou passe sous la fiche : on le cadre pour qu'on le voie.
+const pointecran = new THREE.Vector3();
+function aLEcran(e) {
+  const groupe = maillages.get(e.id)?.[0]?.parent;
+  if (!groupe) return true;
+  groupe.getWorldPosition(pointecran).project(camera);
+  if (pointecran.z > 1 || Math.abs(pointecran.x) > 0.9 || Math.abs(pointecran.y) > 0.9) return false;
+  return fiche.hidden || (pointecran.x + 1) / 2 * innerWidth < innerWidth - fiche.offsetWidth - 48;
+}
+fiche.addEventListener('click', (ev) => {
+  const b = ev.target.closest('button[data-action]');
+  if (!b) return;
+  if (b.dataset.action === 'fermer') return deselectionner();
+  if (b.dataset.action === 'voir') return cadrer();
+  const autre = parId.get(b.dataset.id);
+  if (autre) { selectionner(autre); if (!aLEcran(autre)) cadrer(autre); }
+});
+fiche.addEventListener('pointerenter', masquerInfo);
+
+// Un clic, c'est un appui et un relâchement gauche à moins de 5 px : au-delà c'est une rotation de
+// la vue (OrbitControls), qui garde la sélection en place.
+const SEUIL_CLIC = 5;
+let appui = null;
+renderer.domElement.addEventListener('pointerdown', (ev) => { appui = ev.button === 0 ? { x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId } : null; });
+renderer.domElement.addEventListener('pointercancel', () => { appui = null; });
+renderer.domElement.addEventListener('pointerup', (ev) => {
+  if (!appui || appui.pointerId !== ev.pointerId || ev.button !== 0) return;
+  const a = appui; appui = null;
+  if (Math.hypot(ev.clientX - a.x, ev.clientY - a.y) > SEUIL_CLIC) return;
+  const e = vise(ev.clientX, ev.clientY);
+  if (e) selectionner(e); else deselectionner();
+});
+addEventListener('keydown', (ev) => { if (ev.key === 'Escape') deselectionner(); });
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
@@ -213,6 +355,11 @@ addEventListener('resize', () => {
 // needsUpdate se pose ici, scène construite : plus tôt, un rendu intermédiaire (PMREM) le consommerait.
 // Tout ce qui bouge (anneaux du gyroscope, impulsions) ne projette pas d'ombre.
 renderer.shadowMap.autoUpdate = false;
+// Matières de surbrillance compilées au démarrage : sans cela le premier clic paierait la
+// compilation de leurs shaders (un à-coup d'une image ou deux). Rien n'est dessiné ici.
+for (const id of maillages.keys()) surligner(id, true);
+renderer.compile(scene, camera);
+for (const id of maillages.keys()) surligner(id, false);
 renderer.shadowMap.needsUpdate = true;
 
 let images = 0, avant = performance.now();
@@ -225,5 +372,7 @@ renderer.setAnimationLoop(() => {
   composer.render();
   etiquettes.mettreAJour(camera);
   labels.render(scene, camera);
-  if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, modeles: [...M.parts.keys()] }; }
+  if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, modeles: [...M.parts.keys()],
+  // Ouverture et cadrage par identifiant : la recherche par nom (à venir) passe par ici.
+  selection: { get id() { return selection?.id ?? null; }, ouvrir: (id) => { const e = parId.get(id); if (e) selectionner(e); return !!e; }, cadrer: (id) => { const e = parId.get(id); if (e) cadrer(e); } } }; }
 });
