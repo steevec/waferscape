@@ -158,9 +158,17 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.
 if (params.get('bloom') !== '0') composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
-// Légende : la lumière dit le genre.
-const NOMS = { entry: 'Interface (cœur)', component: 'Composant JS', style: 'Style / gabarit', class: 'Classe PHP', functions: 'Fonctions PHP', routes: 'Routes / API', test: 'Tests', model: 'Accès aux données', table: 'Table de base' };
-document.getElementById('symboles').innerHTML = Object.entries(NOMS).map(([k, n]) => `<div><i style="background:${ACCENT[k]};color:${ACCENT[k]}"></i>${n}</div>`).join('')
+// Légende : la lumière dit le genre. Libellés communs à toutes les langues de l’analyseur (PHP,
+// JS/TS, Python, SQL, HTML, CSS) : le genre dit le rôle du fichier, jamais sa langue.
+const NOMS = { entry: 'Interface (cœur)', page: 'Page / vue', component: 'Composant', style: 'Feuille de style', class: 'Classe', functions: 'Fonctions', routes: 'Routes / API', test: 'Tests', model: 'Accès aux données', table: 'Table de base' };
+// Deux genres de la même lumière (page et composant, tous deux côté navigateur) ne se distinguent
+// pas à l’œil : une seule ligne de légende les nomme l’un et l’autre.
+const lumieres = [];
+for (const [k, n] of Object.entries(NOMS)) {
+  const l = lumieres.find((x) => x.coul === ACCENT[k]);
+  if (l) l.noms.push(n); else lumieres.push({ coul: ACCENT[k], noms: [n] });
+}
+document.getElementById('symboles').innerHTML = lumieres.map(({ coul, noms }) => `<div><i style="background:${coul};color:${coul}"></i>${noms.join(' · ')}</div>`).join('')
   + '<div style="margin-top:8px;font-weight:600">Liens entre modules (8 barres max.)</div><div><i style="background:#39bcff"></i>Entrants</div><div><i style="background:#ff9c34"></i>Sortants</div>'
   + '<div style="margin-top:8px;font-weight:600">Impulsions (simulées)</div>' + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
 
