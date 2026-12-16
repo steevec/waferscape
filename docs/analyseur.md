@@ -140,6 +140,9 @@ Ne comptent pas :
 - à partir du second niveau, les dossiers qui rangent par type (`components`, `pages`, `views`,
   `controllers`, `models`, `services`, `utils`…).
 
+Un dossier de langues (`lang`, `locales`, `i18n`) nomme le module, à tous les niveaux :
+ses sous-dossiers, une langue chacun, ne font pas un secteur par langue.
+
 Sans aucun dossier parlant, le fichier appartient au module `racine`.
 
 `src/auth/Login.vue` → `auth` ; `packages/compiler-core/src/parser.ts` → `compiler-core` ;
@@ -245,14 +248,16 @@ Pendant que le serveur tourne, l’écran de chargement le montre : « Le projet
 
 ### Exemple : regrouper des secteurs trop fins
 
-« Le premier dossier qui nomme » fait un secteur par langue et par gabarit sur certains projets.
-Mesuré le 16/12/2026 sur kanboard, projet public : **156 secteurs**, dont 68 d’un seul fichier.
-Deux règles suffisent à ramener ce nombre à 39 :
+« Le premier dossier qui nomme » fait encore un secteur par gabarit sur certains projets.
+Les dossiers de langues, eux, sont regroupés d’office depuis le 16/12/2026 : sur kanboard, projet
+public, ses 40 fichiers de langues tenaient 39 secteurs d’un seul fichier ; leur regroupement a ramené le projet de
+**156 à 118 secteurs** (68 → 29 d’un seul fichier).
+
+Pour les gabarits, une règle suffit. Sur le même kanboard, elle ramène le projet à **39 secteurs** :
 
 ```json
 {
   "rules": [
-    { "path": "app/Locale/**", "module": "locale" },
     { "path": "app/Template/**", "module": "templates" }
   ]
 }
@@ -300,7 +305,8 @@ Sans carte graphique (rendu logiciel), kanboard met 108 secondes.
   tombe sur les devinettes du contenu : reprends la main avec `rules`.
 - **Du code tiers hors des dossiers connus** (un dossier `libs/`, par exemple) est lu comme du code du
   projet : écarte-le avec `exclude`.
-- **Des secteurs trop fins sur les gros projets** (voir l’exemple plus haut) : regroupe avec `rules`.
+- **Des secteurs trop fins sur les gros projets** (voir l’exemple plus haut) : les dossiers de langues
+  sont regroupés d’office, le reste (les gabarits surtout) se regroupe avec `rules`.
 - **Une fonction PHP déclarée dans plusieurs fichiers** : les appels mènent au premier trouvé, par ordre
   de chemin.
 - **Les tables, par leur nom.** Vues, procédures stockées et déclencheurs ne sont pas suivis. Une

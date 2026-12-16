@@ -301,3 +301,16 @@ test('classer : le dossier puis le contenu décident ; moduleDe saute les conten
   assert.equal(moduleDe('src/orders/a.js'), 'orders', 'le module garde l orthographe de son dossier');
   assert.equal(moduleDe('tests/units/a.js'), MODULE_RACINE, 'un dossier de tests n est pas un module');
 });
+
+test('moduleDe : un dossier de langues est le module, au lieu d un secteur par langue', () => {
+  const secteur = (chemins) => new Set(chemins.map(moduleDe)).size;
+  assert.equal(moduleDe('app/Locale/fr_FR/validators.php'), 'Locale');
+  assert.equal(moduleDe('app/Locale/es_ES/validators.php'), 'Locale', 'deux langues, un seul secteur');
+  assert.equal(moduleDe('app/Locale/fr_FR.php'), 'Locale');
+  assert.equal(secteur(['assets/locales/en/messages.js', 'assets/locales/fr/messages.js', 'assets/locales/de/messages.js']), 1);
+  assert.equal(moduleDe('src/i18n/fr.json'), 'i18n');
+  // Un dossier de langues à la racine nommait déjà le module ; il le nomme toujours.
+  assert.equal(moduleDe('locales/en/a.js'), 'locales');
+  // Les gabarits ne changent pas : ils se règlent par une règle « module » de .waferscape.json.
+  assert.equal(moduleDe('app/Template/activity/events.php'), 'activity');
+});

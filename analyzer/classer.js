@@ -16,6 +16,11 @@ const dans = (ensembleDesNoms, dossier) => ensembleDesNoms.has(canon(dossier));
 const CONTENANTS = ensemble('src source app lib library core common shared general includes inc config settings conf tests test specs spec __tests__ __mocks__ testdata fixtures docs doc documentation examples example demo samples bin sbin scripts script tools build dist out output release target packages pkg modules plugins extensions addons themes packages-private');
 // Dossiers qui rangent par type : un module au premier niveau, un simple rangement en dessous.
 const PAR_TYPE = ensemble('components pages views templates layouts partials controllers models entities services repositories handlers routes router api middleware utils helpers migrations seeds http console providers exceptions events listeners jobs commands mail emails notifications policies observers requests forms types typings interfaces constants lang locales i18n server client frontend backend ui renderer assets static public www css styles js ts actions filters validators helpers formatters decorators subscribers plugins db database sql');
+// Dossiers de langues : ils rangent aussi par type, mais leurs sous-dossiers (une langue chacun) ne
+// sont pas des modules. Sauté comme les autres, un dossier de langues faisait un secteur par langue
+// (mesuré le 16/12/2026 sur kanboard : 156 secteurs, dont 68 d'un seul fichier) : il est donc le module.
+// Les autres dossiers par type (gabarits surtout) se règlent par une règle « module » de .waferscape.json.
+const LANGUES = ensemble('lang locales i18n');
 const DOSSIERS_TESTS = ensemble('tests test __tests__ spec specs e2e phpunit testing cypress playwright unit integration functional');
 
 // Rôle du dossier le plus profond qui en porte un.
@@ -128,11 +133,12 @@ export function classer(chemin, langue, e, prior = 'front') {
 }
 
 // Le premier dossier qui nomme quelque chose : ni un conteneur générique, ni un dossier de tests,
-// ni — à partir du second niveau — un dossier qui range par type.
+// ni — à partir du second niveau — un dossier qui range par type. Un dossier de langues, lui, nomme.
 export function moduleDe(chemin) {
   const segs = chemin.split('/');
   for (let i = 0; i < segs.length - 1; i++) {
     const d = segs[i].toLowerCase();
+    if (dans(LANGUES, d)) return segs[i];
     if (dans(CONTENANTS, d) || dans(DOSSIERS_TESTS, d) || (i > 0 && dans(PAR_TYPE, d))) continue;
     return segs[i];
   }
