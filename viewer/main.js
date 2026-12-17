@@ -11,7 +11,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
-import { NOMS, NOMS_LIEN, lignesDe, liensDe, traitsDe } from './fiche.js';
+import { NOMS, NOMS_LIEN, lignesDe, liensDe, membresDe, traitsDe } from './fiche.js';
+import { regrouper } from './regroupement.js';
 import { buildCity } from './city.js';
 import { loadParts } from './parts.js';
 import { profile } from './variants.js';
@@ -66,11 +67,14 @@ if (!reponseModele.ok) {
   const nommee = cause && cause !== 'erreur interne du serveur';
   throw new DemarrageImpossible(nommee ? cause.replace(/^analyse impossible : /, 'Le projet n’a pas pu être analysé : ') : `Le serveur n’a pas donné de modèle (/api/model, réponse ${reponseModele.status}). Ouvre la page par son serveur : npm run demo, ou node bin/waferscape.js <dossier>.`);
 }
-const model = await reponseModele.json();
+// Gros projet : plusieurs fichiers par bâtiment et au plus 40 secteurs (regroupement.js).
+const model = regrouper(await reponseModele.json());
 // Lancé par le lanceur Windows (scripts/demo-windows.vbs) : le serveur caché s'arrête quand cette connexion se ferme.
 if (model.arretSeul) new EventSource('/api/flux');
 M.parts = await loadParts(params.get('modeles') === '0' ? [] : model.models);
-document.getElementById('projet').textContent = model.project?.name || 'Projet sans nom';
+const rg = model.regroupement;
+document.getElementById('projet').textContent = (model.project?.name || 'Projet sans nom')
+  + (rg ? ` · ${rg.elements.toLocaleString('fr-FR')} éléments regroupés en ${rg.batiments.toLocaleString('fr-FR')} bâtiments` : '');
 const { city, pickables, radius, flux, rotors, layout, etiquettes } = buildCity(model, M);
 // Ce que la disposition n'a pas pu placer ne disparaît pas en silence.
 if (layout.ignores.length) console.warn(`Waferscape : ${layout.ignores.length} élément(s) non placé(s) — ${layout.ignores.join(' ; ')}`);
@@ -194,7 +198,7 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   // Construite nœud par nœud : le nom vient du projet analysé et ne doit jamais être lu comme du HTML.
   const nom = document.createElement('b'); nom.textContent = e.name || e.id || e.kind;
   const aide = document.createElement('small'); aide.textContent = 'Clic : sa fiche';
-  info.replaceChildren(nom, `${NOMS[e.kind] || e.kind} · ${e.lines} ${e.kind === 'table' ? 'colonnes' : 'lignes'} · complexité ${Math.round(e.complexity * 100)} %`);
+  info.replaceChildren(nom, `${e.membres ? e.membres.length + (e.kind === 'table' ? ' tables · ' : ' fichiers · ') : ''}${NOMS[e.kind] || e.kind} · ${e.lines} ${e.kind === 'table' ? 'colonnes' : 'lignes'} · complexité ${Math.round(e.complexity * 100)} %`);
   const { detail } = profile(e);
   info.append(document.createElement('br'), detail || aide);
   if (detail) info.append(document.createElement('br'), aide);
@@ -265,20 +269,30 @@ function listeLiens(titre, liste, parId) {
   }
   return noeud('section', h3, ul);
 }
+// Contenu d'un bâtiment regroupé : ses fichiers, en texte (ils n'ont pas de bâtiment à eux).
+function listeMembres(e) {
+  const { liste, reste } = membresDe(e);
+  if (!liste.length) return null;
+  const ul = noeud('ul', {}, liste.map((m) => noeud('li', { className: 'membre', title: m.chemin }, noeud('b', m.nom), m.detail ? noeud('small', m.detail) : null)));
+  return noeud('section', noeud('h3', 'Contenu', noeud('span', e.membres.length.toLocaleString('fr-FR'))), ul,
+    reste ? noeud('p', { className: 'aucun' }, `… et ${reste.toLocaleString('fr-FR')} de plus.`) : null);
+}
 function remplirFiche(e, liens, parId) {
   const fermer = bouton('fermer', '×'); fermer.title = 'Fermer (Échap)'; fermer.setAttribute('aria-label', 'Fermer la fiche');
   const dl = document.createElement('dl');
   for (const [libelle, valeur] of lignesDe(e)) dl.append(noeud('dt', libelle), noeud('dd', valeur));
   const voir = bouton('voir', 'Voir sur le wafer'); voir.title = 'Cadre le bâtiment dans la vue';
-  fiche.replaceChildren(
+  // replaceChildren écrirait « null » pour une partie absente (chemin vide, aucun contenu) : filtrée.
+  fiche.replaceChildren(...[
     noeud('header', noeud('h2', e.name || e.id || e.kind), fermer),
     e.path ? noeud('p', { className: 'chemin' }, e.path) : null,
     dl,
     noeud('p', { className: 'traits' }, traitsDe(e).map((t) => noeud('span', t))),
     voir,
+    listeMembres(e),
     listeLiens('Il utilise', liens.sortants, parId),
     listeLiens('Utilisé par', liens.entrants, parId),
-  );
+  ].filter(Boolean));
 }
 
 const parId = new Map(model.elements.map((e) => [e.id, e]));
@@ -372,7 +386,7 @@ renderer.setAnimationLoop(() => {
   composer.render();
   etiquettes.mettreAJour(camera);
   labels.render(scene, camera);
-  if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, modeles: [...M.parts.keys()],
+  if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, regroupement: model.regroupement || null, modeles: [...M.parts.keys()],
   // Ouverture et cadrage par identifiant : la recherche par nom (à venir) passe par ici.
   selection: { get id() { return selection?.id ?? null; }, ouvrir: (id) => { const e = parId.get(id); if (e) selectionner(e); return !!e; }, cadrer: (id) => { const e = parId.get(id); if (e) cadrer(e); } } }; }
 });

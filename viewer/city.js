@@ -29,8 +29,9 @@ export function buildCity(model, M) {
   for (const link of model.links || []) {
     const from = modules.get(link.from), to = modules.get(link.to);
     if (from === to || !counts.has(from) || !counts.has(to)) continue;
-    counts.get(from)[1]++;
-    counts.get(to)[0]++;
+    const n = Number.isFinite(link.n) && link.n > 0 ? link.n : 1; // lien regroupé : il en porte n
+    counts.get(from)[1] += n;
+    counts.get(to)[0] += n;
   }
 
   // Le wafer : disque biseauté, méplat d'orientation, couronne de broches comme une carte-mère.
@@ -98,16 +99,19 @@ export function buildCity(model, M) {
     ground.add(M.circuit(), sectorPlate(g.Ra + 0.1, g.Rb - 0.1, s.t0, s.t1, L.AVENUE / 2 + 0.9, 0.34));
   }
   // Substrat : grille polaire de points libres dans chaque plaque, loin des bâtiments et des bords.
-  const deco = new Builder();
+  // Le nombre de points croît comme la surface du wafer : au-delà du rayon de la démo (≈ 76), le pas
+  // et la taille des composants grandissent avec le rayon pour garder un nombre de pièces à peu près
+  // constant. Mesuré le 17/12/2026 sur kanboard (rayon 249) : 3,1 s de substrat avant, la démo 0,5 s.
+  const deco = new Builder(), echelle = Math.max(1, L.Rmax / 80), PAS = 1.25 * echelle, kDeco = Math.sqrt(echelle);
   for (const g of L.rings) for (const s of L.sectors) {
     const ici = L.placed.filter((p) => p.e.layer === g.layer && p.e.module === s.module); if (!ici.length) continue;
-    const r = seeded(g.layer + s.module), PAS = 1.25;
+    const r = seeded(g.layer + s.module);
     for (let rr = g.Ra + 0.7; rr <= g.Rb - 0.5; rr += PAS) {
       const marge = (L.AVENUE / 2 + 1.4) / rr, n = Math.floor(((s.t1 - s.t0 - 2 * marge) * rr) / PAS);
       for (let i = 0; i <= n; i++) {
         const t = s.t0 + marge + (i / Math.max(1, n)) * (s.t1 - s.t0 - 2 * marge), x = rr * Math.cos(t), z = -rr * Math.sin(t);
         if (ici.some((p) => Math.hypot(p.x - x, p.z - z) < p.s * 0.75 + 0.7)) continue;
-        if (r() < 0.62) substrate(deco, M, x + (r() - 0.5) * 0.3, 0.46, z + (r() - 0.5) * 0.3, t, r);
+        if (r() < 0.62) substrate(deco, M, x + (r() - 0.5) * 0.3, 0.46, z + (r() - 0.5) * 0.3, t, r, kDeco);
       }
     }
   }
@@ -122,6 +126,9 @@ export function buildCity(model, M) {
   for (const p of L.placed) {
     const g = buildElement(M, p.e, p.s);
     g.position.set(p.x, 0.46, p.z); g.rotation.y = p.theta;
+    // Un bâtiment regroupé (regroupement.js) monte avec le nombre de fichiers qu'il porte : ×1,6 à 4,
+    // ×2,4 à 16, plafonné à ×3 — un gros module se voit de loin.
+    if (Array.isArray(p.e.membres) && p.e.membres.length > 1) g.scale.y = Math.min(3, 1 + Math.log2(p.e.membres.length) * 0.35);
     city.add(g); pickables.push(...g.children);
     pos.set(p.e.id, p);
   }
@@ -136,12 +143,14 @@ export function buildCity(model, M) {
     let dt = tB - tA; if (dt > Math.PI) dt -= 2 * Math.PI; if (dt < -Math.PI) dt += 2 * Math.PI;
     const y = 0.62, pts = [];
     pts.push(new THREE.Vector3(rA * Math.cos(tA), y, -rA * Math.sin(tA)));
-    const nArc = Math.max(2, Math.ceil(Math.abs(dt) * rr / 1.5));
+    // Un point d'arc tous les 3 de longueur (1,5 avant) et 2 segments de tube par point (3 avant) : sur un
+    // grand wafer les arcs sont longs, et les tubes des bus coûtaient 3,9 s sur kanboard (17/12/2026).
+    const nArc = Math.max(2, Math.ceil(Math.abs(dt) * rr / 3));
     for (let i = 0; i <= nArc; i++) { const t = tA + (dt * i) / nArc; pts.push(new THREE.Vector3(rr * Math.cos(t), y, -rr * Math.sin(t))); }
     pts.push(new THREE.Vector3(rB * Math.cos(tB), y, -rB * Math.sin(tB)));
     const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.05);
     const haut = new THREE.CatmullRomCurve3(pts.map((v) => v.clone().setY(v.y + 0.16)), false, 'catmullrom', 0.05);
-    const coul = LINK_COLOR[l.kind] || '#ffffff', seg = Math.max(8, pts.length * 3);
+    const coul = LINK_COLOR[l.kind] || '#ffffff', seg = Math.max(8, pts.length * 2);
     if (!bus.has(coul)) bus.set(coul, new Builder());
     bus.get(coul).add(M.ceramic(), new THREE.TubeGeometry(curve, seg, 0.2, 8, false));
     bus.get(coul).add(M.light(coul, 0.6), new THREE.TubeGeometry(haut, seg, 0.06, 5, false));

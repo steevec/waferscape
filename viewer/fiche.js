@@ -32,9 +32,26 @@ export function lignesDe(e) {
   lignes.push(['Genre', NOMS[e.kind] || e.kind]);
   // Le cœur (module « * ») est à tout le monde : la ligne ne le distinguerait de rien.
   if (e.module && e.module !== '*') lignes.push(['Module', e.module]);
+  if (e.moduleOrigine) lignes.push(['Module d’origine', e.moduleOrigine]);
+  // Bâtiment regroupé (regroupement.js) : lignes additionnées, complexité de son fichier le plus complexe.
+  if (Array.isArray(e.membres)) lignes.push(['Regroupe', `${nombre(e.membres.length)} ${e.kind === 'table' ? 'tables' : 'fichiers'}`]);
   if (Number.isFinite(e.lines)) lignes.push([e.kind === 'table' ? 'Colonnes' : 'Lignes', nombre(e.lines)]);
-  if (Number.isFinite(e.complexity)) lignes.push(['Complexité', Math.round(e.complexity * 100) + ' %']);
+  if (Number.isFinite(e.complexity)) lignes.push([Array.isArray(e.membres) ? 'Complexité (la plus forte)' : 'Complexité', Math.round(e.complexity * 100) + ' %']);
   return lignes;
+}
+
+// Contenu d'un bâtiment regroupé, dans l'ordre des chemins : [{ nom, chemin, detail }] ; au-delà de
+// `max`, `reste` dit combien ne sont pas listés. Un module d'origine différent du secteur est rappelé
+// (secteur « autres modules »). Liste vide pour un bâtiment d'un seul élément.
+export function membresDe(e, max = 200) {
+  const membres = Array.isArray(e?.membres) ? e.membres : [];
+  const unite = e?.kind === 'table' ? 'colonnes' : 'lignes';
+  const liste = membres.slice(0, max).map((m) => ({
+    nom: m.name || m.id || '',
+    chemin: m.path || '',
+    detail: [Number.isFinite(m.lines) ? `${nombre(m.lines)} ${unite}` : '', m.module && m.module !== e.module ? m.module : ''].filter(Boolean).join(' · '),
+  }));
+  return { liste, reste: Math.max(0, membres.length - liste.length) };
 }
 
 // Traits de l'élément, une mention chacun (« 12 méthodes »). Un trait nul dit « aucun » : la fiche n'encombre pas.
@@ -56,14 +73,16 @@ export function traitsDe(e) {
 export function liensDe(model, id) {
   const presents = new Set((model.elements || []).map((e) => e.id));
   const groupes = new Map();
-  const ajouter = (sens, kind, autre) => {
+  const ajouter = (sens, kind, autre, n) => {
     const cle = sens + '\u0000' + kind + '\u0000' + autre;
     const g = groupes.get(cle);
-    if (g) g.n++; else groupes.set(cle, { sens, kind, autre, n: 1 });
+    if (g) g.n += n; else groupes.set(cle, { sens, kind, autre, n });
   };
   for (const l of model.links || []) {
-    if (l.from === id && presents.has(l.to)) ajouter('sortant', l.kind, l.to);
-    if (l.to === id && presents.has(l.from)) ajouter('entrant', l.kind, l.from);
+    // Un lien entre bâtiments regroupés (regroupement.js) en porte plusieurs : son `n`.
+    const n = Number.isFinite(l.n) && l.n > 0 ? l.n : 1;
+    if (l.from === id && presents.has(l.to)) ajouter('sortant', l.kind, l.to, n);
+    if (l.to === id && presents.has(l.from)) ajouter('entrant', l.kind, l.from, n);
   }
   const parId = new Map((model.elements || []).map((e) => [e.id, e]));
   const parNom = (a, b) => nomDe(parId.get(a.autre)).localeCompare(nomDe(parId.get(b.autre)), 'fr') || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0);

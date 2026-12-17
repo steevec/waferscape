@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { generateDemo } from '../demo/generate-demo.js';
+import { liensDe, lignesDe, membresDe } from '../viewer/fiche.js';
+import { layoutRadial } from '../viewer/layout.js';
+import { AUTRES, BATIMENTS_MAX, MODULES_MAX, regrouper } from '../viewer/regroupement.js';
+
+// Un gros projet synthétique : un module racine énorme, quelques moyens, beaucoup de minuscules
+// (la forme mesurée sur kanboard : 811 fichiers dans la racine, 57 modules de 3 fichiers ou moins).
+function grosProjet() {
+  const elements = [{ id: 'coeur', name: 'index', path: 'index.php', layer: 'interface', module: 'racine', kind: 'route', lines: 40, complexity: 0.3, features: {} }];
+  const ajoute = (module, n, layer = 'server', kind = 'function') => {
+    for (let i = 0; i < n; i++) {
+      const id = `${module}/${layer}/${i}`;
+      elements.push({ id, name: `f${i}.php`, path: `${module}/sous${i % 7}/f${i}.php`, layer, module, kind, lines: 10 + (i % 13), complexity: (i % 10) / 10, features: { functions: 1 + (i % 3) } });
+    }
+  };
+  ajoute('racine', 800);
+  ajoute('racine', 60, 'data', 'table');
+  for (let m = 0; m < 12; m++) ajoute(`moyen${m}`, 40 + m * 5);
+  for (let m = 0; m < 90; m++) ajoute(`petit${m}`, 1 + (m % 3));
+  const links = [];
+  for (let i = 1; i < elements.length; i++) {
+    links.push({ from: elements[i].id, to: elements[(i * 7) % elements.length].id, kind: 'call' });
+    links.push({ from: elements[i].id, to: elements[(i * 7) % elements.length].id, kind: 'call' }); // doublon voulu
+  }
+  return { format: 'waferscape/0', project: { name: 'gros' }, elements, links, modules: [], layers: [] };
+}
+
+test('un projet sous le seuil est rendu tel quel, même objet (la démo)', () => {
+  const m = generateDemo();
+  assert.equal(regrouper(m), m);
+});
+
+test('un gros projet tient sous les plafonds de bâtiments et de secteurs', () => {
+  const m = grosProjet();
+  const g = regrouper(m);
+  assert.ok(g.elements.length <= BATIMENTS_MAX, `${g.elements.length} bâtiments`);
+  const secteurs = new Set(g.elements.map((e) => e.module));
+  assert.ok(secteurs.size <= MODULES_MAX, `${secteurs.size} secteurs`);
+  assert.ok(secteurs.has(AUTRES));
+  assert.equal(g.elements[0].id, 'coeur', 'le cœur reste en tête, tel quel');
+  assert.deepEqual(g.regroupement, { elements: m.elements.length, batiments: g.elements.length, regroupes: g.regroupement.regroupes, modules: 103, secteurs: secteurs.size });
+  assert.equal(new Set(g.elements.map((e) => e.id)).size, g.elements.length, 'identifiants uniques');
+  const L = layoutRadial(g);
+  assert.equal(L.ignores.length, 0);
+});
+
+test('chaque fichier d’origine est porté par exactement un bâtiment', () => {
+  const m = grosProjet();
+  const g = regrouper(m);
+  const vus = new Map();
+  for (const e of g.elements) for (const id of e.membres ? e.membres.map((x) => x.id) : [e.id]) vus.set(id, (vus.get(id) || 0) + 1);
+  for (const e of m.elements) assert.equal(vus.get(e.id), 1, e.id);
+  assert.equal(vus.size, m.elements.length);
+  for (const e of g.elements.filter((x) => x.membres)) {
+    assert.equal(e.lines, e.membres.reduce((s, x) => s + x.lines, 0), 'lignes additionnées');
+    assert.ok(new Set(e.membres.map((x) => m.elements.find((o) => o.id === x.id).layer)).size === 1, 'une seule couche par bâtiment');
+  }
+});
+
+test('un gros module reçoit de plus gros bâtiments qu’un petit', () => {
+  const g = regrouper(grosProjet());
+  const taille = (mod) => { const b = g.elements.filter((e) => e.module === mod && e.layer === 'server'); return b.reduce((s, e) => s + (e.membres?.length || 1), 0) / b.length; };
+  assert.ok(taille('racine') > taille('moyen0'), `${taille('racine')} contre ${taille('moyen0')}`);
+});
+
+test('les liens sont reportés sur les bâtiments, sans auto-lien, doublons comptés dans n', () => {
+  const m = grosProjet();
+  const g = regrouper(m);
+  const ids = new Set(g.elements.map((e) => e.id));
+  const cles = new Set();
+  let total = 0;
+  for (const l of g.links) {
+    assert.ok(ids.has(l.from) && ids.has(l.to), 'les deux bouts existent');
+    assert.notEqual(l.from, l.to, 'pas d’auto-lien');
+    const cle = l.from + '|' + l.to + '|' + l.kind;
+    assert.ok(!cles.has(cle), 'pas de doublon'); cles.add(cle);
+    assert.ok(l.n >= 1);
+    total += l.n;
+  }
+  assert.ok(total <= m.links.length);
+  assert.ok(g.links.length < m.links.length);
+});
+
+test('un fichier déplacé dans « autres modules » garde son module d’origine dans la fiche', () => {
+  const g = regrouper(grosProjet());
+  const seul = g.elements.find((e) => e.moduleOrigine && !e.membres);
+  if (seul) assert.ok(lignesDe(seul).some(([k, v]) => k === 'Module d’origine' && v === seul.moduleOrigine));
+  const groupe = g.elements.find((e) => e.module === AUTRES && e.membres);
+  assert.ok(groupe, 'au moins un bâtiment regroupé dans « autres modules »');
+  const { liste, reste } = membresDe(groupe);
+  assert.equal(liste.length + reste, groupe.membres.length);
+  assert.ok(liste.every((x) => /lignes · petit\d+$/.test(x.detail)), liste.map((x) => x.detail).join(', '));
+  assert.ok(lignesDe(groupe).some(([k, v]) => k === 'Regroupe' && v === `${groupe.membres.length} fichiers`));
+});
+
+test('membresDe plafonne la liste et compte le reste', () => {
+  const e = { kind: 'table', module: 'x', membres: Array.from({ length: 5 }, (_, i) => ({ id: 't' + i, name: 't' + i, lines: 3, module: 'x' })) };
+  const { liste, reste } = membresDe(e, 2);
+  assert.equal(liste.length, 2);
+  assert.equal(reste, 3);
+  assert.equal(liste[0].detail, '3 colonnes');
+});
+
+test('la fiche additionne le n des liens regroupés', () => {
+  const model = { elements: [{ id: 'a' }, { id: 'b' }], links: [{ from: 'a', to: 'b', kind: 'call', n: 4 }, { from: 'a', to: 'b', kind: 'call' }] };
+  assert.equal(liensDe(model, 'a').sortants[0].n, 5);
+  assert.equal(liensDe(model, 'b').entrants[0].n, 5);
+});

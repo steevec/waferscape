@@ -19,7 +19,11 @@ export function completer(e) {
 }
 
 // Côté de l'emprise au sol d'un élément.
+// Un bâtiment regroupé (regroupement.js, `membres`) grandit avec la somme de ses lignes (ou de ses
+// colonnes) jusqu'à PLAFOND_GROUPE : un gros projet montre des blocs plus imposants qu'un fichier seul.
+export const PLAFOND_GROUPE = 13;
 export function footprint(e) {
+  if (Array.isArray(e.membres)) return Math.min(PLAFOND_GROUPE, 2.6 + Math.sqrt(e.lines) * 0.16);
   if (e.kind === 'table') return 2.1 + (e.features.columns || 8) * 0.11;
   if (e.kind === 'page' || e.kind === 'class') return Math.min(9, 2.2 + Math.sqrt(e.lines) * 0.19);
   if (e.kind === 'routes' || e.kind === 'test') return 2.4 + Math.sqrt(e.lines) * 0.05;

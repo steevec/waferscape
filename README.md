@@ -87,6 +87,8 @@ The port is written at the top of that file.
 - **« Voir sur le wafer »** frames the selected building, keeping the direction of the view.
 - **Escape** or a click on empty ground closes the card and clears the selection. Dragging and right-click only move the camera.
 
+**Large projects** (over 400 elements) are drawn with grouped buildings: neighbouring files of the same module, layer and kind share one building, taller as it holds more files, so that at most 300 buildings and 40 sectors are drawn (the smallest modules share « autres modules »). The title says how many elements were grouped; the card of a grouped building lists its files under « Contenu ». Measured on kanboard (1 857 elements): ready in about 7 s instead of 43 s, no overlapping sector name.
+
 The card is drawn over the wafer: it can hide the module label of the top-right sector while it is open.
 
 ### If the demo does not start
@@ -111,7 +113,7 @@ npm test        # tests only
 
 1. Visual prototype on synthetic data ← done (PBR maps, studio HDRI and [optional local GLB models](docs/modeles.md))
 2. Generic analyzer (PHP, JS/TS, Python, SQL schemas) and model format ← done: [map your own project](#map-your-own-project)
-3. Full viewer: selection and details ← done ([in the viewer](#in-the-viewer)); search, database quarter, live flows, level of detail for large projects ← next
+3. Full viewer: selection and details, grouped buildings for large projects ← done ([in the viewer](#in-the-viewer)); search, database quarter, live flows ← next
 4. Packaging: `npx waferscape <folder>`
 5. Integrations
 
