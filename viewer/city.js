@@ -78,21 +78,39 @@ export function buildCity(model, M) {
     ground.ring(M.light(r === routes[0] ? '#4fb8ff' : '#ffb347', r === routes[0] ? 1 : 0.5), r, 0.06, 0, 0.24, 0, 220);
     for (const bord of [-1, 1]) ground.ring(M.gunmetal(), r + bord * 1.15, 0.11, 0, 0.45, 0, 220);
   }
-  // Avenues : une à chaque frontière de module, du cœur au bord.
-  // Conduits : deux rails blancs et un canal lumineux bleu, du cœur jusqu'au rempart.
-  for (const s of L.sectors) {
-    const L0 = L.R0 + 1, L1 = Rw + 0.2, len = L1 - L0, mid = (L0 + L1) / 2, ct = Math.cos(s.t0), st = -Math.sin(s.t0), nx = Math.sin(s.t0), nz = Math.cos(s.t0);
-    ground.box(M.gunmetal(), len, 0.3, 2.1, ct * mid, 0, st * mid, s.t0, 0.06);
-    for (const sg of [1, -1]) ground.box(M.ceramic(), len, 0.75, 0.6, ct * mid + nx * sg * 0.75, 0, st * mid + nz * sg * 0.75, s.t0, 0.14);
-    ground.slab(M.light('#189fff', 1.1), len, 0.09, 0.5, ct * mid, 0.65, st * mid, s.t0);
-    for (const r of routes) for (const sg of [-1, 1]) {
+  // Avenues : une à chaque frontière de secteur, anneau par anneau (un module absent d'un anneau y
+  // prête son angle à ses voisins, la frontière y est ailleurs). Chaque anneau porte ses frontières
+  // d'un boulevard à l'autre ; celles du premier et du dernier filent jusqu'au cœur et au rempart. Les
+  // tronçons d'une même frontière qui se suivent ne font qu'une avenue.
+  // Conduits : deux rails blancs et un canal lumineux bleu.
+  const troncons = new Map();
+  L.rings.forEach((g, i) => {
+    const r0 = i ? routes[i] : L.R0 + 1, r1 = i === L.rings.length - 1 ? Rw + 0.2 : routes[i + 1];
+    for (const sec of g.secteurs) for (const t of [sec.t0, sec.t1]) {
+      const a = ((t % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2), cle = Math.round(a * 1e6) % Math.round(Math.PI * 2e6);
+      if (!troncons.has(cle)) troncons.set(cle, { t: a, bouts: [] });
+      const bouts = troncons.get(cle).bouts;
+      if (!bouts.some((b) => b[0] === r0)) bouts.push([r0, r1]);
+    }
+  });
+  const avenues = [];
+  for (const { t, bouts } of troncons.values()) {
+    bouts.sort((a, b) => a[0] - b[0]);
+    for (const b of bouts) { const der = avenues.at(-1); if (der && der.t === t && der.L1 === b[0]) der.L1 = b[1]; else avenues.push({ t, L0: b[0], L1: b[1] }); }
+  }
+  for (const { t, L0, L1 } of avenues) {
+    const len = L1 - L0, mid = (L0 + L1) / 2, ct = Math.cos(t), st = -Math.sin(t), nx = Math.sin(t), nz = Math.cos(t);
+    ground.box(M.gunmetal(), len, 0.3, 2.1, ct * mid, 0, st * mid, t, 0.06);
+    for (const sg of [1, -1]) ground.box(M.ceramic(), len, 0.75, 0.6, ct * mid + nx * sg * 0.75, 0, st * mid + nz * sg * 0.75, t, 0.14);
+    ground.slab(M.light('#189fff', 1.1), len, 0.09, 0.5, ct * mid, 0.65, st * mid, t);
+    for (const r of routes.filter((r) => r >= L0 - 1e-6 && r <= L1 + 1e-6)) for (const sg of [-1, 1]) {
       const x = ct * r + nx * sg, z = st * r + nz * sg;
-      ground.box(M.gunmetal(), 3.2, 0.85, 1.3, x, 0, z, s.t0);
-      ground.slab(M.light('#ff9c34', 0.95), 1.9, 0.04, 0.22, x, 0.86, z, s.t0);
+      ground.box(M.gunmetal(), 3.2, 0.85, 1.3, x, 0, z, t);
+      ground.slab(M.light('#ff9c34', 0.95), 1.9, 0.04, 0.22, x, 0.86, z, t);
     }
   }
   // Plaques des quartiers (une par couche et par module).
-  for (const g of L.rings) for (const s of L.sectors) {
+  for (const g of L.rings) for (const s of g.secteurs) {
     if (!L.placed.some((p) => p.e.layer === g.layer && p.e.module === s.module)) continue;
     ground.add(M.ceramic(), sectorPlate(g.Ra - 0.6, g.Rb + 0.6, s.t0, s.t1, L.AVENUE / 2 + 0.2, 0.25));
     ground.add(M.gunmetal(), sectorPlate(g.Ra - 0.15, g.Rb + 0.15, s.t0, s.t1, L.AVENUE / 2 + 0.65, 0.3));
@@ -103,7 +121,7 @@ export function buildCity(model, M) {
   // et la taille des composants grandissent avec le rayon pour garder un nombre de pièces à peu près
   // constant. Mesuré le 17/12/2026 sur kanboard (rayon 249) : 3,1 s de substrat avant, la démo 0,5 s.
   const deco = new Builder(), echelle = Math.max(1, L.Rmax / 80), PAS = 1.25 * echelle, kDeco = Math.sqrt(echelle);
-  for (const g of L.rings) for (const s of L.sectors) {
+  for (const g of L.rings) for (const s of g.secteurs) {
     const ici = L.placed.filter((p) => p.e.layer === g.layer && p.e.module === s.module); if (!ici.length) continue;
     const r = seeded(g.layer + s.module);
     for (let rr = g.Ra + 0.7; rr <= g.Rb - 0.5; rr += PAS) {

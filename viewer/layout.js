@@ -1,6 +1,8 @@
 // Disposition radiale : l'interface au centre, puis un anneau par couche (front, serveur, données,
 // base). Chaque module du projet occupe un secteur angulaire qui traverse tous les anneaux : son
-// front, son serveur et ses tables restent alignés sur le même rayon.
+// front, son serveur et ses tables restent alignés sur le même rayon. Dans un anneau où un module n'a
+// rien, son angle est prêté à ses deux voisins (voir `preter`) : chaque module garde son secteur dans
+// tous ses anneaux, mais ses voisins débordent sur le trou au lieu de laisser une plaque vide.
 //
 // Repère : y vers le haut, un point (r, θ) du disque vaut x = r·cos θ, z = −r·sin θ, et un bâtiment
 // tourné de θ autour de y regarde vers l'extérieur (sa face +x pointe à l'opposé du centre).
@@ -88,7 +90,7 @@ export function layoutRadial(model) {
   // Un secteur a besoin, dans chaque anneau, de l'angle de son plus gros bâtiment plus l'avenue et
   // l'écart, mesuré au bord intérieur de l'anneau. `debords` compte les bâtiments plus larges que leur
   // secteur à l'endroit où ils sont posés (ils passeraient sur l'avenue, voire sur le voisin).
-  function disposer(R0, debut, poids) {
+  function disposer(R0, debut, poids, pret) {
     const besoin = new Map(modules.map((m) => [m, Math.max(0, ...[...lots.get(m)].map(([l, lot]) => (lot[0].s + AVENUE + PAD) / debut.get(l)))]));
     // Chaque secteur reçoit sa part du poids, sans descendre sous l'angle dont il a besoin ; ce que
     // prennent en plus les secteurs trop serrés est retiré aux autres, au prorata de leur poids. Si
@@ -104,16 +106,31 @@ export function layoutRadial(model) {
     const sectors = []; let t = 0;
     for (const m of modules) { const s = span.get(m) || 0; sectors.push({ module: m, t0: t, t1: t + s }); t += s; }
 
+    // Secteurs d'un anneau : ceux des modules qui y ont des éléments. Avec `pret`, le trou laissé par
+    // les modules absents entre deux présents A et C est partagé entre eux, la frontière placée pour
+    // égaliser emprise / angle des deux côtés (même profondeur estimée) ; un présent seul prend le tour.
+    // Chaque secteur d'anneau contient le secteur du module : l'alignement radial est conservé.
+    const preter = (layer) => {
+      const pr = sectors.filter((s) => lots.get(s.module).has(layer) && s.t1 > s.t0);
+      if (!pret || !pr.length) return pr.map((s) => ({ module: s.module, t0: s.t0, t1: s.t1 }));
+      if (pr.length === 1) return [{ module: pr[0].module, t0: pr[0].t0, t1: pr[0].t0 + Math.PI * 2 }];
+      const n = pr.length, coupes = pr.map((a, i) => {
+        const c = pr[(i + 1) % n], debutC = c.t0 + (i === n - 1 ? Math.PI * 2 : 0), trou = debutC - a.t1;
+        const ca = charge.get(a.module).get(layer), cc = charge.get(c.module).get(layer), sa = a.t1 - a.t0, sc = c.t1 - c.t0;
+        return a.t1 + Math.min(trou, Math.max(0, (ca * (sa + sc + trou)) / (ca + cc) - sa));
+      });
+      return pr.map((s, i) => ({ module: s.module, t0: i ? coupes[i - 1] : coupes[n - 1] - Math.PI * 2, t1: coupes[i] }));
+    };
+
     // Chaque anneau est rempli secteur par secteur, en rangées concentriques (rangement en étagères
     // dans le repère déroulé arc × rayon) ; sa profondeur est celle du secteur le plus chargé.
     const rings = []; const placed = []; const reel = new Map(); const taux = new Map(); let debords = 0;
     let Ra = R0 + ROAD;
     for (const layer of ordre) {
       reel.set(layer, Ra);
-      let profondeur = 0; const creuse = [];
-      for (const sec of sectors) {
+      let profondeur = 0; const creuse = []; const secteurs = preter(layer);
+      for (const sec of secteurs) {
         const lot = lots.get(sec.module).get(layer);
-        if (!lot) continue;
         let r = Ra, rangee = [], hauteurRangee = 0, u = 0;
         const largeur = (rr) => (sec.t1 - sec.t0) * rr - AVENUE;
         const poser = () => {
@@ -133,7 +150,7 @@ export function layoutRadial(model) {
       }
       // Part de la profondeur de l'anneau qu'occupe chaque secteur : 1 pour celui qui l'impose.
       for (const [m, d] of creuse) taux.set(m, Math.max(taux.get(m) || 0, d / profondeur));
-      rings.push({ layer, Ra, Rb: Ra + profondeur });
+      rings.push({ layer, Ra, Rb: Ra + profondeur, secteurs });
       Ra += profondeur + ROAD;
     }
     return { R0, sectors, rings, placed, reel, taux, debords };
@@ -156,21 +173,23 @@ export function layoutRadial(model) {
   // bâtiments. Un rayon dont le minorant dépasse le meilleur disque trouvé n'est pas essayé.
   const aire = new Map(ordre.map((l) => [l, items.filter((it) => it.e.layer === l).reduce((a, it) => a + it.s * it.s, 0)]));
   const minorant = (R0) => { let Ra = R0 + ROAD, Rb = R0; for (const l of ordre) { Rb = Math.sqrt(Ra * Ra + aire.get(l) / Math.PI); Ra = Rb + ROAD; } return Rb; };
-  let D = disposer(R0sur, partout(R0sur + ROAD), total);
+  let D = disposer(R0sur, partout(R0sur + ROAD), total, false);
   // Essais pour un cœur R0, avec chacune des deux répartitions. Les besoins d'angle se mesurent aux
   // bords d'anneaux estimés `debut`, ceux qu'a obtenus l'essai précédent (y compris au rayon
   // précédent, les rayons étant essayés dans l'ordre croissant). Un essai sans débord ajuste les
   // poids sur la disposition obtenue : un secteur qui n'occupe qu'une part de la profondeur de ses
   // anneaux cède de l'angle à ceux qui l'imposent (les bâtiments ne se coupent pas : une répartition
   // par surface laisse un secteur étroit empiler ses bâtiments sur une seule colonne).
-  const debut = new Map([total, equilibre].map((p) => [p, partout(coeur + ROAD)]));
+  // Chaque répartition est essayée sans et avec prêt d'angle : la plus petite l'emporte.
+  const variantes = [total, equilibre].flatMap((poids) => [false, true].map((pret) => ({ poids, pret })));
+  const debut = new Map(variantes.map((v) => [v, partout(coeur + ROAD)]));
   const essayer = (R0) => {
     if (minorant(R0) >= bord(D)) return;
-    for (const poids of [total, equilibre]) {
-      let p = poids;
+    for (const v of variantes) {
+      let p = v.poids;
       for (let k = 0, essais = 0; k < AJUSTEMENTS && essais < AJUSTEMENTS + 4; essais++) {
-        const essai = disposer(R0, new Map(ordre.map((l) => [l, Math.max(R0 + ROAD, debut.get(poids).get(l))])), p);
-        debut.set(poids, essai.reel);
+        const essai = disposer(R0, new Map(ordre.map((l) => [l, Math.max(R0 + ROAD, debut.get(v).get(l))])), p, v.pret);
+        debut.set(v, essai.reel);
         if (essai.debords) continue;
         if (bord(essai) < bord(D)) D = essai;
         p = new Map(modules.map((m) => [m, p.get(m) * Math.sqrt(essai.taux.get(m) || 1)]));

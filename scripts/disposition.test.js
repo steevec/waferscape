@@ -43,7 +43,8 @@ function seRecouvrent(a, b) {
 function conflits(L) {
   let paires = 0; const sortis = [];
   for (const p of L.placed) {
-    const sec = L.sectors.find((s) => s.module === p.e.module);
+    // Secteur du module dans l'anneau du bâtiment (il y déborde sur l'angle prêté par un absent).
+    const sec = L.rings.find((g) => g.layer === p.e.layer).secteurs.find((s) => s.module === p.e.module);
     if (p.theta - p.s / 2 / p.r < sec.t0 || p.theta + p.s / 2 / p.r > sec.t1) sortis.push(p.e.id);
   }
   for (let i = 0; i < L.placed.length; i++) for (let j = i + 1; j < L.placed.length; j++) {
@@ -93,11 +94,17 @@ function modeleDesequilibre(seed) {
 
 test('un projet déséquilibré remplit son disque (part de surface bâtie)', () => {
   // Avant le 17/12/2026 (secteurs au prorata de l'emprise totale, cœur à la règle des trois quarts),
-  // graines 1 à 5 : disque de 224 à 229, 7,7 à 9,0 % de surface bâtie ; depuis, 190 à 200, 10,2 à 12,1 %.
+  // graines 1 à 5 : disque de 224 à 229, 7,7 à 9,0 % de surface bâtie ; puis 190 à 200, 10,2 à 12,1 % ;
+  // depuis que l'angle d'un module absent d'un anneau est prêté à ses voisins, 148 à 153, 17,9 à 19,5 %.
   for (const seed of [1, 2, 3, 4, 5]) {
     const L = layoutRadial(modeleDesequilibre(seed));
     const plein = L.placed.reduce((a, p) => a + p.s * p.s, 0) / (Math.PI * L.Rmax ** 2);
-    assert.ok(plein > 0.1, `graine ${seed} : ${(100 * plein).toFixed(1)} % bâtis`);
+    assert.ok(plein > 0.16, `graine ${seed} : ${(100 * plein).toFixed(1)} % bâtis`);
     assert.deepEqual(conflits(L), { paires: 0, sortis: [] }, `graine ${seed}`);
+    // Le secteur d'un module dans chacun de ses anneaux contient son secteur : l'alignement radial tient.
+    for (const g of L.rings) for (const s of g.secteurs) {
+      const m = L.sectors.find((x) => x.module === s.module);
+      assert.ok(s.t0 <= m.t0 + 1e-9 && s.t1 >= m.t1 - 1e-9, `graine ${seed} : ${s.module} dans ${g.layer}`);
+    }
   }
 });
