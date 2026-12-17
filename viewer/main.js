@@ -68,7 +68,7 @@ if (!reponseModele.ok) {
   const nommee = cause && cause !== 'erreur interne du serveur';
   throw new DemarrageImpossible(nommee ? cause.replace(/^analyse impossible : /, 'Le projet n’a pas pu être analysé : ') : `Le serveur n’a pas donné de modèle (/api/model, réponse ${reponseModele.status}). Ouvre la page par son serveur : npm run demo, ou node bin/waferscape.js <dossier>.`);
 }
-// Gros projet : plusieurs fichiers par bâtiment et au plus 40 secteurs (regroupement.js).
+// Gros projet : plusieurs fichiers par bâtiment et au plus 30 secteurs (regroupement.js).
 const model = regrouper(await reponseModele.json());
 // Lancé par le lanceur Windows (scripts/demo-windows.vbs) : le serveur caché s'arrête quand cette connexion se ferme.
 if (model.arretSeul) new EventSource('/api/flux');

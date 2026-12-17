@@ -22,7 +22,10 @@
 // l'élément d'origine (même id, même fiche). Les liens sont reportés sur les bâtiments ; ceux qui
 // tombent à l'intérieur d'un même bâtiment disparaissent, les doublons n'en font qu'un, compté `n`.
 export const SEUIL = 400;
-export const MODULES_MAX = 40;
+// 30 et non plus 40 (17/12/2026) : chaque secteur réclame au bord de ses anneaux l'angle de son plus
+// gros bâtiment : à 40, le disque de django mesurait 193 de rayon (cœur 79) ; à 30, 179 (cœur 46),
+// pour 709 fichiers sur 2 804 dans « autres modules » (611 à 40). Kanboard : 189 à 40, 170 à 30.
+export const MODULES_MAX = 30;
 export const BATIMENTS_MAX = 300;
 export const AUTRES = 'autres modules';
 

@@ -79,3 +79,25 @@ test('un module presque vide garde sa place parmi des modules chargés', () => {
   assert.ok(L.sectors.some((s) => s.module === 'annexe' && s.t1 > s.t0), 'secteur non vide');
   assert.deepEqual(conflits(L), { paires: 0, sortis: [] });
 });
+
+// Projet déséquilibré, à la kanboard : un module racine chargé côté serveur, 29 petits modules dont
+// chacun tient dans une seule couche, tirée au sort.
+function modeleDesequilibre(seed) {
+  const r = rng(seed), couches = ['front', 'server', 'data', 'database'];
+  const elements = [{ id: 'coeur', layer: 'interface', module: '*', kind: 'entry', lines: 400, complexity: 0.6, features: {} }];
+  const add = (module, layer, n) => { for (let i = 0; i < n; i++) elements.push({ id: `${module}/${elements.length}`, layer, module, kind: 'class', lines: Math.round(200 + r() * 2000), complexity: r(), features: {} }); };
+  add('racine', 'server', 50); add('racine', 'front', 6);
+  for (let m = 0; m < 29; m++) add('m' + m, couches[Math.floor(r() * 4)], 2 + Math.floor(r() * 7));
+  return { layers: ['interface', ...couches], modules: [], links: [], elements };
+}
+
+test('un projet déséquilibré remplit son disque (part de surface bâtie)', () => {
+  // Avant le 17/12/2026 (secteurs au prorata de l'emprise totale, cœur à la règle des trois quarts),
+  // graines 1 à 5 : disque de 224 à 229, 7,7 à 9,0 % de surface bâtie ; depuis, 190 à 200, 10,2 à 12,1 %.
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const L = layoutRadial(modeleDesequilibre(seed));
+    const plein = L.placed.reduce((a, p) => a + p.s * p.s, 0) / (Math.PI * L.Rmax ** 2);
+    assert.ok(plein > 0.1, `graine ${seed} : ${(100 * plein).toFixed(1)} % bâtis`);
+    assert.deepEqual(conflits(L), { paires: 0, sortis: [] }, `graine ${seed}`);
+  }
+});

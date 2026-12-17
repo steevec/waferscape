@@ -43,73 +43,148 @@ export function layoutRadial(model) {
   // Tout module porté par un élément a son secteur, même absent de `modules`.
   const modules = [...new Set([...(Array.isArray(model.modules) ? model.modules : []), ...items.map((it) => it.e.module)])];
 
-  // Poids angulaire d'un module = emprise totale de ses éléments, tous anneaux confondus.
-  const poids = new Map(modules.map((m) => [m, 0]));
-  for (const it of items) poids.set(it.e.module, (poids.get(it.e.module) || 0) + (it.s + PAD) ** 2);
-  const plusGros = new Map(modules.map((m) => [m, 0]));
-  for (const it of items) plusGros.set(it.e.module, Math.max(plusGros.get(it.e.module), it.s));
-
-  // Cœur : la première interface ; les suivantes ont leur anneau, juste autour du cœur.
-  // Sa part du poids ne suffit pas à un secteur peu chargé : au bord du cœur, un secteur étroit fait
-  // moins large que l'avenue et son plus gros bâtiment passe dessus. Le cœur grandit donc avec le
-  // nombre de modules, jusqu'à ce que l'angle minimal de chaque secteur tienne dans les trois quarts
-  // du cercle (mesuré le 16/12/2026 : 80 modules de 6 éléments faisaient 463 paires de bâtiments
-  // recouverts ; avec cette règle, zéro).
-  const sommeAngles = [...plusGros.values()].reduce((a, s) => a + s + AVENUE + PAD, 0);
-  const R0 = Math.max(core ? 13 + core.complexity * 6 : 8, sommeAngles / (Math.PI * 2 * 0.75) - ROAD);
-  // Angle dont un secteur a besoin au bord du premier anneau : son plus gros bâtiment, l'avenue et l'écart.
-  const besoin = (m) => (plusGros.get(m) + AVENUE + PAD) / (R0 + ROAD);
-
-  // Chaque secteur reçoit sa part du poids, sans descendre sous l'angle dont il a besoin ; ce que
-  // prennent en plus les secteurs trop serrés est retiré aux autres, au prorata de leur poids.
-  const span = new Map(); const libre = new Set(modules.filter((m) => poids.get(m) > 0)); let reste = Math.PI * 2;
-  while (libre.size) {
-    const somme = [...libre].reduce((a, m) => a + poids.get(m), 0);
-    const serres = [...libre].filter((m) => besoin(m) > (reste * poids.get(m)) / somme);
-    if (!serres.length) { for (const m of libre) span.set(m, (reste * poids.get(m)) / somme); break; }
-    for (const m of serres) { span.set(m, besoin(m)); reste -= besoin(m); libre.delete(m); }
-  }
-  const sectors = []; let t = 0;
-  for (const m of modules) { const s = span.get(m) || 0; sectors.push({ module: m, t0: t, t1: t + s }); t += s; }
-
   // Ordre des anneaux : celui déclaré par le modèle, sinon l'ordre de référence. Les interfaces
   // surnuméraires viennent en premier ; une couche inconnue (absente de la déclaration) est ajoutée
   // à la suite, dans son ordre d'apparition : aucun élément n'est laissé de côté.
   const declarees = Array.isArray(model.layers) ? model.layers : RING_LAYERS;
   const couches = [...new Set(items.map((it) => it.e.layer))];
-  const ordre = [...new Set([...couches.filter((l) => l === 'interface'), ...declarees, ...couches])];
+  const ordre = [...new Set([...couches.filter((l) => l === 'interface'), ...declarees, ...couches])].filter((l) => couches.includes(l));
 
-  // Chaque anneau est rempli secteur par secteur, en rangées concentriques (rangement en étagères
-  // dans le repère déroulé arc × rayon) ; sa profondeur est celle du secteur le plus chargé.
-  const rings = []; const placed = [];
-  let Ra = R0 + ROAD;
-  for (const layer of ordre) {
-    const dans = items.filter((it) => it.e.layer === layer);
-    if (!dans.length) continue;
-    let profondeur = 0; const parSecteur = [];
-    for (const sec of sectors) {
-      const lot = dans.filter((it) => it.e.module === sec.module).sort((a, b) => b.s - a.s);
-      if (!lot.length) continue;
-      let r = Ra, rangee = [], hauteurRangee = 0, u = 0;
-      const largeur = (rr) => (sec.t1 - sec.t0) * rr - AVENUE;
-      const poser = () => {
-        const rr = r + hauteurRangee / 2, libre = largeur(r) - u; // centrer la rangée dans son arc
-        for (const p of rangee) { p.r = rr; p.theta = sec.t0 + (AVENUE / 2 + p.u + libre / 2) / rr; }
-        r += hauteurRangee + PAD; rangee = []; hauteurRangee = 0; u = 0;
-      };
-      for (const it of lot) {
-        const w = it.s + PAD;
-        if (u + w > largeur(r) && rangee.length) poser();
-        const p = { e: it.e, s: it.s, u: u + w / 2 - PAD / 2 };
-        rangee.push(p); placed.push(p); u += w; hauteurRangee = Math.max(hauteurRangee, it.s);
-      }
-      if (rangee.length) poser();
-      profondeur = Math.max(profondeur, r - Ra);
-      parSecteur.push(sec.module);
-    }
-    rings.push({ layer, Ra, Rb: Ra + profondeur });
-    Ra += profondeur + ROAD;
+  // Lots : les éléments d'un module dans un anneau, du plus large au plus étroit.
+  const lots = new Map(modules.map((m) => [m, new Map()]));
+  for (const it of items) {
+    const parCouche = lots.get(it.e.module);
+    if (!parCouche.has(it.e.layer)) parCouche.set(it.e.layer, []);
+    parCouche.get(it.e.layer).push(it);
   }
+  for (const parCouche of lots.values()) for (const lot of parCouche.values()) lot.sort((a, b) => b.s - a.s);
+
+  // Poids angulaire d'un module. Chaque anneau prend la profondeur de son secteur le plus chargé :
+  // avec un poids égal à l'emprise totale du module (avant le 17/12/2026), un module dont tout tient
+  // dans une couche creusait cette couche, un autre en creusait une autre, les anneaux additionnaient
+  // ces profondeurs et le wafer de kanboard restait vide à 90 %. On cherche plutôt des profondeurs
+  // d'anneaux D (somme la plus petite) et un angle par secteur qui loge, dans chaque couche, l'emprise
+  // du module : angle ∝ max sur les couches de emprise / D. Chaque secteur est tenu par une couche ;
+  // à l'optimum, D d'une couche ∝ √(emprise des secteurs qu'elle tient). Quelques tours amortis y mènent.
+  const emprise = (lot) => lot.reduce((a, it) => a + (it.s + PAD) ** 2, 0);
+  const charge = new Map(modules.map((m) => [m, new Map([...lots.get(m)].map(([l, lot]) => [l, emprise(lot)]))]));
+  let prof = new Map(ordre.map((l) => [l, modules.reduce((a, m) => a + (charge.get(m).get(l) || 0), 0)]));
+  const tenue = (m) => { let best = null, v = 0; for (const [l, a] of charge.get(m)) if (a / prof.get(l) > v) { v = a / prof.get(l); best = l; } return best; };
+  for (let k = 0; k < 30; k++) {
+    const tenu = new Map(ordre.map((l) => [l, 0]));
+    for (const m of modules) { const l = tenue(m); if (l) tenu.set(l, tenu.get(l) + charge.get(m).get(l)); }
+    const somme = [...prof.values()].reduce((a, b) => a + b, 0), cible = [...tenu.values()].reduce((a, b) => a + Math.sqrt(b), 0);
+    // Moyenne géométrique avec l'étape précédente ; une couche qui ne tient aucun secteur garde un plancher.
+    prof = new Map(ordre.map((l) => [l, Math.sqrt(prof.get(l) * Math.max(somme * 0.02, (Math.sqrt(tenu.get(l)) / cible) * somme))]));
+  }
+  const equilibre = new Map(modules.map((m) => [m, Math.max(0, ...[...charge.get(m)].map(([l, a]) => a / prof.get(l)))]));
+  // Répartition d'avant, gardée en candidate : sur un petit projet (la démo) elle reste la meilleure.
+  // Additionnée dans l'ordre des éléments, comme avant : la démo reste placée au bit près.
+  const total = new Map(modules.map((m) => [m, 0]));
+  for (const it of items) total.set(it.e.module, total.get(it.e.module) + (it.s + PAD) ** 2);
+
+  // Dispose tout pour un rayon de cœur R0 et des poids de secteurs, chaque anneau commençant
+  // (estimation) au rayon `debut`.
+  // Un secteur a besoin, dans chaque anneau, de l'angle de son plus gros bâtiment plus l'avenue et
+  // l'écart, mesuré au bord intérieur de l'anneau. `debords` compte les bâtiments plus larges que leur
+  // secteur à l'endroit où ils sont posés (ils passeraient sur l'avenue, voire sur le voisin).
+  function disposer(R0, debut, poids) {
+    const besoin = new Map(modules.map((m) => [m, Math.max(0, ...[...lots.get(m)].map(([l, lot]) => (lot[0].s + AVENUE + PAD) / debut.get(l)))]));
+    // Chaque secteur reçoit sa part du poids, sans descendre sous l'angle dont il a besoin ; ce que
+    // prennent en plus les secteurs trop serrés est retiré aux autres, au prorata de leur poids. Si
+    // les besoins dépassent le tour, ils sont réduits ensemble (il y aura des débords : R0 trop petit).
+    const tour = [...besoin.values()].reduce((a, b) => a + b, 0), reduction = Math.min(1, (Math.PI * 2) / tour);
+    const span = new Map(); const libre = new Set(modules.filter((m) => poids.get(m) > 0)); let reste = Math.PI * 2;
+    while (libre.size) {
+      const somme = [...libre].reduce((a, m) => a + poids.get(m), 0);
+      const serres = [...libre].filter((m) => besoin.get(m) * reduction > (reste * poids.get(m)) / somme);
+      if (!serres.length) { for (const m of libre) span.set(m, (reste * poids.get(m)) / somme); break; }
+      for (const m of serres) { span.set(m, besoin.get(m) * reduction); reste -= besoin.get(m) * reduction; libre.delete(m); }
+    }
+    const sectors = []; let t = 0;
+    for (const m of modules) { const s = span.get(m) || 0; sectors.push({ module: m, t0: t, t1: t + s }); t += s; }
+
+    // Chaque anneau est rempli secteur par secteur, en rangées concentriques (rangement en étagères
+    // dans le repère déroulé arc × rayon) ; sa profondeur est celle du secteur le plus chargé.
+    const rings = []; const placed = []; const reel = new Map(); const taux = new Map(); let debords = 0;
+    let Ra = R0 + ROAD;
+    for (const layer of ordre) {
+      reel.set(layer, Ra);
+      let profondeur = 0; const creuse = [];
+      for (const sec of sectors) {
+        const lot = lots.get(sec.module).get(layer);
+        if (!lot) continue;
+        let r = Ra, rangee = [], hauteurRangee = 0, u = 0;
+        const largeur = (rr) => (sec.t1 - sec.t0) * rr - AVENUE;
+        const poser = () => {
+          const rr = r + hauteurRangee / 2, libre = largeur(r) - u; // centrer la rangée dans son arc
+          for (const p of rangee) { p.r = rr; p.theta = sec.t0 + (AVENUE / 2 + p.u + libre / 2) / rr; }
+          r += hauteurRangee + PAD; rangee = []; hauteurRangee = 0; u = 0;
+        };
+        for (const it of lot) {
+          const w = it.s + PAD;
+          if (u + w > largeur(r) && rangee.length) poser();
+          if (w > largeur(r) + 1e-9) debords++;
+          const p = { e: it.e, s: it.s, u: u + w / 2 - PAD / 2 };
+          rangee.push(p); placed.push(p); u += w; hauteurRangee = Math.max(hauteurRangee, it.s);
+        }
+        if (rangee.length) poser();
+        profondeur = Math.max(profondeur, r - Ra); creuse.push([sec.module, r - Ra]);
+      }
+      // Part de la profondeur de l'anneau qu'occupe chaque secteur : 1 pour celui qui l'impose.
+      for (const [m, d] of creuse) taux.set(m, Math.max(taux.get(m) || 0, d / profondeur));
+      rings.push({ layer, Ra, Rb: Ra + profondeur });
+      Ra += profondeur + ROAD;
+    }
+    return { R0, sectors, rings, placed, reel, taux, debords };
+  }
+
+  // Cœur : parmi les rayons sans débord (au-dessus de la taille propre du cœur), celui qui donne le
+  // plus petit disque. Un cœur trop petit raccourcit le tour et creuse les anneaux ; trop grand, il
+  // laisse un disque vide au centre (django : 102 de rayon pour un disque de 210, avant le 17/12/2026).
+  // Filet, et point de départ : la règle d'avant le 17/12/2026, où chaque secteur a l'angle de son plus gros bâtiment au
+  // bord du premier anneau et où ces angles tiennent dans les trois quarts du cercle — aucun débord
+  // possible (mesuré le 16/12/2026 : 80 modules de 6 éléments faisaient 463 paires de bâtiments
+  // recouverts sans elle, zéro avec).
+  const AJUSTEMENTS = 8, GRILLE = 12;
+  const coeur = core ? 13 + core.complexity * 6 : 8;
+  const sommeAngles = modules.reduce((a, m) => a + Math.max(0, ...[...lots.get(m).values()].map((lot) => lot[0].s)) + AVENUE + PAD, 0);
+  const R0sur = Math.max(coeur, sommeAngles / (Math.PI * 2 * 0.75) - ROAD);
+  const partout = (R) => new Map(ordre.map((l) => [l, R]));
+  const bord = (essai) => (essai.rings.length ? essai.rings[essai.rings.length - 1].Rb : essai.R0);
+  // Minorant du bord du disque pour un cœur R0 : chaque anneau contient au moins l'emprise de ses
+  // bâtiments. Un rayon dont le minorant dépasse le meilleur disque trouvé n'est pas essayé.
+  const aire = new Map(ordre.map((l) => [l, items.filter((it) => it.e.layer === l).reduce((a, it) => a + it.s * it.s, 0)]));
+  const minorant = (R0) => { let Ra = R0 + ROAD, Rb = R0; for (const l of ordre) { Rb = Math.sqrt(Ra * Ra + aire.get(l) / Math.PI); Ra = Rb + ROAD; } return Rb; };
+  let D = disposer(R0sur, partout(R0sur + ROAD), total);
+  // Essais pour un cœur R0, avec chacune des deux répartitions. Les besoins d'angle se mesurent aux
+  // bords d'anneaux estimés `debut`, ceux qu'a obtenus l'essai précédent (y compris au rayon
+  // précédent, les rayons étant essayés dans l'ordre croissant). Un essai sans débord ajuste les
+  // poids sur la disposition obtenue : un secteur qui n'occupe qu'une part de la profondeur de ses
+  // anneaux cède de l'angle à ceux qui l'imposent (les bâtiments ne se coupent pas : une répartition
+  // par surface laisse un secteur étroit empiler ses bâtiments sur une seule colonne).
+  const debut = new Map([total, equilibre].map((p) => [p, partout(coeur + ROAD)]));
+  const essayer = (R0) => {
+    if (minorant(R0) >= bord(D)) return;
+    for (const poids of [total, equilibre]) {
+      let p = poids;
+      for (let k = 0, essais = 0; k < AJUSTEMENTS && essais < AJUSTEMENTS + 4; essais++) {
+        const essai = disposer(R0, new Map(ordre.map((l) => [l, Math.max(R0 + ROAD, debut.get(poids).get(l))])), p);
+        debut.set(poids, essai.reel);
+        if (essai.debords) continue;
+        if (bord(essai) < bord(D)) D = essai;
+        p = new Map(modules.map((m) => [m, p.get(m) * Math.sqrt(essai.taux.get(m) || 1)]));
+        k++;
+      }
+    }
+  };
+  // Grille de rayons entre la taille propre du cœur et le filet, puis affinage autour du meilleur.
+  if (R0sur > coeur) {
+    const pas = (R0sur / coeur) ** (1 / GRILLE), grille = Array.from({ length: GRILLE }, (_, i) => coeur * pas ** i);
+    for (const R0 of grille) essayer(R0);
+    for (let i = 1; i < 4; i++) { essayer(D.R0 * pas ** (i / 4)); essayer(D.R0 / pas ** (i / 4)); }
+  }
+  const { R0, sectors, rings, placed } = D;
   for (const p of placed) { p.x = p.r * Math.cos(p.theta); p.z = -p.r * Math.sin(p.theta); }
   const Rmax = rings.length ? rings[rings.length - 1].Rb : R0;
   // Filet : tout élément que la disposition n'a pas placé (ni en bâtiment, ni en cœur) est nommé,
