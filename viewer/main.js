@@ -87,9 +87,11 @@ sol.position.y = -3.25;
 sol.receiveShadow = true;
 scene.add(sol);
 
-// Impulsions SIMULÉES : de petites lumières filent le long des bus, de l'appelant vers l'appelé.
-// Leur couleur dit le genre d'opération, leur cadence suit une « tendance » tirée au sort par bus
-// (vagues d'activité). Rien n'est mesuré : la démo n'a aucune télémétrie.
+// Impulsions : de petites lumières filent le long des bus, de l'appelant vers l'appelé.
+// Leur CADENCE suit `refs`, le nombre de références relevées dans le code pour ce lien (analyzer/liens.js),
+// sur une échelle logarithmique rapportée au bus le plus chargé : déduite du code, pas mesurée à
+// l'exécution (décision de Steeve du 16/12/2026, option A). Leur COULEUR reste tirée au sort selon un
+// profil par nature de lien : elle dit le genre d'opération typique, pas l'opération réelle.
 const OPERATIONS = {
   lecture: { coul: '#3fa9ff', nom: 'Lecture (SELECT, GET)', v: 7, t: 0.17 },
   ecriture: { coul: '#ffb347', nom: 'Écriture (INSERT, UPDATE, POST)', v: 4.5, t: 0.24 },
@@ -102,19 +104,22 @@ const PAR_BUS = 4, _alea = (() => { let s = 99; return () => ((s = (s * 16807) %
 const tirer = (kind) => { const p = PROFIL[kind] || PROFIL.call; let x = _alea(); for (const [op, w] of p) { if ((x -= w) <= 0) return op; } return p[0][0]; };
 const impulsions = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffffff' }), flux.length * PAR_BUS);
 const etat = [], _c = new THREE.Color(), _mat = new THREE.Matrix4(), _pt = new THREE.Vector3(), _q = new THREE.Quaternion(), _sc = new THREE.Vector3();
-flux.forEach((f, i) => { f.activite = 0.25 + _alea() * 0.75; f.periode = 4 + _alea() * 10; f.decal = _alea() * 10; for (let k = 0; k < PAR_BUS; k++) etat.push({ f, phase: _alea(), op: tirer(f.kind) }); });
+// Activité entre 0 et 1 : 0 pour une seule référence, 1 pour le bus le plus chargé. Tous égaux (démo
+// sans `refs`, ou une référence partout) : activité moyenne partout.
+const refsMax = flux.reduce((m, f) => Math.max(m, f.refs), 1);
+const activiteDe = (refs) => (refsMax > 1 ? Math.log(refs) / Math.log(refsMax) : 0.5);
+flux.forEach((f) => { f.activite = activiteDe(f.refs); for (let k = 0; k < PAR_BUS; k++) etat.push({ f, phase: _alea(), op: tirer(f.kind) }); });
 const teindre = (n) => impulsions.setColorAt(n, _c.set(OPERATIONS[etat[n].op].coul).multiplyScalar(9));
 etat.forEach((_, n) => teindre(n));
 impulsions.frustumCulled = false;
 scene.add(impulsions);
-function animerImpulsions(dt, temps) {
+function animerImpulsions(dt) {
   etat.forEach((e, n) => {
     const op = OPERATIONS[e.op];
-    e.phase += (op.v * dt) / Math.max(1, e.f.len);
+    // Cadence = impulsions visibles × vitesse : de 1 lente (une référence) à 4 rapides (bus le plus chargé).
+    e.phase += (op.v * (0.6 + 0.8 * e.f.activite) * dt) / Math.max(1, e.f.len);
     if (e.phase >= 1) { e.phase -= 1; e.op = tirer(e.f.kind); teindre(n); impulsions.instanceColor.needsUpdate = true; }
-    // Vague d'activité : une impulsion n'est visible que si la tendance du bus l'autorise.
-    const vague = 0.5 + 0.5 * Math.sin((temps + e.f.decal) * (2 * Math.PI / e.f.periode));
-    const actif = (n % PAR_BUS) / PAR_BUS < e.f.activite * (0.35 + 0.65 * vague);
+    const actif = n % PAR_BUS < 1 + Math.round(e.f.activite * (PAR_BUS - 1));
     e.f.curve.getPointAt(Math.min(0.999, e.phase), _pt); _pt.y += 0.1;
     const t = actif ? op.t : 0; _sc.set(t, t, t);
     _mat.compose(_pt, _q, _sc); impulsions.setMatrixAt(n, _mat);
@@ -173,7 +178,7 @@ for (const [k, n] of Object.entries(NOMS)) {
 }
 document.getElementById('symboles').innerHTML = lumieres.map(({ coul, noms }) => `<div><i style="background:${coul};color:${coul}"></i>${noms.join(' · ')}</div>`).join('')
   + '<div style="margin-top:8px;font-weight:600">Liens entre modules (8 barres max.)</div><div><i style="background:#39bcff"></i>Entrants</div><div><i style="background:#ff9c34"></i>Sortants</div>'
-  + '<div style="margin-top:8px;font-weight:600">Impulsions (simulées)</div>' + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
+  + '<div style="margin-top:8px;font-weight:600">Impulsions</div><div style="opacity:.8;max-width:240px">Cadence : nombre de références relevées dans le code, pas une mesure d’exécution. Couleur : opération typique de ce genre de lien.</div>' + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
 
 // Survol : nom et genre de l'élément sous le curseur.
 // L'infobulle se place côté curseur + 14 px, passe de l'autre côté du curseur si elle sortirait
@@ -380,7 +385,7 @@ let images = 0, avant = performance.now();
 renderer.setAnimationLoop(() => {
   const maintenant = performance.now(), dt = Math.min(0.1, (maintenant - avant) / 1000); avant = maintenant;
   controls.update();
-  animerImpulsions(dt, maintenant / 1000);
+  animerImpulsions(dt);
   for (const ro of rotors) ro.obj.rotation[ro.ax] += ro.v * dt;
   coeur.intensity = 13 + Math.sin(performance.now() / 700) * 3;
   composer.render();

@@ -4,6 +4,10 @@
 // plus un par paire (la visionneuse dessine un tube par paire) : quand deux natures se rencontrent,
 // la plus structurante gagne, dans l'ordre ci-dessus. Les adresses sont résolues sans toucher au
 // disque : extensions et index compris, puis sans tenir compte de la casse, jamais au-delà.
+// `refs` compte les références distinctes relevées dans le code pour cette paire, dans les deux sens
+// et toutes natures confondues (un nom de fonction appelé, chaque nom qu'un import JS ou Python fait
+// entrer, une classe employée, une adresse, une table citée, une clé étrangère) : c'est lui qui règle la cadence des impulsions. Une carte déduite du code, pas
+// une mesure d'exécution : un appel écrit une fois dans une boucle compte pour un.
 
 export const NATURES = ['include', 'import', 'http', 'call', 'sql', 'fk'];
 // Poids d'une nature quand le plafond de liens oblige à choisir.
@@ -27,10 +31,12 @@ function normaliser(rel) {
 
 const dossierDe = (chemin) => chemin.slice(0, chemin.lastIndexOf('/') + 1);
 const segments = (u) => u.split(/[?#]/)[0].replace(/^\/+|\/+$/g, '').split('/').filter(Boolean).map((s) => s.toLowerCase());
+// « depuis:a,b » : autant de références que de noms importés ; « import paquet » en vaut une.
+const NOMS_PY = (spec) => Math.max(1, (spec.split(':')[1] || '').split(',').filter((n) => n.trim()).length);
 const dernier = (s) => s.slice(s.lastIndexOf('\\') + 1);
 
 // recs : fichiers classés, portant n (numéro d'élément), chemin, langue, couche (layer), module et relevé (e).
-// tables : tables gardées, portant n, nom, fks. Rend { liens: [{ from, to, kind }], coupes }.
+// tables : tables gardées, portant n, nom, fks. Rend { liens: [{ from, to, kind, refs }], coupes }.
 export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
   const parChemin = new Map(), insensibles = new Map(), parBase = new Map(), parNom = new Map(), parFqn = new Map(), parDef = new Map(), parTable = new Map();
   for (const r of recs) {
@@ -150,12 +156,12 @@ export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
   };
 
   const paires = new Map();
-  const ajouter = (a, b, kind) => {
+  const ajouter = (a, b, kind, poids = 1) => {
     if (!a || !b || a === b) return;
     const cle = a.n < b.n ? a.n + '-' + b.n : b.n + '-' + a.n;
     const l = paires.get(cle);
-    if (!l) paires.set(cle, { de: a, vers: b, kind });
-    else if (NATURES.indexOf(kind) < NATURES.indexOf(l.kind)) l.kind = kind;
+    if (!l) paires.set(cle, { de: a, vers: b, kind, refs: poids });
+    else { l.refs += poids; if (NATURES.indexOf(kind) < NATURES.indexOf(l.kind)) l.kind = kind; }
   };
   const sql = (r, nom) => ajouter(r, parTable.get(nom), 'sql');
 
@@ -174,9 +180,9 @@ export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
       }
       for (const n of e.appels || []) ajouter(r, parDef.get(n), 'call');
     } else if (r.langue === 'py') {
-      for (const s of e.imports || []) ajouter(r, resoudrePy(s, dossier), 'import');
+      for (const s of e.imports || []) ajouter(r, resoudrePy(s, dossier), 'import', NOMS_PY(s));
     } else if (r.langue !== 'html' && r.langue !== 'css' && r.langue !== 'sql') {
-      for (const s of e.imports || []) ajouter(r, resoudreJs(s, dossier), 'import');
+      for (const s of e.imports || []) ajouter(r, resoudreJs(s, dossier), 'import', e.noms?.[s] || 1);
     }
     // Une adresse n'est une requête que depuis un écran : vers une route déclarée, sinon vers un fichier servi.
     if (r.layer === 'interface' || r.layer === 'front') {
@@ -209,5 +215,5 @@ export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
     coupes = total - liens.length;
   }
   liens.sort((a, b) => a.de.n - b.de.n || a.vers.n - b.vers.n);
-  return { liens: liens.map((l) => ({ from: 'e' + l.de.n, to: 'e' + l.vers.n, kind: l.kind })), coupes };
+  return { liens: liens.map((l) => ({ from: 'e' + l.de.n, to: 'e' + l.vers.n, kind: l.kind, refs: l.refs })), coupes };
 }

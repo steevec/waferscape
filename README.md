@@ -9,7 +9,7 @@ Waferscape turns a codebase into a 3D city etched on a silicon wafer:
 - **each module of the project owns an angular sector** crossing every ring, so its JS, its server code and its tables stay aligned;
 - **buildings are generated procedurally from the code itself**: footprint and height follow size, the amount of modules (vents, panels, pipes, antennas) follows complexity, and some modules flag a real trait (SQL queries, routes, external calls, tests);
 - **colour lives in the lights**: ceramic and gunmetal components on a dark motherboard, with a coloured glow per kind of element;
-- **light pulses travel along the buses**, coloured by operation (read, write, delete, call, render) — simulated for now.
+- **light pulses travel along the buses**, their pace following how many references the analyzer found between the two files (calls, imports, requests, table mentions). It is read from the code, not measured at run time; the colour gives the typical operation for that kind of link (read, write, delete, call, render), not the actual one.
 
 ![Overview](docs/captures/prototype-1-ensemble.png)
 ![Close-up](docs/captures/prototype-1-proche.png)
@@ -121,7 +121,7 @@ npm test        # tests only
 
 1. Visual prototype on synthetic data ← done (PBR maps, studio HDRI and [optional local GLB models](docs/modeles.md))
 2. Generic analyzer (PHP, JS/TS, Python, SQL schemas) and model format ← done: [map your own project](#map-your-own-project)
-3. Full viewer: selection and details, grouped buildings for large projects ← done ([in the viewer](#in-the-viewer)); search, database quarter, live flows ← next
+3. Full viewer: selection and details, grouped buildings for large projects ← done ([in the viewer](#in-the-viewer)); search, database quarter ← next
 4. Packaging: `npx waferscape <folder>` ← package ready ([packed copy](#map-your-own-project)), publication on npm next
 5. Integrations
 

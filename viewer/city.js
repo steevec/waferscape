@@ -154,7 +154,7 @@ export function buildCity(model, M) {
     if (!bus.has(coul)) bus.set(coul, new Builder());
     bus.get(coul).add(M.ceramic(), new THREE.TubeGeometry(curve, seg, 0.2, 8, false));
     bus.get(coul).add(M.light(coul, 0.6), new THREE.TubeGeometry(haut, seg, 0.06, 5, false));
-    flux.push({ curve: haut, coul, len: haut.getLength(), kind: l.kind });
+    flux.push({ curve: haut, coul, len: haut.getLength(), kind: l.kind, refs: l.refs > 0 ? l.refs : 1 });
   }
   for (const b of bus.values()) city.add(b.build(null));
 

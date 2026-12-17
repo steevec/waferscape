@@ -32,4 +32,4 @@ puis la géométrie procédurale. Les pièces ne sont pas incluses dans Git.
 
 Sur le bord de chaque secteur, une barre bleue représente un lien entrant
 et une barre ambre un lien sortant entre modules, jusqu’à huit par sens.
-Ces compteurs décrivent les dépendances du modèle. Les impulsions restent simulées.
+Ces compteurs décrivent les dépendances du modèle. La cadence des impulsions suit le nombre de références relevées dans le code pour chaque lien (champ `refs`) : elle est déduite du code, pas mesurée pendant l’exécution.

@@ -3,7 +3,8 @@
 // la même graine redonne toujours la même ville.
 //
 // Format du modèle (v0) — c'est aussi ce que produira l'analyseur :
-//   { project, layers: [...], modules: [...], elements: [Element], links: [{ from, to, kind }] }
+//   { project, layers: [...], modules: [...], elements: [Element], links: [{ from, to, kind, refs }] }
+//   refs : références relevées dans le code pour ce lien (facultatif, 1 par défaut)
 //   Element = { id, name, path, layer, module, kind, lines, complexity (0..1), features: {...} }
 //   layer : interface | front | server | data | database
 //   kind  : entry | page | component | style | class | functions | routes | test | model | table
@@ -74,6 +75,10 @@ export function generateDemo({ seed = 7 } = {}) {
   // Quelques dépendances entre modules (le panier appelle le catalogue, etc.).
   const servers = elements.filter((e) => e.layer === 'server' && e.kind === 'class');
   for (let i = 0; i < 10; i++) { const a = pick(servers), b = pick(servers); if (a.module !== b.module) links.push({ from: a.id, to: b.id, kind: 'call' }); }
+  // Références relevées par lien (cadence des impulsions) : beaucoup de liens légers, quelques gros. Tirées
+  // d'un second générateur pour que la ville elle-même (éléments, liens) reste celle d'avant.
+  const rr = rng(seed + 1000);
+  for (const l of links) l.refs = 1 + Math.floor(Math.pow(rr(), 2.5) * 40);
 
   return { format: 'waferscape/0', project: { name: 'Demo shop', root: 'demo' }, layers: LAYERS, modules: MODULES.map((m) => m.name), elements, links };
 }

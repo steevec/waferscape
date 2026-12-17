@@ -526,6 +526,17 @@ function extrairePhp(texte) {
   return e;
 }
 
+// Noms qu'une instruction import / export … from / require fait entrer : « import x, { a, b as c } from »
+// en vaut 3, « import * as ns » 1 ; un import sans nom (effet de bord, import(), require) en vaut 1.
+function nomsImportes(instruction) {
+  const m = instruction.match(/^(?:import|export)\s*(?:type\s+)?([\s\S]*?)\s*from\s*['"]/);
+  if (!m) return 1;
+  let n = 0;
+  const clause = m[1].replace(/\{([^}]*)\}/, (_, dedans) => { n += dedans.split(',').filter((s) => s.trim()).length; return ' '; });
+  n += clause.replace(/\bas\s+[\w$]+/g, ' ').split(/[\s,]+/).filter(Boolean).length;
+  return Math.max(1, n);
+}
+
 function extraireJs(texte) {
   const a = masquerJs(texte, true), b = masquerJs(texte, false);
   const m = a.m, code = b.m;
@@ -560,8 +571,15 @@ function extraireJs(texte) {
     fonctions++;
     if (c.fin >= 0) ouvertes.push(c.fin);
   }
-  const imports = new Set();
-  for (const r of code.matchAll(/\bimport\s*(?:type\s+)?(?:[\w$*{},\s]+?\s*from\s*)?(['"])([^'"\n]+)\1|\bimport\s*\(\s*(['"])([^'"\n]+)\3|\bexport\s*(?:type\s+)?[\w$*{},\s]+?from\s*(['"])([^'"\n]+)\5|\b(?:require|import\.resolve)\s*\(\s*(['"])([^'"\n]+)\7/g)) imports.add(r[2] ?? r[4] ?? r[6] ?? r[8]);
+  // `noms` : combien de noms chaque fichier importé fournit (« import { a, b } » en vaut 2, deux
+  // instructions s'additionnent) ; il règle la cadence des impulsions du lien (analyzer/liens.js).
+  // Seuls les comptes supérieurs à 1 sont gardés : le reste vaut 1.
+  const imports = new Set(), noms = {};
+  for (const r of code.matchAll(/\bimport\s*(?:type\s+)?(?:[\w$*{},\s]+?\s*from\s*)?(['"])([^'"\n]+)\1|\bimport\s*\(\s*(['"])([^'"\n]+)\3|\bexport\s*(?:type\s+)?[\w$*{},\s]+?from\s*(['"])([^'"\n]+)\5|\b(?:require|import\.resolve)\s*\(\s*(['"])([^'"\n]+)\7/g)) {
+    const spec = r[2] ?? r[4] ?? r[6] ?? r[8];
+    if (imports.has(spec)) noms[spec] = (noms[spec] || 1) + nomsImportes(r[0]); else { imports.add(spec); const n = nomsImportes(r[0]); if (n > 1) noms[spec] = n; }
+  }
+  if (Object.keys(noms).length) e.noms = noms;
   const chemins = new Set();
   for (const r of code.matchAll(ROUTES_JS)) chemins.add(r[2] ?? r[4]);
   for (const r of code.matchAll(ROUTES_DECORATEUR)) chemins.add(r[2]);
@@ -636,6 +654,7 @@ function extraireHtml(texte) {
     const x = extraireJs(enLigne.join('\n;\n'));
     for (const k of ['fonctions', 'dom', 'fetch', 'evenements', 'branchements', 'sql', 'tests']) if (x[k]) e[k] = (e[k] || 0) + x[k];
     for (const k of ['imports', 'urls', 'tables', 'fks', 'citations']) if (x[k] && x[k].length) e[k] = x[k];
+    if (x.noms) e.noms = x.noms;
     if (x.chemins) { e.routes = x.routes; e.chemins = x.chemins; }
   }
   return e;
