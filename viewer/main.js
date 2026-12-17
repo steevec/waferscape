@@ -13,6 +13,7 @@ import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
 import { NOMS, NOMS_LIEN, lignesDe, liensDe, membresDe, traitsDe } from './fiche.js';
 import { regrouper } from './regroupement.js';
+import { chercher, indexer } from './recherche.js';
 import { buildCity } from './city.js';
 import { loadParts } from './parts.js';
 import { profile } from './variants.js';
@@ -317,7 +318,7 @@ function selectionner(e) {
 }
 
 // « Voir » : cadre le bâtiment sélectionné (ou celui qu'on nomme) en gardant la direction de la vue.
-// La recherche par nom s'en servira. Coût payé au geste seulement, jamais par image.
+// La recherche par nom s'en sert. Coût payé au geste seulement, jamais par image.
 const boite = new THREE.Box3(), direction = new THREE.Vector3(), centre = new THREE.Vector3();
 function cadrer(e = selection) {
   const groupe = maillages.get(e?.id)?.[0]?.parent;
@@ -348,6 +349,70 @@ fiche.addEventListener('click', (ev) => {
   if (autre) { selectionner(autre); if (!aLEcran(autre)) cadrer(autre); }
 });
 fiche.addEventListener('pointerenter', masquerInfo);
+
+// Recherche par nom (Ctrl+K ou /) : le rangement est dans recherche.js, calculé à chaque frappe
+// (moins d'une milliseconde sur 2 800 fichiers, mesuré : pas d'attente de pause). Rien ne se calcule
+// par image. Entrée ou clic : sélectionne le bâtiment qui porte le fichier et le cadre. Les noms
+// viennent du projet analysé : posés en texte, jamais lus comme du HTML.
+const entrees = indexer(model);
+const champ = document.getElementById('champ'), listeResultats = document.getElementById('resultats');
+let trouves = [], actif = -1;
+function fermerResultats() {
+  listeResultats.hidden = true; listeResultats.replaceChildren();
+  champ.setAttribute('aria-expanded', 'false'); champ.removeAttribute('aria-activedescendant');
+  trouves = []; actif = -1;
+}
+function marquerActif(n) {
+  const boutons = listeResultats.querySelectorAll('button');
+  if (!boutons.length) return;
+  actif = (n + boutons.length) % boutons.length;
+  boutons.forEach((b, i) => { b.classList.toggle('actif', i === actif); b.setAttribute('aria-selected', String(i === actif)); });
+  boutons[actif].scrollIntoView({ block: 'nearest' });
+  champ.setAttribute('aria-activedescendant', boutons[actif].id);
+}
+function afficherResultats() {
+  const { resultats, total } = chercher(entrees, champ.value);
+  if (!champ.value.trim()) return fermerResultats();
+  trouves = resultats;
+  const ul = noeud('ul', {}, resultats.map((r, i) => {
+    const b = noeud('button', { type: 'button', id: 'resultat-' + i, title: r.chemin }, noeud('b', r.nom),
+      noeud('small', [NOMS[r.genre] || r.genre, r.module && r.module !== '*' ? r.module : ''].filter(Boolean).join(' · ')),
+      // Le chemin départage deux fichiers de même nom ; « dans » dit sur quel bâtiment regroupé on atterrit.
+      r.chemin || r.dans ? noeud('small', { className: 'chemin' }, [r.chemin, r.dans ? 'dans « ' + r.dans + ' »' : ''].filter(Boolean).join(' · ')) : null);
+    b.setAttribute('role', 'option'); b.dataset.n = i;
+    return noeud('li', b);
+  }));
+  const bilan = !total ? 'Aucun fichier ni table de ce nom.' : total > resultats.length ? `${resultats.length} premiers sur ${total.toLocaleString('fr-FR')}` : `${total.toLocaleString('fr-FR')} résultat${total > 1 ? 's' : ''}`;
+  listeResultats.replaceChildren(...[resultats.length ? ul : null, noeud('p', { className: 'bilan' }, bilan)].filter(Boolean));
+  listeResultats.hidden = false; champ.setAttribute('aria-expanded', 'true');
+  actif = -1; if (resultats.length) marquerActif(0);
+}
+function choisir(n) {
+  const r = trouves[n], e = r && parId.get(r.batiment);
+  if (!e) return;
+  fermerResultats(); champ.blur();
+  selectionner(e); cadrer(e);
+}
+champ.addEventListener('input', afficherResultats);
+champ.addEventListener('focus', () => { if (champ.value.trim()) afficherResultats(); });
+// Un clic ailleurs referme la liste ; un clic dans la liste ne fait pas perdre le focus au champ.
+champ.addEventListener('blur', fermerResultats);
+listeResultats.addEventListener('pointerdown', (ev) => ev.preventDefault());
+listeResultats.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-n]'); if (b) choisir(Number(b.dataset.n)); });
+document.getElementById('recherche').addEventListener('pointerenter', masquerInfo);
+champ.addEventListener('keydown', (ev) => {
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); marquerActif(actif + (ev.key === 'ArrowDown' ? 1 : -1)); }
+  else if (ev.key === 'Enter') { ev.preventDefault(); choisir(Math.max(0, actif)); }
+  // Échap vide le champ, puis le quitte ; il ne touche pas à la sélection.
+  else if (ev.key === 'Escape') { ev.stopPropagation(); if (champ.value) { champ.value = ''; fermerResultats(); } else champ.blur(); }
+});
+addEventListener('keydown', (ev) => {
+  if (ev.target === champ || ev.altKey) return;
+  const dansUnChamp = ev.target instanceof HTMLElement && (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName));
+  if (((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') || (ev.key === '/' && !ev.ctrlKey && !ev.metaKey && !dansUnChamp)) {
+    ev.preventDefault(); champ.focus(); champ.select();
+  }
+});
 
 // Un clic, c'est un appui et un relâchement gauche à moins de 5 px : au-delà c'est une rotation de
 // la vue (OrbitControls), qui garde la sélection en place.
@@ -392,6 +457,6 @@ renderer.setAnimationLoop(() => {
   etiquettes.mettreAJour(camera);
   labels.render(scene, camera);
   if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, regroupement: model.regroupement || null, modeles: [...M.parts.keys()],
-  // Ouverture et cadrage par identifiant : la recherche par nom (à venir) passe par ici.
+  // Ouverture et cadrage par identifiant (la recherche par nom fait de même depuis son champ).
   selection: { get id() { return selection?.id ?? null; }, ouvrir: (id) => { const e = parId.get(id); if (e) selectionner(e); return !!e; }, cadrer: (id) => { const e = parId.get(id); if (e) cadrer(e); } } }; }
 });

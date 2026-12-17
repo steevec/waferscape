@@ -42,6 +42,20 @@
   #fiche .aucun { margin:0; color:#7a838e; font-style:italic; }
   #fiche button:hover, #fiche button:focus-visible { background:rgba(120,170,220,.16); }
   #fiche .voir:hover, #fiche .voir:focus-visible { background:#ffffff; }
+  /* Recherche par nom (viewer/main.js, recherche.js) : résultats construits nœud par nœud. */
+  #recherche { position:fixed; left:50%; top:16px; transform:translateX(-50%); width:min(380px, calc(100% - 44px)); font-size:12px; color:#dfe6ee; }
+  #champ { box-sizing:border-box; width:100%; padding:7px 12px; font:inherit; font-size:13px; color:inherit; background:rgba(30,36,44,.72); backdrop-filter:blur(8px); border:1px solid rgba(120,170,220,.25); border-radius:999px; outline:none; box-shadow:0 6px 24px rgba(0,0,0,.25); }
+  #champ::placeholder { color:#7a838e; }
+  #champ:focus { border-color:rgba(143,201,255,.7); background:rgba(30,36,44,.86); }
+  #resultats { margin-top:6px; padding:4px; max-height:calc(100vh - 80px); overflow:auto; background:rgba(30,36,44,.88); backdrop-filter:blur(8px); border:1px solid rgba(120,170,220,.25); border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.35); }
+  #resultats[hidden] { display:none; }
+  #resultats ul { margin:0; padding:0; list-style:none; }
+  #resultats button { display:block; width:100%; padding:5px 8px; font:inherit; color:inherit; text-align:left; background:transparent; border:0; border-radius:6px; cursor:pointer; }
+  #resultats button.actif, #resultats button:hover { background:rgba(120,170,220,.18); }
+  #resultats b { display:block; font-weight:600; overflow-wrap:anywhere; }
+  #resultats small { display:block; color:#9aa4b0; overflow-wrap:anywhere; }
+  #resultats small.chemin { font-size:11px; color:#7a838e; }
+  #resultats .bilan { margin:4px 8px 2px; color:#7a838e; }
   .etiquette-module { padding:4px 10px; font-size:12px; font-weight:600; letter-spacing:.32em; text-transform:uppercase; color:#3a414a; background:rgba(255,255,255,.78); border:1px solid rgba(255,255,255,.95); border-radius:999px; box-shadow:0 4px 14px rgba(40,50,70,.14); }
   #chargement { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; letter-spacing:.4em; font-size:12px; color:#7a838e; }
   #chargement .panneau { max-width:560px; padding:24px 28px; text-align:left; letter-spacing:normal; font-size:14px; line-height:1.55; color:#dfe6ee; background:rgba(30,36,44,.88); border:1px solid rgba(120,170,220,.25); border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,.35); }
@@ -148,6 +162,10 @@
   <section id="symboles"></section>
 </details>
 <div id="info"></div>
+<div id="recherche">
+  <input id="champ" type="search" placeholder="Chercher un fichier ou une table (Ctrl+K ou /)" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="resultats" aria-label="Chercher un fichier ou une table par son nom">
+  <div id="resultats" role="listbox" hidden></div>
+</div>
 <aside id="fiche" hidden aria-label="Fiche de l’élément sélectionné"></aside>
 <script type="module" src="/viewer/main.js"></script>
 </body>

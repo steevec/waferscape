@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { generateDemo } from '../demo/generate-demo.js';
+import { regrouper } from '../viewer/regroupement.js';
+import { chercher, indexer, normaliser } from '../viewer/recherche.js';
+
+const el = (id, name, extra = {}) => ({ id, name, path: 'src/' + name, kind: 'class', layer: 'server', module: 'core', ...extra });
+const noms = (r) => r.resultats.map((x) => x.nom);
+
+test('normaliser : casse, accents et barres obliques inverses', () => {
+  assert.equal(normaliser('Événement\\Clé.PHP'), 'evenement/cle.php');
+  assert.equal(normaliser(null), '');
+});
+
+test('une requête vide ou blanche ne donne rien', () => {
+  const idx = indexer({ elements: [el('a', 'a.php')] });
+  assert.deepEqual(chercher(idx, ''), { resultats: [], total: 0 });
+  assert.deepEqual(chercher(idx, '   '), { resultats: [], total: 0 });
+});
+
+test('insensible à la casse et aux accents, dans les deux sens', () => {
+  const idx = indexer({ elements: [el('a', 'Facturé.php'), el('b', 'facture_ligne.php')] });
+  assert.deepEqual(noms(chercher(idx, 'FACTURE')), ['Facturé.php', 'facture_ligne.php']);
+  assert.deepEqual(noms(chercher(idx, 'facturé')), ['Facturé.php', 'facture_ligne.php']);
+});
+
+test('identique, puis préfixe, puis début de mot, puis milieu, puis chemin seul', () => {
+  const idx = indexer({ elements: [
+    el('m', 'Commande.php', { path: 'src/user/Commande.php' }),
+    el('c', 'superuser.php'),
+    el('w', 'admin_user.php'),
+    el('p', 'UserService.php'),
+    el('x', 'user'),
+  ] });
+  assert.deepEqual(noms(chercher(idx, 'user')), ['user', 'UserService.php', 'admin_user.php', 'superuser.php', 'Commande.php']);
+});
+
+test('à rang égal : le nom le plus court, puis l’ordre alphabétique, puis le chemin', () => {
+  const idx = indexer({ elements: [el('1', 'index.php', { path: 'b/index.php' }), el('2', 'indexer.php'), el('3', 'index.php', { path: 'a/index.php' }), el('4', 'indexa.php')] });
+  assert.deepEqual(chercher(idx, 'ind').resultats.map((x) => x.id), ['3', '1', '4', '2']);
+});
+
+test('le chemin se cherche aussi, barre oblique comprise', () => {
+  const idx = indexer({ elements: [el('a', 'base.py', { path: 'django\\views\\generic\\base.py' }), el('b', 'base.py', { path: 'django/db/base.py' })] });
+  assert.deepEqual(chercher(idx, 'views/generic').resultats.map((x) => x.id), ['a']);
+});
+
+test('plusieurs mots : chacun doit se trouver dans le nom ou le chemin', () => {
+  const idx = indexer({ elements: [el('a', 'csrf.py', { path: 'django/views/csrf.py' }), el('b', 'csrf.py', { path: 'django/middleware/csrf.py' })] });
+  assert.deepEqual(chercher(idx, 'views csrf').resultats.map((x) => x.id), ['a']);
+  assert.equal(chercher(idx, 'views  absent').total, 0);
+});
+
+test('une table se trouve par son nom, avec son genre', () => {
+  const m = generateDemo();
+  const table = m.elements.find((e) => e.kind === 'table');
+  const r = chercher(indexer(m), table.name);
+  assert.equal(r.resultats[0].id, table.id);
+  assert.equal(r.resultats[0].genre, 'table');
+  assert.equal(r.resultats[0].batiment, table.id);
+});
+
+test('au plus 20 résultats, le total dit combien correspondent', () => {
+  const elements = Array.from({ length: 57 }, (_, i) => el('e' + i, `page${i}.php`));
+  const r = chercher(indexer({ elements }), 'page');
+  assert.equal(r.resultats.length, 20);
+  assert.equal(r.total, 57);
+  assert.equal(chercher(indexer({ elements }), 'page', 5).resultats.length, 5);
+});
+
+test('un fichier d’un bâtiment regroupé se trouve et mène à son bâtiment', () => {
+  const elements = [{ id: 'coeur', name: 'index.php', kind: 'entry', layer: 'interface', module: '*' }];
+  for (let i = 0; i < 500; i++) elements.push(el('f' + i, `fichier${i}.php`, { path: `app/m${i % 3}/fichier${i}.php`, module: 'm' + (i % 3) }));
+  elements.push(el('rare', 'Introuvable.php', { path: 'app/m1/Introuvable.php', module: 'm1' }));
+  const m = regrouper({ elements, links: [] });
+  assert.ok(m.regroupement, 'le modèle doit être regroupé');
+  const idx = indexer(m);
+  assert.equal(idx.length, elements.length, 'chaque fichier est une entrée, aucun bâtiment regroupé');
+  const [r] = chercher(idx, 'introuvable').resultats;
+  assert.equal(r.id, 'rare');
+  const bati = m.elements.find((b) => b.id === r.batiment);
+  assert.ok(bati.membres.some((x) => x.id === 'rare'));
+  assert.equal(r.dans, bati.name);
+  assert.equal(r.module, 'm1');
+});
+
+test('une entrée qui n’est pas un élément est ignorée', () => {
+  assert.equal(indexer({ elements: [null, 3, 'x', el('a', 'a.php')] }).length, 1);
+  assert.deepEqual(indexer({}), []);
+});
