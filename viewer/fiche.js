@@ -43,13 +43,19 @@ export function lignesDe(e) {
 // Contenu d'un bâtiment regroupé, dans l'ordre des chemins : [{ nom, chemin, detail }] ; au-delà de
 // `max`, `reste` dit combien ne sont pas listés. Un module d'origine différent du secteur est rappelé
 // (secteur « autres modules »). Liste vide pour un bâtiment d'un seul élément.
-export function membresDe(e, max = 200) {
+// `cherche` (id d'un membre, venu de la recherche par nom) marque ce fichier (`cherche: true`) ;
+// s'il tombe au-delà des `max` listés, il prend la tête de la liste pour rester visible.
+export function membresDe(e, max = 200, cherche = null) {
   const membres = Array.isArray(e?.membres) ? e.membres : [];
   const unite = e?.kind === 'table' ? 'colonnes' : 'lignes';
-  const liste = membres.slice(0, max).map((m) => ({
+  let choisis = membres.slice(0, max);
+  const rang = cherche == null ? -1 : membres.findIndex((m) => m.id === cherche);
+  if (rang >= max && max > 0) choisis = [membres[rang], ...choisis.slice(0, max - 1)];
+  const liste = choisis.map((m) => ({
     nom: m.name || m.id || '',
     chemin: m.path || '',
     detail: [Number.isFinite(m.lines) ? `${nombre(m.lines)} ${unite}` : '', m.module && m.module !== e.module ? m.module : ''].filter(Boolean).join(' · '),
+    cherche: rang >= 0 && m === membres[rang],
   }));
   return { liste, reste: Math.max(0, membres.length - liste.length) };
 }

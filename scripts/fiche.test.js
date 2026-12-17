@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateDemo } from '../demo/generate-demo.js';
-import { COUCHES, NOMS, NOMS_LIEN, lignesDe, liensDe, traitsDe } from '../viewer/fiche.js';
+import { COUCHES, NOMS, NOMS_LIEN, lignesDe, liensDe, membresDe, traitsDe } from '../viewer/fiche.js';
 
 const element = (m, nom) => m.elements.find((e) => e.name === nom);
 
@@ -65,4 +65,19 @@ test('les traits se lisent en français, les clés inconnues et les valeurs null
   const attendus = ['12' + String.fromCharCode(0x202F) + '000 méthodes', '3 appels externes'];
   assert.deepEqual(traitsDe(e), attendus);
   assert.deepEqual(traitsDe({ kind: 'page' }), []);
+});
+
+test('le fichier cherché ressort dans le contenu, même au-delà des fichiers listés', () => {
+  const e = { kind: 'file', module: 'app', membres: Array.from({ length: 5 }, (_, i) => ({ id: 'f' + i, name: 'f' + i + '.php', path: 'app/f' + i + '.php', lines: 10, module: 'app' })) };
+  const sans = membresDe(e, 3);
+  assert.deepEqual(sans.liste.map((m) => m.nom), ['f0.php', 'f1.php', 'f2.php']);
+  assert.ok(sans.liste.every((m) => !m.cherche));
+  assert.equal(sans.reste, 2);
+  const dedans = membresDe(e, 3, 'f1');
+  assert.deepEqual(dedans.liste.map((m) => m.cherche), [false, true, false]);
+  const dehors = membresDe(e, 3, 'f4');
+  assert.deepEqual(dehors.liste.map((m) => m.nom), ['f4.php', 'f0.php', 'f1.php']);
+  assert.equal(dehors.liste[0].cherche, true);
+  assert.equal(dehors.reste, 2);
+  assert.ok(membresDe(e, 3, 'inconnu').liste.every((m) => !m.cherche));
 });

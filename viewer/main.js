@@ -276,14 +276,15 @@ function listeLiens(titre, liste, parId) {
   return noeud('section', h3, ul);
 }
 // Contenu d'un bâtiment regroupé : ses fichiers, en texte (ils n'ont pas de bâtiment à eux).
-function listeMembres(e) {
-  const { liste, reste } = membresDe(e);
+// `cherche` : fichier trouvé par la recherche, teinté (classe « cherche ») et ramené à l'écran.
+function listeMembres(e, cherche) {
+  const { liste, reste } = membresDe(e, 200, cherche);
   if (!liste.length) return null;
-  const ul = noeud('ul', {}, liste.map((m) => noeud('li', { className: 'membre', title: m.chemin }, noeud('b', m.nom), m.detail ? noeud('small', m.detail) : null)));
+  const ul = noeud('ul', {}, liste.map((m) => noeud('li', { className: m.cherche ? 'membre cherche' : 'membre', title: m.chemin }, noeud('b', m.nom), m.detail ? noeud('small', m.detail) : null)));
   return noeud('section', noeud('h3', 'Contenu', noeud('span', e.membres.length.toLocaleString('fr-FR'))), ul,
     reste ? noeud('p', { className: 'aucun' }, `… et ${reste.toLocaleString('fr-FR')} de plus.`) : null);
 }
-function remplirFiche(e, liens, parId) {
+function remplirFiche(e, liens, parId, cherche) {
   const fermer = bouton('fermer', '×'); fermer.title = 'Fermer (Échap)'; fermer.setAttribute('aria-label', 'Fermer la fiche');
   const dl = document.createElement('dl');
   for (const [libelle, valeur] of lignesDe(e)) dl.append(noeud('dt', libelle), noeud('dd', valeur));
@@ -295,7 +296,7 @@ function remplirFiche(e, liens, parId) {
     dl,
     noeud('p', { className: 'traits' }, traitsDe(e).map((t) => noeud('span', t))),
     voir,
-    listeMembres(e),
+    listeMembres(e, cherche),
     listeLiens('Il utilise', liens.sortants, parId),
     listeLiens('Utilisé par', liens.entrants, parId),
   ].filter(Boolean));
@@ -308,13 +309,16 @@ function deselectionner() {
   surligner(selection.id, false); selection = null;
   fiche.hidden = true; fiche.replaceChildren();
 }
-function selectionner(e) {
-  if (!e || (selection && selection.id === e.id)) return;
+// `cherche` : id d'un fichier du bâtiment regroupé, à faire ressortir dans « Contenu » (recherche par nom).
+// Le même bâtiment déjà ouvert ne se reconstruit que si le fichier cherché change.
+function selectionner(e, cherche = null) {
+  if (!e || (selection && selection.id === e.id && !cherche)) return;
   deselectionner();
   selection = e; surligner(e.id, true);
-  remplirFiche(e, liensDe(model, e.id), parId);
+  remplirFiche(e, liensDe(model, e.id), parId, cherche);
   fiche.hidden = false;
   masquerInfo();
+  fiche.querySelector('.membre.cherche')?.scrollIntoView({ block: 'nearest' });
 }
 
 // « Voir » : cadre le bâtiment sélectionné (ou celui qu'on nomme) en gardant la direction de la vue.
@@ -391,7 +395,7 @@ function choisir(n) {
   const r = trouves[n], e = r && parId.get(r.batiment);
   if (!e) return;
   fermerResultats(); champ.blur();
-  selectionner(e); cadrer(e);
+  selectionner(e, r.id !== e.id ? r.id : null); cadrer(e);
 }
 champ.addEventListener('input', afficherResultats);
 champ.addEventListener('focus', () => { if (champ.value.trim()) afficherResultats(); });
