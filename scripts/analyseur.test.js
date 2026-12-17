@@ -233,6 +233,23 @@ def test_total():
   assert.deepEqual(e.citations, [['items', 1, 0, 0]]);
 });
 
+test('Python : « _ » dans les noms de module, imports multiples, docstrings ignorées', () => {
+  const e = extraire('py', `"""Exemple :
+>>> from django.contrib.gis.utils import ogrinspect
+import faux_module
+rf.get('/hello/')
+"""
+import django.core.checks.async_checks
+import os_2, sys as s, mon_paquet.sous_module as m
+from django.utils.module_loading import import_string
+@app.get('/vraie/')
+def vue():
+    return "@app.route('/pas_une_route/')"
+`);
+  assert.deepEqual(e.imports, ['django.core.checks.async_checks', 'os_2', 'sys', 'mon_paquet.sous_module', 'django.utils.module_loading:import_string']);
+  assert.deepEqual(e.chemins, ['/vraie/']);
+});
+
 test('HTML, CSS, composant à fichier unique', () => {
   const h = extraire('html', `<!doctype html>
 <!-- <p class="x"> -->

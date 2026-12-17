@@ -619,8 +619,10 @@ function extrairePython(texte) {
   const e = { lang: 'py', lignes: compterLignes(texte) };
   // « paquet » pour import, « depuis:noms » pour from (les points d'un import relatif sont conservés).
   const imports = new Set();
-  for (const r of code.matchAll(/^[ \t]*import\s+([\p{L}.\d]+)/gmu)) imports.add(r[1]);
-  for (const r of code.matchAll(/^[ \t]*from\s+([\p{L}.\d]*)\s+import\s+(\([\s\S]*?\)|[^\n(#]+)/gmu)) imports.add(r[1] + ':' + r[2].replace(/[()]/g, '').split(',').map((n) => n.trim().split(/\s+as\s+/)[0]).join(','));
+  // Cherchés dans m (littéraux masqués) : un « >>> from x import y » de docstring n'est pas un import.
+  // « import a, b as c » relève a et b ; « _ » fait partie des noms (async_checks, module_loading).
+  for (const r of m.matchAll(/^[ \t]*import\s+([\p{L}\p{N}_.]+(?:\s+as\s+[\p{L}\p{N}_]+)?(?:[ \t]*,[ \t]*[\p{L}\p{N}_.]+(?:\s+as\s+[\p{L}\p{N}_]+)?)*)/gmu)) for (const n of r[1].split(',')) imports.add(n.trim().split(/\s+as\s+/)[0]);
+  for (const r of m.matchAll(/^[ \t]*from\s+([\p{L}\p{N}_.]*)\s+import\s+(\([\s\S]*?\)|[^\n(#]+)/gmu)) imports.add(r[1] + ':' + r[2].replace(/[()]/g, '').split(',').map((n) => n.trim().split(/\s+as\s+/)[0]).join(','));
   let classes = 0, methodes = 0, fonctions = 0;
   const pile = [];
   for (const r of m.matchAll(/^([ \t]*)(?:async\s+)?(class|def)\s+([\p{L}_][\w\u0080-\uFFFF]*)/gmu)) {
@@ -629,7 +631,8 @@ function extrairePython(texte) {
     if (r[2] === 'class') { classes++; pile.push(indentation); } else if (pile.length) methodes++; else fonctions++;
   }
   const chemins = new Set();
-  for (const r of code.matchAll(/(?<!\b(?:requests|httpx|aiohttp|client|api|session)\.)\b(?:route|get|post|put|patch|delete|add_url_rule)\s*\(\s*(['"])(\/[^'"]*)\1/g)) chemins.add(r[2]);
+  // L'appel lui-même doit être hors littéral (m garde les positions) : « rf.get('/x/') » d'une docstring n'est pas une route.
+  for (const r of code.matchAll(/(?<!\b(?:requests|httpx|aiohttp|client|api|session)\.)\b(route|get|post|put|patch|delete|add_url_rule)\s*\(\s*(['"])(\/[^'"]*)\2/g)) if (m.startsWith(r[1], r.index)) chemins.add(r[3]);
   // Django : les chemins de urlpatterns ne commencent pas par une barre oblique.
   if (/\burlpatterns\b/.test(code)) for (const r of code.matchAll(/\bpath\s*\(\s*r?(['"])([^'"]*)\1/g)) if (r[2]) chemins.add('/' + r[2].replace(/^\/+|\/+$/g, ''));
   e.classes = classes; e.methodes = methodes; e.fonctions = fonctions;
