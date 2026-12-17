@@ -44,7 +44,15 @@ Projet « waferscape » : 26 fichiers, 0 table, 43 liens (51 ms).
 - The analysis is cached in `.waferscape-cache/` inside the analysed project: add that folder to its `.gitignore`, or run with `--no-cache`.
 - The folder is analysed again at each page load, reading only the files that changed.
 
-`npx waferscape <folder>` arrives with the packaging (roadmap, step 4).
+The npm package is ready but not published yet: `npx waferscape <folder>` will work once it is on the registry. Until then, a packed copy runs from any folder:
+
+```bash
+npm pack                                  # in the clone: waferscape-<version>.tgz
+npm install path/to/waferscape-<version>.tgz   # in another folder
+npx waferscape path/to/your-project
+```
+
+The package ships the analyzer, the viewer and its textures, not the [local GLB models](docs/modeles.md): an installed copy always draws procedural buildings.
 
 ### Options
 
@@ -114,7 +122,7 @@ npm test        # tests only
 1. Visual prototype on synthetic data ← done (PBR maps, studio HDRI and [optional local GLB models](docs/modeles.md))
 2. Generic analyzer (PHP, JS/TS, Python, SQL schemas) and model format ← done: [map your own project](#map-your-own-project)
 3. Full viewer: selection and details, grouped buildings for large projects ← done ([in the viewer](#in-the-viewer)); search, database quarter, live flows ← next
-4. Packaging: `npx waferscape <folder>`
+4. Packaging: `npx waferscape <folder>` ← package ready ([packed copy](#map-your-own-project)), publication on npm next
 5. Integrations
 
 ## License

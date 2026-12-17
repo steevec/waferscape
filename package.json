@@ -19,6 +19,22 @@
     "3d"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/steevec/waferscape.git"
+  },
+  "homepage": "https://github.com/steevec/waferscape#readme",
+  "bugs": {
+    "url": "https://github.com/steevec/waferscape/issues"
+  },
+  "files": [
+    "bin/",
+    "analyzer/",
+    "demo/",
+    "viewer/",
+    "!viewer/models/",
+    "docs/*.md"
+  ],
   "engines": {
     "node": ">=18"
   },
