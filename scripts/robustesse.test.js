@@ -86,7 +86,7 @@ test('disposition : `complexity` et `lines` absentes, traits non numériques, en
 
 test('disposition : la démo (graine 7) place chacun de ses éléments, anneaux et secteurs compris', () => {
   const model = generateDemo({ seed: 7 });
-  assert.equal(model.elements.length, 158);
+  assert.equal(model.elements.length, 166);
   const L = verifier(model);
   assert.deepEqual(L.rings.map((g) => g.layer), COUCHES);
   assert.deepEqual(L.sectors.map((s) => s.module), model.modules);

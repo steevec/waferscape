@@ -14,11 +14,53 @@ Ces fichiers locaux sont exclus de Git.
 Utilise des maillages statiques, axe Y vers le haut, avec une texture de couleur
 intégrée. La visionneuse centre chaque pièce, pose sa base sur le socle et adapte
 sa plus grande dimension horizontale à la taille du bâtiment, sans déformation.
-Elle partage les géométries entre exemplaires. Le nombre de triangles à dessiner
-augmente avec le nombre d’exemplaires.
+Un long fichier étire la pièce en hauteur (×0,75 jusqu’à 150 lignes, ×1 à 300,
+×1,35 à partir de 790). Si le bâtiment a une cour (voir plus bas), la pièce
+rétrécit de deux bandes. Elle partage ses géométries entre exemplaires. Le nombre
+de triangles à dessiner augmente avec le nombre d’exemplaires.
 
 Une pièce absente ou illisible garde son bâtiment procédural. Pour comparer à
 cadrage identique, ouvre `/?vue=proche` puis `/?vue=proche&modeles=0`.
+
+## Annexes : ce que disent la cour et le toit
+
+Chaque bâtiment porte les équipements que réclame son code, qu’il soit une pièce
+3D ou un bâtiment procédural (`viewer/annexes.js`). Leur nombre suit la mesure :
+plus il y en a, plus le trait est marqué. Leurs voyants prennent la couleur du
+lien qui correspond (SQL, HTTP, clés étrangères) ou celle du genre.
+
+| Équipement | Il dit que le fichier… | Où | Combien |
+|---|---|---|---|
+| Cuves (réservoirs blancs) | parle SQL (classe, modèle), ou est une table de 10 000 lignes ou plus | cour | une dès la première requête, une de plus par palier de ×4 (quatre au plus) ; une à trois pour le volume |
+| Conduits | a quatre requêtes SQL ou plus (classe) | cour | un à trois |
+| Silos (trois cellules) | cite des tables (modèle) | cour | un par table, trois au plus |
+| Parabole | fait des requêtes réseau (page, composant) | toit, ou cour | une, deux dès quatre |
+| Pylône | appelle dehors (classe) | toit | une, deux dès quatre appels |
+| Capteurs | touche au DOM, ou lit des événements (composant) | cour, devant | un à trois, plus un pour les événements |
+| Bornes | expose des routes, ou une table a des clés étrangères | cour, devant | une à quatre chacune |
+| Balises | contient des tests | cour, devant | une, deux dès vingt tests |
+| Panneaux lumineux | est une feuille de style | cour, devant | un, deux dès 350 lignes |
+| Cheminées | est un fichier de fonctions | toit | une, deux dès dix fonctions |
+| Climatiseuses | est complexe (0,5 ou plus) ou compte huit méthodes ou plus | toit | une à trois |
+
+- **Cour** : un bâtiment qui a des équipements de cour monte sur un socle gris,
+  plus large que lui. Plus le fichier est complexe, plus le socle est haut. Une
+  fois sur deux le bâtiment se colle à l’arrière de la parcelle et la cour
+  s’étale devant, côté rue ; sinon elle fait le tour.
+- **Toit** : les équipements de toit se posent sur les parties bien horizontales
+  de la pièce. Ceux qui ne tiennent pas descendent dans la cour. Sur un composant
+  procédural (banc de mémoire, sans toit libre), tout va en cour. Sur une page
+  aussi : c’est une puce (à capot, ou sur son cadre avec une pièce 3D), elle
+  reste à découvert et ses paraboles comme ses climatiseuses l’entourent.
+- **Limites** : sept au plus en cour, quatre au plus sur le toit. Au-delà, le
+  surplus n’est pas dessiné.
+- **Coût** : les équipements d’une même sorte et d’une même couleur se dessinent
+  en un seul appel, pour toute la ville.
+- **Survol et clic** sur un équipement : ils visent le bâtiment qui le porte. La
+  fiche ouverte embrase ses équipements avec lui.
+
+Ces équipements sont dessinés par la visionneuse, pas contenus dans les pièces :
+une pièce n’a pas besoin de les prévoir.
 
 ## Variantes liées au code
 
@@ -29,6 +71,22 @@ Le serveur cherche d’abord `viewer/models/<nom>.glb`, puis
 `assets-src/variantes/<nom>/<nom>_trellis.glb`. Recharge la page après une
 génération. Sans variante exploitable, le modèle générique reste disponible,
 puis la géométrie procédurale. Les pièces ne sont pas incluses dans Git.
+
+Deux rôles sans pièce propre ont reçu leur règle le 17/12/2026, en attente
+de leur modèle :
+
+| Pièce | Élément représenté | Mesure déterminante |
+|---|---|---|
+| `functions_script` | Fichier de fonctions sans aucune : gabarit, script, configuration | `functions` à 0 |
+| `class_plain` | Classe simple, sans SQL ni appel externe | moins de 12 méthodes |
+
+Ce sont les deux les plus fréquents des vrais projets : sur dix d’entre eux,
+33 165 fichiers sans fonction et 3 728 classes simples. En attendant leur
+modèle, le premier garde son bâtiment procédural et la seconde le radiateur
+de `class.glb` (78 763 triangles, la pièce la plus lourde). Le jour où leur
+GLB arrive dans `assets-src/variantes/`, la ville le prend toute seule, sans
+autre changement. L’entrée du projet (le cœur du wafer) n’a pas de pièce :
+c’est un disque dont la taille suit le projet, il reste procédural.
 
 Sur le bord de chaque secteur, une barre bleue représente un lien entrant
 et une barre ambre un lien sortant entre modules, jusqu’à huit par sens.

@@ -14,7 +14,8 @@
 //    module a des bâtiments plus gros, pas seulement plus nombreux. Avec une taille de paquet égale
 //    partout (premier essai, 17/12/2026), le dossier racine de kanboard (811 fichiers) prenait 103
 //    bâtiments sur 274 (52 désormais), imposait la profondeur des anneaux à tous les secteurs et laissait le wafer vide.
-// Un projet sous le seuil (la démo : 158 éléments, express : 154) est rendu tel quel, même objet.
+// Un projet sous le seuil est rendu tel quel, même objet. La démo : 166 éléments depuis le 17/12/2026
+// (158 avant ses huit fichiers de configuration) ; express : 154.
 //
 // Un bâtiment regroupé : id « groupe:N », nom = dossier commun et nombre de fichiers, lignes et
 // traits additionnés, complexité = la plus forte de ses fichiers (le fichier le plus complexe ne doit

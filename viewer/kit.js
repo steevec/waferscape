@@ -1,108 +1,64 @@
-// Kit de pièces procédural : chaque genre d'élément a son bâtiment, assemblé à partir de primitives
-// (blocs biseautés, profils de révolution, tores, sphères). Tout ce qui varie vient de l'élément :
-//   - l'emprise et la hauteur suivent la taille du fichier ou de la table ;
-//   - le nombre de modules (aérations, panneaux, tuyaux, antennes) suit la complexité ;
-//   - certains modules signalent un trait précis du code (SQL -> cuves, routes -> antenne, tests -> turbine).
+// Kit de bâtiments. Avec une pièce 3D (viewer/models), le bâtiment est la pièce posée sur un socle,
+// étirée en hauteur selon la taille du fichier, avec ses annexes dans la cour et sur le toit ; sans
+// pièce (paquet npm, ?modeles=0), il est assemblé à partir de primitives (primitives.js).
+// Tout ce qui varie vient de l'élément :
+//   - l'emprise suit la taille du fichier ou de la table ; l'épaisseur du socle suit la complexité ;
+//   - les annexes (annexes.js) disent ce que fait le code : SQL, réseau, routes, tests… ;
+//   - le nombre de modules (aérations, panneaux, tuyaux, antennes) suit la complexité.
 // Le tirage est déterministe (graine = identifiant) : un même code redonne toujours le même bâtiment.
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ACCENT, niveauDe } from './materials.js';
 import { profile } from './variants.js';
 import { completer } from './layout.js';
+import { Builder, seeded } from './primitives.js';
+import { TYPES, annexesDe, developper, placeCour } from './annexes.js';
 
-export function seeded(str) {
-  let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
-  let s = h >>> 0;
-  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
+export { Builder, seeded } from './primitives.js';
 
-// Coordonnées de texture « boîte » en unités du monde : les joints gardent la même taille sur un
-// petit pavillon et sur une tour, au lieu d'être étirés face par face.
-// parFace : géométrie non indexée, la projection est choisie par triangle (normale de la face).
-const _fa = new THREE.Vector3(), _fb = new THREE.Vector3(), _fc = new THREE.Vector3();
-function boxUV(geo, tile = 9, parFace = false) {
-  const p = geo.attributes.position, n = geo.attributes.normal; const uv = new Float32Array(p.count * 2);
-  for (let i = 0; i < p.count; i++) {
-    if (parFace && i % 3 === 0) { _fa.fromBufferAttribute(p, i); _fb.fromBufferAttribute(p, i + 1).sub(_fa); _fc.fromBufferAttribute(p, i + 2).sub(_fa); _fb.cross(_fc).normalize(); }
-    const ax = Math.abs(parFace ? _fb.x : n.getX(i)), ay = Math.abs(parFace ? _fb.y : n.getY(i)), az = Math.abs(parFace ? _fb.z : n.getZ(i));
-    let u, v;
-    if (ay >= ax && ay >= az) { u = p.getX(i); v = p.getZ(i); } else if (ax >= az) { u = p.getZ(i); v = p.getY(i); } else { u = p.getX(i); v = p.getY(i); }
-    uv[i * 2] = u / tile; uv[i * 2 + 1] = v / tile;
-  }
-  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  return geo;
-}
+const entre = (v, a, b) => Math.min(b, Math.max(a, v));
 
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
-
-// Accumule des géométries par matière, puis les fusionne : un bâtiment = quelques maillages.
-export class Builder {
-  constructor() { this.parts = new Map(); }
-  add(mat, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
-    _e.set(rx, ry, rz); _q.setFromEuler(_e); _p.set(x, y, z); _m.compose(_p, _q, _s);
-    const g = (geo.index ? geo.toNonIndexed() : geo); g.applyMatrix4(_m);
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
-    if (!this.parts.has(mat)) this.parts.set(mat, []);
-    this.parts.get(mat).push(g);
-    return this;
+// Petits modules posés sur un toit rectangulaire (w × d, base à o.y, centré à o.x et o.z, échelle o.k) :
+// leur nombre dit la complexité. Les annexes que le code réclame (M.toit, annexes.js) prennent d'abord une
+// place, en ligne depuis le bord arrière du toit, tournées vers +x ; les modules aléatoires se partagent le
+// reste. Celles qui ne tiennent pas restent dans la liste : buildElement les posera dans la cour.
+function roofModules(b, M, r, n, w, d, o, accent) {
+  // sens = −1 pour les rangées du fond, dont la face visible est du côté −x (voir buildElement).
+  const sens = M.sens || 1, ox = o.x || 0, k0 = o.k ?? entre(w / 5, 0.4, 1.1);
+  let x0 = -w / 2;
+  while (M.toit && M.toit.length) {
+    const a = M.toit[0], t = TYPES[a.type];
+    const k = Math.min(k0, (x0 + w - 0.1) / t.w, (d * 0.7) / t.p) * (0.85 + 0.3 * r());
+    if (k < 0.3) break;
+    // L'annexe n'est pas fondue dans la géométrie du bâtiment : elle se pose en instance comme les autres
+    // (buildElement), dans le repère du bâtiment, d'où le décalage de l'origine du constructeur. Fondue,
+    // elle ajoutait jusqu'à six matières par bâtiment : +638 appels de dessin par image sans les pièces
+    // (démo, 17/12/2026).
+    const dec = b.decalage || [0, 0, 0];
+    M.poses.push({ type: a.type, coul: a.coul, x: dec[0] + ox + sens * (x0 + 0.04 + (t.w * k) / 2), y: dec[1] + o.y, z: dec[2] + (o.z || 0), ry: sens < 0 ? Math.PI : 0, k });
+    x0 += t.w * k + 0.1;
+    M.toit.shift();
   }
-  // Bloc biseauté posé sur y (y = base du bloc).
-  box(mat, w, h, d, x, y, z, ry = 0, bevel = 0.12) {
-    const r = Math.max(0.005, Math.min(bevel, w / 2.2, h / 2.2, d / 2.2));
-    return this.add(mat, boxUV(new RoundedBoxGeometry(w, h, d, 2, r)), x, y + h / 2, z, 0, ry, 0);
-  }
-  // Pavé net (lumières, fentes) : moins de sommets qu'un bloc biseauté.
-  slab(mat, w, h, d, x, y, z, ry = 0) { return this.add(mat, new THREE.BoxGeometry(w, h, d), x, y + h / 2, z, 0, ry, 0); }
-  cyl(mat, rt, rb, h, x, y, z, seg = 28, rx = 0, rz = 0) { return this.add(mat, boxUV(new THREE.CylinderGeometry(rt, rb, h, seg)), x, y + h / 2, z, rx, 0, rz); }
-  // Normales de face : lissées sur le profil, elles s'interpolaient en dents de scie sur les
-  // grands disques plats (triangles en éventail jusqu'au centre).
-  // Le profil doit tourner dans le sens trigonométrique (r, y) pour que les faces regardent dehors ;
-  // un profil parcouru à l'envers est retourné (sinon on voit l'intérieur, et le fond se bat avec le sol).
-  lathe(mat, pts, x, y, z, seg = 48) {
-    let aire = 0; for (let i = 0; i < pts.length; i++) { const [r0, y0] = pts[i], [r1, y1] = pts[(i + 1) % pts.length]; aire += r0 * y1 - r1 * y0; }
-    if (aire < 0) pts = [...pts].reverse();
-    const g = new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), seg).toNonIndexed(); g.computeVertexNormals();
-    return this.add(mat, boxUV(g, 9, true), x, y, z);
-  }
-  ring(mat, R, tube, x, y, z, seg = 64) { return this.add(mat, new THREE.TorusGeometry(R, tube, 8, seg), x, y, z, Math.PI / 2, 0, 0); }
-  sphere(mat, r, x, y, z, half = false) { return this.add(mat, new THREE.SphereGeometry(r, 32, 16, 0, Math.PI * 2, 0, half ? Math.PI / 2 : Math.PI), x, y, z); }
-  build(owner) {
-    const group = new THREE.Group();
-    for (const [mat, geos] of this.parts) {
-      const mesh = new THREE.Mesh(mergeGeometries(geos, false), mat);
-      const emissive = !mat.emissiveMap && mat.emissiveIntensity > 0 && mat.emissive && mat.emissive.getHex() !== 0;
-      // La carte d'ombre ignore l'opacité : un verre translucide y laisserait une ombre pleine, comme un panneau.
-      mesh.castShadow = !emissive && !mat.transmission && !mat.transparent; mesh.receiveShadow = !emissive;
-      mesh.userData.owner = owner;
-      group.add(mesh);
-      for (const g of geos) g.dispose();
-    }
-    return group;
-  }
-}
-
-// Petits modules posés sur un toit rectangulaire (w × d à la hauteur y) : leur nombre dit la complexité.
-function roofModules(b, M, r, n, w, d, y, accent) {
+  const libre = w / 2 - x0;
+  if (libre < 0.2) return;
   for (let i = 0; i < n; i++) {
     const kind = r();
-    const sx = w * (0.12 + r() * 0.22), sz = d * (0.12 + r() * 0.22);
-    const x = (r() - 0.5) * (w - sx) * 0.85, z = (r() - 0.5) * (d - sz) * 0.85;
+    const sx = Math.min(w * (0.12 + r() * 0.22), libre * 0.9), sz = d * (0.12 + r() * 0.22);
+    const x = ox + sens * ((x0 + w / 2) / 2 + (r() - 0.5) * (libre - sx) * 0.85), z = (o.z || 0) + (r() - 0.5) * (d - sz) * 0.85;
     if (kind < 0.4) { // caisson avec grille
       const h = 0.2 + r() * 0.5;
-      b.box(M.ceramic(), sx, h, sz, x, y, z, 0, 0.05);
-      b.slab(M.dark(), sx * 0.7, 0.03, sz * 0.7, x, y + h, z);
+      b.box(M.ceramic(), sx, h, sz, x, o.y, z, 0, 0.05);
+      b.slab(M.dark(), sx * 0.7, 0.03, sz * 0.7, x, o.y + h, z);
     } else if (kind < 0.65) { // aération ronde
       const rr = Math.min(sx, sz) * 0.4;
-      b.cyl(M.ceramic(), rr, rr * 1.1, 0.25, x, y, z, 20);
-      b.cyl(M.deep(), rr * 0.75, rr * 0.75, 0.03, x, y + 0.25, z, 20);
+      b.cyl(M.ceramic(), rr, rr * 1.1, 0.25, x, o.y, z, 20);
+      b.cyl(M.deep(), rr * 0.75, rr * 0.75, 0.03, x, o.y + 0.25, z, 20);
     } else if (kind < 0.85) { // tuyaux couchés
       const rr = 0.06 + r() * 0.06;
-      b.cyl(M.metal(), rr, rr, sx * 1.4, x, y + rr, z, 10, 0, Math.PI / 2);
-      b.cyl(M.metal(), rr, rr, sx * 1.4, x, y + rr, z + rr * 2.6, 10, 0, Math.PI / 2);
+      b.cyl(M.metal(), rr, rr, sx * 1.4, x, o.y + rr, z, 10, 0, Math.PI / 2);
+      b.cyl(M.metal(), rr, rr, sx * 1.4, x, o.y + rr, z + rr * 2.6, 10, 0, Math.PI / 2);
     } else { // balise lumineuse
-      b.box(M.ceramic(), sx * 0.6, 0.35, sz * 0.6, x, y, z, 0, 0.04);
-      b.slab(M.light(accent), sx * 0.5, 0.05, sz * 0.5, x, y + 0.35, z);
+      b.box(M.ceramic(), sx * 0.6, 0.35, sz * 0.6, x, o.y, z, 0, 0.04);
+      b.slab(M.light(accent), sx * 0.5, 0.05, sz * 0.5, x, o.y + 0.35, z);
     }
   }
 }
@@ -125,6 +81,8 @@ function bladeStack(b, M, e, s, r) {
     b.slab(M.light(a, 0.9), s * 0.06, hj * 0.7, ep * 1.12, s * 0.45, 0.22 + hj * 0.12, z);
     b.slab(M.light(a, 0.6), s * 0.8, 0.04, ep * 0.4, 0, 0.22 + hj, z);
     for (let q = 0; q < 3; q++) b.slab(M.chrome(), 0.12, 0.12, ep * 0.5, -s * 0.3 + q * s * 0.2, 0.22 + hj, z);
+    // L'annexe de toit (pylône d'appels externes) se pose sur la première carte.
+    if (j === 0) roofModules(b, M, r, 0, s * 0.96, ep, { y: 0.22 + hj, z }, a);
   }
 }
 
@@ -153,7 +111,9 @@ function tower(b, M, e, s, r) {
     b.ring(M.light(a, 0.8), rr * 1.02, 0.03, 0, 0.44 + H, 0, 32);
     for (let p = 0; p < 7; p++) { const tp = (p / 7) * Math.PI * 2; b.add(M.metal(), new THREE.BoxGeometry(rr * 0.8, 0.02, rr * 0.25), Math.cos(tp) * rr * 0.45, 0.47 + H, -Math.sin(tp) * rr * 0.45, 0.4, tp, 0); }
   }
-  if ((e.features.externalCalls || 0) > 0) { b.cyl(M.metal(), 0.04, 0.05, 1.0, -s * 0.38, 0.3 + H, -d * 0.38, 8); b.sphere(M.light(a, 1.4), 0.07, -s * 0.38, 1.35 + H, -d * 0.38); }
+  // Appels dehors : pylône en toiture (annexes.js), sur l'arrière des ailettes — au niveau des plus
+  // basses quand elles sont en dents de scie, il ne flotte pas au-dessus des creux.
+  if (M.toit && M.toit.length) roofModules(b, M, r, 0, s * 0.86, d * 0.9, { x: s * 0.05, y: 0.55 + H * (c > 0.55 ? 0.74 : 0.86) }, a);
   return H;
 }
 
@@ -162,6 +122,7 @@ function rack(b, M, e, s, r) {
   const a = ACCENT[e.kind], c = e.complexity;
   const k = 2 + Math.min(5, Math.round((e.features.functions || 4) / 5)), sw = s / k, h = Math.min(3.4, 1.4 + Math.sqrt(e.lines) * 0.11);
   b.box(M.ceramic(a), s * 1.1, 0.3, s * 1.1, 0, 0, 0, 0, 0.1);
+  let premier;
   for (let j = 0; j < k; j++) {
     const z = -s / 2 + sw * (j + 0.5), hj = h * (0.8 + r() * 0.3);
     b.box(M.ceramic(a), s, hj, sw * 0.86, 0, 0.3, z, 0, Math.min(0.18, sw * 0.12));
@@ -170,8 +131,11 @@ function rack(b, M, e, s, r) {
     for (let i = 0; i < fentes; i++) b.slab(M.dark(), 0.06, 0.04, sw * 0.46, s / 2 + 0.06, 0.3 + hj * (0.15 + (0.66 * i) / fentes), z);
     b.slab(M.light(a), 0.05, hj * 0.66, 0.05, s / 2 + 0.07, 0.3 + hj * 0.15, z + sw * 0.3);
     b.box(M.ceramic(a), s * 0.9, 0.18, sw * 0.66, 0, 0.3 + hj, z, 0, 0.05);
-    if (r() < c) roofModules(b, M, r, 1, s * 0.8, sw * 0.6, 0.48 + hj, a);
+    if (j === 0) premier = { y: 0.48 + hj, z };
+    if (r() < c) roofModules(b, M, r, 1, s * 0.8, sw * 0.6, { y: 0.48 + hj, z }, a);
   }
+  // La cheminée d'un fichier peu complexe, restée sans lame, se pose sur la première.
+  if (M.toit && M.toit.length) roofModules(b, M, r, 0, s * 0.8, sw * 0.6, premier, a);
 }
 
 // Accès aux données : composant de carte-mère, bloc plat cerné de broches (une par requête SQL).
@@ -186,7 +150,7 @@ function chip(b, M, e, s, r) {
     const t = -s / 2 + (s * (i + 0.5)) / parCote;
     for (const [x, z] of [[s / 2 + 0.12, t], [-s / 2 - 0.12, t], [t, s / 2 + 0.12], [t, -s / 2 - 0.12]]) b.slab(M.metal(), x === t ? 0.08 : 0.24, 0.1, x === t ? 0.24 : 0.08, x, 0.05, z);
   }
-  roofModules(b, M, r, Math.round(c * 4), s * 0.9, s * 0.9, h, a);
+  roofModules(b, M, r, Math.round(c * 4), s * 0.9, s * 0.9, { y: h }, a);
 }
 
 // Test : turbine — carénage de révolution, pales inclinées, moyeu, anneau lumineux.
@@ -207,9 +171,10 @@ function turbine(b, M, e, s, r) {
 
 const tableLarge = e => e.kind === 'table' && e.features.columns >= 18;
 
-function contacts(b, M, e, s) {
+// Clés étrangères d'une table : un contact métallique au bord de la carte, côté cote (+1 : face +x).
+function contacts(b, M, e, s, cote = 1, y = 0.06) {
   const n = e.features.foreignKeys || 0;
-  for (let k = 0; k < n; k++) b.slab(M.metal(), 0.2, 0.1, 0.14, s / 2, 0.06, s * ((k + 1) / (n + 1) - 0.5));
+  for (let k = 0; k < n; k++) b.slab(M.metal(), 0.2, 0.1, 0.14, (cote * s) / 2, y, s * ((k + 1) / (n + 1) - 0.5));
 }
 
 // Table : cuve de verre sur socle, colonne lumineuse dont la hauteur suit le nombre de lignes.
@@ -229,7 +194,7 @@ function tank(b, M, e, s, r) {
       b.ring(M.light(a, 0.65), rayon, 0.04, x, 0.45, z);
       for (const t of [0, Math.PI / 2]) b.slab(M.dark(), rayon * 1.3, 0.014, 0.04, x, h + 0.34, z, t);
     }
-    contacts(b, M, e, s);
+    contacts(b, M, e, s, M.sens || 1);
     return;
   }
   b.lathe(M.ceramic(a), [[0, 0], [R * 1.28, 0], [R * 1.28, 0.3], [R * 1.12, 0.45], [R * 1.06, 0.62], [0, 0.62]], 0, 0, 0, 40);
@@ -291,7 +256,8 @@ function lidChip(b, M, e, s, r) {
     for (const sg of [1, -1]) b.slab(M.chrome(), 0.08, h * 0.45, 0.14, u, 0.18, sg * (d / 2 + 0.07));
   }
   b.slab(M.light(a, 0.8), 0.04, 0.1, d * 0.7, w / 2 + 0.01, 0.16 + h * 0.3, 0);
-  if ((e.features.fetch || 0) > 3) { b.cyl(M.metal(), 0.04, 0.04, 0.8, -w * 0.32, top, d * 0.28, 8); b.sphere(M.light(a, 1.3), 0.08, -w * 0.32, top + 0.85, d * 0.28); }
+  // Requêtes réseau : paraboles en toiture (annexes.js), sur la partie arrière du capot, hors de l'emblème.
+  roofModules(b, M, r, 0, w * 0.24, d * 0.6, { x: -w * 0.26, y: top, k: entre(w / 4, 0.4, 1.1) }, a);
 }
 
 // Style / gabarit : plaque basse à verrière, la plus lisse de la carte.
@@ -304,7 +270,7 @@ function pavilion(b, M, e, s, r) {
   b.box(M.deep(), w * 0.93, 0.12, d * 0.93, 0, 0.18 + h, 0, 0, 0.03);
   b.slab(M.light(a, 0.8), w * 0.7, 0.05, 0.03, 0, 0.18 + h + 0.04, d * 0.465 + 0.01);
   b.box(M.glass(), w * 0.62, 0.2, d * 0.52, 0, 0.3 + h, 0, 0, 0.05);
-  roofModules(b, M, r, Math.round(c * 4), w * 0.8, d * 0.3, 0.3 + h, a);
+  roofModules(b, M, r, Math.round(c * 4), w * 0.8, d * 0.3, { y: 0.3 + h }, a);
 }
 
 // Interface : rotonde centrale à anneaux concentriques, gorges lumineuses, cœur incandescent.
@@ -434,29 +400,222 @@ export function buildCore(M, e, R) {
 
 const PAR_GENRE = { class: tower, routes: domeStation, functions: rack, model: chip, test: turbine, table: tank, page: pavilion, component: pavilion, style: pavilion };
 
-export function buildElement(M, e, size) {
+// ---- Pièce 3D : socle, hauteur, toit ----------------------------------------------------------------
+
+// Socle du bâtiment : son épaisseur suit la complexité du fichier, de 0,12 (code simple) à 0,72 (code
+// embrouillé). Liserés lumineux de la couleur du genre sur les deux flancs.
+function socle(b, M, e, s) {
+  const H = 0.12 + 0.6 * Math.pow(entre(e.complexity, 0, 1), 1.5);
+  b.box(M.deep(), s, H, s, 0, 0, 0, 0, 0.06);
+  const lis = M.light(ACCENT[e.kind] || '#ffffff');
+  for (const sign of [-1, 1]) b.slab(lis, 0.05, 0.07, s * 0.65, (sign * s) / 2, H / 2 - 0.035, 0);
+  return H;
+}
+
+// Étirement vertical d'une pièce 3D : un long fichier monte. ×0,75 jusqu'à 150 lignes, ×1 à 300,
+// ×1,25 à 600, ×1,35 à partir de 790.
+const etirement = (e) => entre(1 + 0.25 * Math.log2(Math.max(1, e.lines) / 300), 0.75, 1.35);
+
+// Carte des hauteurs d'une pièce 3D, pour poser une annexe sur un toit bien horizontal. Les pièces sont
+// normalisées (parts.js) : plus grande dimension horizontale = 1, base sur y = 0, centrée. La carte
+// est une grille de 40 × 40 cases sur ce carré ; chaque case garde la hauteur la plus haute des faces
+// qui la recouvrent et regardent vers le haut (à 70° de la verticale au plus). Une case sans face
+// (creux, bord de la pièce) vaut TROU : aucune annexe ne s'y pose.
+const CARTES = new WeakMap(), N_CARTE = 40, TROU = -1e6;
+function carteDe(part) {
+  let carte = CARTES.get(part);
+  if (carte) return carte;
+  const h = new Float32Array(N_CARTE * N_CARTE).fill(TROU), N = N_CARTE;
+  for (const mesh of part) {
+    const g = mesh.geometry, pos = g.attributes.position, nor = g.attributes.normal, idx = g.index;
+    const fin = idx ? idx.count : pos.count;
+    for (let i = 0; i + 2 < fin; i += 3) {
+      const ia = idx ? idx.getX(i) : i, ib = idx ? idx.getX(i + 1) : i + 1, ic = idx ? idx.getX(i + 2) : i + 2;
+      const x0 = pos.getX(ia), y0 = pos.getY(ia), z0 = pos.getZ(ia);
+      const x1 = pos.getX(ib), y1 = pos.getY(ib), z1 = pos.getZ(ib);
+      const x2 = pos.getX(ic), y2 = pos.getY(ic), z2 = pos.getZ(ic);
+      const ux = x1 - x0, uy = y1 - y0, uz = z1 - z0, wx = x2 - x0, wy = y2 - y0, wz = z2 - z0;
+      let ny = uz * wx - ux * wz;
+      const norme = Math.hypot(uy * wz - uz * wy, ny, ux * wy - uy * wx);
+      // Un modèle tracé à l'envers (faces visibles côté intérieur) donne une normale vers le bas.
+      if (nor && (nor.getY(ia) + nor.getY(ib) + nor.getY(ic)) * ny < 0) ny = -ny;
+      if (ny < 0.35 * norme) continue;
+      const A2 = ux * wz - uz * wx;
+      if (Math.abs(A2) < 1e-12) continue;
+      const j0 = Math.max(0, Math.floor((Math.min(x0, x1, x2) + 0.5) * N)), j1 = Math.min(N - 1, Math.floor((Math.max(x0, x1, x2) + 0.5) * N));
+      const i0 = Math.max(0, Math.floor((Math.min(z0, z1, z2) + 0.5) * N)), i1 = Math.min(N - 1, Math.floor((Math.max(z0, z1, z2) + 0.5) * N));
+      // Aires signées (×2) des trois sous-triangles formés avec le centre de la case : le point est dans
+      // le triangle si les trois ont le signe de l'aire du triangle, et ce sont ses poids barycentriques.
+      let poses = 0;
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const px = (j + 0.5) / N - 0.5, pz = (i + 0.5) / N - 0.5;
+        const d0 = ux * (pz - z0) - uz * (px - x0), d1 = (x2 - x1) * (pz - z1) - (z2 - z1) * (px - x1), d2 = (x0 - x2) * (pz - z2) - (z0 - z2) * (px - x2);
+        if (A2 > 0 ? d0 < 0 || d1 < 0 || d2 < 0 : d0 > 0 || d1 > 0 || d2 > 0) continue;
+        const y = (d0 * y2 + d1 * y0 + d2 * y1) / A2;
+        if (y > h[i * N + j]) h[i * N + j] = y;
+        poses++;
+      }
+      // Triangle plus fin qu'une case : aucun centre n'est tombé dedans. Sa hauteur va au centre de
+      // gravité si la case est encore un trou (sinon un plat fait de triangles fins resterait vide).
+      if (!poses) {
+        const j = Math.floor(((x0 + x1 + x2) / 3 + 0.5) * N), i = Math.floor(((z0 + z1 + z2) / 3 + 0.5) * N);
+        if (i >= 0 && i < N && j >= 0 && j < N && h[i * N + j] === TROU) h[i * N + j] = (y0 + y1 + y2) / 3;
+      }
+    }
+  }
+  const ordre = [...h.keys()].filter((c) => h[c] !== TROU).sort((a, b) => h[b] - h[a]);
+  carte = { N, h, ordre, fenetres: new Map() };
+  CARTES.set(part, carte);
+  return carte;
+}
+
+// Cherche sur la carte un plat pour une annexe : un carré de demi-côté au moins rh (rayon de son
+// emprise, en unités de la pièce) dont le relief dépasse tol, loin des annexes déjà posées (prises :
+// { x, z, r }). Rend { x, y, z } en unités de la pièce (y = point bas du plat) ou null. Les candidats
+// se prennent par hauteur décroissante depuis un rang tiré au sort : un toit à plusieurs niveaux reçoit
+// son annexe en haut, sans tomber toujours au même coin.
+function platSur(carte, rh, tol, r, prises) {
+  const { N, h, ordre, fenetres } = carte, rho = Math.min(22, Math.ceil(rh * N) + 1);
+  let fen = fenetres.get(rho);
+  if (!fen) {
+    // Min et max glissants d'une fenêtre de 2ρ + 1 cases : en ligne, puis en colonne. Une fenêtre qui
+    // touche un trou ou le bord de la pièce est écartée d'office (min = TROU).
+    const minL = new Float32Array(N * N), maxL = new Float32Array(N * N), min = new Float32Array(N * N), max = new Float32Array(N * N);
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      let lo = Infinity, hi = -Infinity;
+      for (let q = -rho; q <= rho; q++) { const jj = j + q; if (jj < 0 || jj >= N) { lo = TROU; break; } const v = h[i * N + jj]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      minL[i * N + j] = lo; maxL[i * N + j] = lo === TROU ? TROU : hi;
+    }
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      let lo = Infinity, hi = -Infinity;
+      for (let q = -rho; q <= rho; q++) { const ii = i + q; if (ii < 0 || ii >= N) { lo = TROU; break; } const a = minL[ii * N + j], bv = maxL[ii * N + j]; if (a < lo) lo = a; if (bv > hi) hi = bv; }
+      min[i * N + j] = lo; max[i * N + j] = lo === TROU ? TROU : hi;
+    }
+    fen = { min, max }; fenetres.set(rho, fen);
+  }
+  const n = ordre.length, depart = Math.floor(r() * 40);
+  for (let q = 0; q < n; q++) {
+    const c = ordre[(depart + q) % n], bas = fen.min[c];
+    if (bas === TROU || fen.max[c] - bas > tol) continue;
+    const x = ((c % N) + 0.5) / N - 0.5, z = (Math.floor(c / N) + 0.5) / N - 0.5;
+    if (prises.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + rh + 0.02)) continue;
+    return { x, y: bas, z };
+  }
+  return null;
+}
+
+// Bâtiment d'un élément sur une parcelle carrée de côté size, dans son propre repère : +x = face vers
+// l'extérieur de l'anneau (vue de la caméra par défaut pour les rangées du devant), ±z = voisins.
+// cote = −1 pour les rangées du fond, que la caméra voit par leur face −x : la cour et les voyants
+// passent de ce côté.
+// Avec une pièce 3D (viewer/models) : la pièce sur son socle, étirée en hauteur avec la taille du
+// fichier. Sans pièce (paquet npm, ?modeles=0) : bâtiment procédural. Dans les deux cas, les annexes
+// que le code réclame (annexes.js) se posent sur le toit et dans la cour ; posées, elles restent en
+// attente dans groupe.userData.annexes pour la ville, qui les instancie (creerPoseur).
+// Équipement de toit d'une pièce : cherche une surface plane assez grande, hors des emprises déjà
+// prises (poses). Rend la pose dans le repère du bâtiment, ou null : l'annexe ira dans la cour.
+function poseToit(carte, a, { P, cx, H, ky, cote }, rt, poses) {
+  const t = TYPES[a.type], k = entre(P / 5, 0.4, 1.1) * (0.85 + 0.3 * rt()), rh = (Math.hypot(t.w, t.p) / 2) * (k / P);
+  // L'annexe peut s'enfoncer d'un quart de sa hauteur : un toit légèrement bombé la reçoit quand même.
+  const spot = platSur(carte, rh, (0.25 * t.h * k) / (P * ky), rt, poses);
+  if (!spot) return null;
+  poses.push({ x: spot.x, z: spot.z, r: rh });
+  return { ...a, x: cx + spot.x * P, y: H + spot.y * P * ky, z: spot.z * P, ry: (cote < 0 ? Math.PI : 0) + (rt() - 0.5) * 1.2, k };
+}
+
+export function buildElement(M, e, size, cote = 1) {
   e = completer(e); // appels directs (hors disposition) : un élément incomplet reste constructible
-  const b = new Builder(), r = seeded(e.id);
+  const b = new Builder(), r = seeded(e.id), ra = seeded(e.id + ':annexes');
   const { key, base } = profile(e);
   const part = M.parts?.get(key) || M.parts?.get(base);
+  // 7 au plus dans la cour, 4 au plus sur le toit.
+  const demande = annexesDe(e);
+  const cour = developper(demande.filter((a) => a.lieu === 'cour')).slice(0, 7);
+  const toit = developper(demande.filter((a) => a.lieu === 'toit')).slice(0, 4);
+  // Deux bâtiments n'ont pas de toit libre, tout leur équipement va en cour : le banc de mémoire d'un
+  // composant sans pièce, et une page. Une page est une puce — à capot pour le bâtiment procédural,
+  // sur son cadre pour la pièce 3D, où le cadre est au niveau du sol. La parabole se posait en plein
+  // milieu de la puce, sur chaque page qui appelle le réseau, et une climatiseuse y allait aussi une
+  // fois sur deux (vérification du 17/12/2026). Ça tient toujours : une page réclame 3 capteurs et 4
+  // annexes de toit au plus, pour 7 places en cour.
+  if ((!part && e.kind === 'component') || e.kind === 'page') {
+    for (const a of toit) if (cour.length < 7) cour.push(a);
+    toit.length = 0;
+  }
+  // Une cour : le bâtiment rétrécit de deux bandes. Une fois sur deux il se colle à l'arrière de la
+  // parcelle et la cour s'étale devant (façade) ; sinon elle fait le tour (campus).
+  const bande = entre(0.18 * size, 0.45, 1);
+  let P = size, cx = 0, H = 0;
+  const reserver = () => {
+    P = Math.max(0.5, 1 - (2 * bande) / size) * size;
+    cx = ra() >= 0.5 ? (cote * (P - size)) / 2 : 0;
+  };
+  const attentes = [], prises = [];
+  const poserCour = (a) => {
+    const p = placeCour({ s: size, cx, P, H, cote }, a, ra, prises);
+    if (!p) return;
+    attentes.push({ ...a, ...p });
+    prises.push({ x: p.x, z: p.z, hx: p.hx, hz: p.hz });
+  };
   if (part) {
-    b.box(M.deep(), size, 0.12, size, 0, 0, 0, 0, 0.06);
-    for (const sign of [-1, 1]) {
-      b.slab(M.light(ACCENT[e.kind]), 0.05, 0.07, size * 0.65, sign * size / 2, 0.03, 0);
+    H = socle(b, M, e, size);
+    const ky = etirement(e), carte = carteDe(part);
+    let poses = [];
+    for (let essai = 0; ; essai++) {
+      // Premier essai : la cour n'est réservée qu'à ce qui la réclame. Si la pièce n'a pas reçu tout son
+      // équipement de toit, on recommence en la réservant : il se posera au sol. Rien n'est gardé du
+      // premier essai : ses poses étaient prises sur une pièce plus large (17/12/2026, une cheminée
+      // posée deux fois sur la démo).
+      if (essai > 0 || cour.length) reserver();
+      poses = []; attentes.length = 0;
+      const rt = seeded(e.id + ':toit'), tombees = [];
+      for (const a of toit) {
+        const p = poseToit(carte, a, { P, cx, H, ky, cote }, rt, poses);
+        if (p) attentes.push(p); else tombees.push(a);
+      }
+      if (!tombees.length || essai > 0 || cour.length) {
+        for (const a of tombees) if (cour.length < 7) cour.push(a);
+        break;
+      }
     }
-    if (e.kind === 'table') contacts(b, M, e, size);
+    if (e.kind === 'table') {
+      contacts(b, M, e, size, cote, H);
+      const n = e.features.foreignKeys || 0;
+      for (let k = 0; k < n; k++) prises.push({ x: (cote * size) / 2, z: size * ((k + 1) / (n + 1) - 0.5), hx: 0.1, hz: 0.07 });
+    }
+    for (const a of cour) poserCour(a);
     const group = b.build(e);
     for (const template of part) {
+      // Pièce droite (ni miroir ni quart de tour), étirée en hauteur avec la taille du fichier.
       const mesh = template.clone();
-      mesh.scale.setScalar(size);
-      mesh.position.y = 0.12;
+      mesh.scale.set(P, P * ky, P);
+      mesh.position.set(cx, H, 0);
       mesh.userData.owner = e;
       group.add(mesh);
     }
+    if (attentes.length) group.userData.annexes = attentes;
     return group;
   }
-  // La coque de chaque bâtiment prend la texture de son niveau de complexité.
-  const niveau = niveauDe(e.complexity), Me = { ...M, ceramic: (t) => M.ceramic(t, t ? niveau : 1) };
-  (PAR_GENRE[e.kind] || tower)(b, Me, e, size, r);
-  return b.build(e);
+  // Bâtiment procédural : sa coque prend la texture de son niveau de complexité ; ses toits (rack,
+  // chip, pavilion, lidChip, tour de classe) reçoivent les annexes de toit. Celles qui n'ont pas trouvé
+  // de toit descendent dans la cour.
+  const niveau = niveauDe(e.complexity);
+  const Me = { ...M, ceramic: (t) => M.ceramic(t, t ? niveau : 1), toit: [...toit], sens: cote, poses: [] };
+  let taille = size;
+  if (cour.length) {
+    reserver();
+    H = socle(b, M, e, size);
+    b.origine(cx, H, 0);
+    // Le constructeur pose son propre socle, plus large que sa taille ; la station de routes déborde
+    // encore plus (ses douze plots).
+    taille = P / (e.kind === 'routes' ? 1.45 : 1.12);
+  }
+  (PAR_GENRE[e.kind] || tower)(b, Me, e, taille, r);
+  // Ce que les toits du bâtiment ont reçu (roofModules), puis ce qui n'a pas tenu et descend dans la cour.
+  for (const p of Me.poses) attentes.push(p);
+  for (const a of Me.toit) if (cour.length < 7) cour.push(a);
+  for (const a of cour) poserCour(a);
+  const group = b.build(e);
+  if (attentes.length) group.userData.annexes = attentes;
+  return group;
 }

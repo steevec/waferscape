@@ -75,6 +75,16 @@ export function generateDemo({ seed = 7 } = {}) {
   // Quelques dépendances entre modules (le panier appelle le catalogue, etc.).
   const servers = elements.filter((e) => e.layer === 'server' && e.kind === 'class');
   for (let i = 0; i < 10; i++) { const a = pick(servers), b = pick(servers); if (a.module !== b.module) links.push({ from: a.id, to: b.id, kind: 'call' }); }
+  // Un fichier de configuration sans fonction par module (gabarits, scripts : le rôle le plus fréquent
+  // des vrais projets, mesuré le 17/12/2026 sur dix d'entre eux). Ajoutés en fin de liste pour que les
+  // identifiants des autres éléments ne bougent pas, et tirés d'un troisième générateur pour la même
+  // raison que les références.
+  const rs = rng(seed + 2000);
+  for (const m of MODULES) {
+    const routes = elements.find((e) => e.layer === 'server' && e.module === m.name && e.kind === 'routes');
+    const s = add({ name: `${m.name[0].toUpperCase() + m.name.slice(1)}Config.php`, path: `src/server/${m.name}/config.php`, layer: 'server', module: m.name, kind: 'functions', lines: Math.round(30 + rs() * 150), complexity: rs() * 0.3, features: { functions: 0 } });
+    links.push({ from: routes.id, to: s.id, kind: 'call' });
+  }
   // Références relevées par lien (cadence des impulsions) : beaucoup de liens légers, quelques gros. Tirées
   // d'un second générateur pour que la ville elle-même (éléments, liens) reste celle d'avant.
   const rr = rng(seed + 1000);

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { Builder, buildCore, buildElement, substrate, seeded } from './kit.js';
+import { creerPoseur } from './annexes.js';
 import { LINK_COLOR } from './materials.js';
 import { layoutRadial } from './layout.js';
 
@@ -139,17 +140,24 @@ export function buildCity(model, M) {
   // Cœur : l'interface.
   const rotors = [];
   if (L.core) { const c = buildCore(M, L.core, L.R0); city.add(c); pickables.push(...c.children.filter((o) => o.isMesh)); rotors.push(...(c.userData.rotors || [])); }
-  // Bâtiments.
-  const pos = new Map();
+  // Bâtiments, et leurs annexes (annexes.js) : chaque bâtiment laisse les siennes en attente, le poseur
+  // les ramasse et n'en fait qu'un dessin par sorte et couleur.
+  const pos = new Map(), poseur = creerPoseur(M);
   for (const p of L.placed) {
-    const g = buildElement(M, p.e, p.s);
+    // La caméra par défaut (main.js, direction 0,12 / 0,89) voit la face +x des bâtiments du devant et
+    // la face −x de ceux du fond : la cour et les voyants passent du côté vu.
+    const g = buildElement(M, p.e, p.s, p.x * 0.134 + p.z * 0.991 >= 0 ? 1 : -1);
     g.position.set(p.x, 0.46, p.z); g.rotation.y = p.theta;
     // Un bâtiment regroupé (regroupement.js) monte avec le nombre de fichiers qu'il porte : ×1,6 à 4,
     // ×2,4 à 16, plafonné à ×3 — un gros module se voit de loin.
     if (Array.isArray(p.e.membres) && p.e.membres.length > 1) g.scale.y = Math.min(3, 1 + Math.log2(p.e.membres.length) * 0.35);
+    g.updateMatrix();
+    poseur.ajouter(g, p.e);
     city.add(g); pickables.push(...g.children);
     pos.set(p.e.id, p);
   }
+  const annexes = poseur.finir();
+  city.add(annexes.groupe); pickables.push(...annexes.maillages);
   if (L.core) pos.set(L.core.id, { r: 0, theta: 0, x: 0, z: 0, core: true });
 
   // Bus de données : départ radial vers le boulevard le plus proche, arc le long de celui-ci, arrivée radiale.
@@ -179,7 +187,7 @@ export function buildCity(model, M) {
   // Noms des modules au bord du wafer (voir etiquettesModules).
   const etiquettes = etiquettesModules(L);
   city.add(etiquettes.groupe);
-  return { city, pickables, layout: L, radius: Rw, flux, rotors, etiquettes };
+  return { city, pickables, layout: L, radius: Rw, flux, rotors, etiquettes, annexes };
 }
 
 // Étiquettes des noms de modules, au bord du wafer.

@@ -76,7 +76,7 @@ M.parts = await loadParts(params.get('modeles') === '0' ? [] : model.models);
 const rg = model.regroupement;
 document.getElementById('projet').textContent = (model.project?.name || 'Projet sans nom')
   + (rg ? ` · ${rg.elements.toLocaleString('fr-FR')} éléments regroupés en ${rg.batiments.toLocaleString('fr-FR')} bâtiments` : '');
-const { city, pickables, radius, flux, rotors, layout, etiquettes } = buildCity(model, M);
+const { city, pickables, radius, flux, rotors, layout, etiquettes, annexes } = buildCity(model, M);
 // Ce que la disposition n'a pas pu placer ne disparaît pas en silence.
 if (layout.ignores.length) console.warn(`Waferscape : ${layout.ignores.length} élément(s) non placé(s) — ${layout.ignores.join(' ; ')}`);
 scene.add(city);
@@ -192,11 +192,14 @@ const placerInfo = (clientX, clientY) => {
   const y = clientY + 14 + hauteur > innerHeight - MARGE ? clientY - 14 - hauteur : clientY + 14;
   Object.assign(info.style, { left: Math.max(MARGE, x) + 'px', top: Math.max(MARGE, y) + 'px' });
 };
-// Élément sous un point de l'écran, ou null (fond, décor du wafer).
+// Élément sous un point de l'écran, ou null (fond, décor du wafer). Une annexe (maillage instancié,
+// city.js) vise le bâtiment qui la porte : l'impact dit quelle instance est touchée.
+const viseur = (h) => h.object.userData.owner || h.object.userData.annexes?.proprietaires[h.instanceId];
 function vise(clientX, clientY) {
   souris.set((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(souris, camera);
-  return ray.intersectObjects(pickables, false).find((h) => h.object.userData.owner)?.object.userData.owner || null;
+  const h = ray.intersectObjects(pickables, false).find((h) => viseur(h));
+  return h ? viseur(h) : null;
 }
 renderer.domElement.addEventListener('pointermove', (ev) => {
   const e = vise(ev.clientX, ev.clientY);
@@ -243,12 +246,37 @@ const surlignante = (mat) => {
 // carte d'émission avec une intensité de 3,5 à 5 : ce ne sont pas des lumières, elles se surlignent.
 const estLumiere = (mat) => mat.emissiveIntensity > 2 && !mat.emissiveMap;
 const aSurligner = (m) => !Array.isArray(m.material) && m.material.emissive && !estLumiere(m.material);
+// Annexes (annexes.js, city.js) : un dessin par sorte sert tous les bâtiments et prend les matières
+// de la ville, partagées. Leur surbrillance ne peut donc pas les échanger. Chaque matière reçoit une
+// copie au shader complété : l'attribut de instance « embrasement » (annexes.surligner) teinte et
+// allume les seules instances du bâtiment choisi. Même teinte et même émission que lui, et le nombre
+// d'appels de dessin ne bouge pas.
+const embrasantes = new WeakMap();
+const embrasante = (mat) => {
+  let e = embrasantes.get(mat);
+  if (e) return e;
+  const AMBRE = SURBRILLANCE.toArray().map((v) => v.toFixed(4)).join(', ');
+  e = mat.clone();
+  e.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float embrasement;\nvarying float vEmbrasement;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmbrasement = embrasement;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying float vEmbrasement;\nconst vec3 EMBRASE = vec3(${AMBRE});`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, EMBRASE, vEmbrasement);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += EMBRASE * 0.9 * vEmbrasement;');
+  };
+  embrasantes.set(mat, e);
+  return e;
+};
+for (const m of annexes.maillages) if (aSurligner(m)) m.material = embrasante(m.material);
 function surligner(id, oui) {
   for (const m of maillages.get(id) || []) {
     if (!aSurligner(m)) continue;
     if (oui) { m.userData.matiere = m.material; m.material = surlignante(m.material); }
     else if (m.userData.matiere) { m.material = m.userData.matiere; delete m.userData.matiere; }
   }
+  annexes.surligner(id, oui);
 }
 
 // Fiche de l'élément sélectionné (contenu calculé dans fiche.js). Tout est posé nœud par nœud :
@@ -460,7 +488,7 @@ renderer.setAnimationLoop(() => {
   composer.render();
   etiquettes.mettreAJour(camera);
   labels.render(scene, camera);
-  if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, regroupement: model.regroupement || null, modeles: [...M.parts.keys()],
+  if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, regroupement: model.regroupement || null, modeles: [...M.parts.keys()], annexes, camera,
   // Ouverture et cadrage par identifiant (la recherche par nom fait de même depuis son champ).
-  selection: { get id() { return selection?.id ?? null; }, ouvrir: (id) => { const e = parId.get(id); if (e) selectionner(e); return !!e; }, cadrer: (id) => { const e = parId.get(id); if (e) cadrer(e); } } }; }
+  selection: { get id() { return selection?.id ?? null; }, ouvrir: (id) => { const e = parId.get(id); if (e) selectionner(e); return !!e; }, fermer: () => deselectionner(), cadrer: (id) => { const e = parId.get(id); if (e) cadrer(e); } } }; }
 });
