@@ -91,3 +91,13 @@ c’est un disque dont la taille suit le projet, il reste procédural.
 Sur le bord de chaque secteur, une barre bleue représente un lien entrant
 et une barre ambre un lien sortant entre modules, jusqu’à huit par sens.
 Ces compteurs décrivent les dépendances du modèle. La cadence des impulsions suit le nombre de références relevées dans le code pour chaque lien (champ `refs`) : elle est déduite du code, pas mesurée pendant l’exécution.
+
+## Mesurer le coût d’une pièce
+
+Avant d’ajouter une pièce, mesure le rendu de la démo avec et sans les modèles :
+`SANS_VSYNC=1 node scripts/mesure-rendu.js . 0 <dossier de sortie>` écrit
+`mesures-g0.json` (millisecondes par image, appels de dessin, triangles, erreurs
+de console), une vue d’ensemble et un gros plan de chaque variante. Il demande le
+Chrome du poste et le Playwright de Nexa ; il ne fait pas partie du paquet npm.
+Compare des mesures prises dans la même session : les millisecondes varient de
+20 à 30 % selon la charge du poste, pas les appels ni les triangles.
