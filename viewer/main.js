@@ -1,14 +1,15 @@
 // Visionneuse Waferscape : scène, lumière, post-traitement (occlusion ambiante, lueur) et caméra.
 // Paramètres d'adresse : ?q=low (sans occlusion ni ombres douces, pour les machines modestes).
-import * as THREE from 'three';
+// Rendu par WebGPURenderer (three 0.188 a retiré GTAOPass et tout le post-traitement d'occlusion
+// WebGL ; décision de Steeve du 21/12/2026) : WebGPU quand le navigateur l'offre, sinon WebGL 2.
+// Les autres modules importent 'three' : les deux points d'entrée partagent three.core.js, donc les mêmes classes.
+import * as THREE from 'three/webgpu';
+import { pass, mrt, output, normalView, attribute, mix, vec3, vec4, float, materialColor, materialEmissive } from 'three/tsl';
+import { ao as occlusion } from 'three/addons/tsl/display/GTAONode.js';
+import { bloom as lueur } from 'three/addons/tsl/display/BloomNode.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
 import { NOMS, NOMS_LIEN, lignesDe, liensDe, membresDe, traitsDe } from './fiche.js';
@@ -32,7 +33,8 @@ class DemarrageImpossible extends Error {
 const sonde = document.createElement('canvas');
 if (!sonde.getContext('webgl2')) throw new DemarrageImpossible('WAFERSCAPE : WebGL 2 indisponible dans ce navigateur');
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const renderer = new THREE.WebGPURenderer({ antialias: true });
+await renderer.init();
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping;
@@ -155,19 +157,22 @@ controls.target.set(0, -0.15 * radius, 0);
 if (params.get('vue') === 'proche') { camera.position.set(radius * 0.42, radius * 0.38, radius * 0.5); controls.target.set(radius * 0.08, 0, -radius * 0.05); }
 controls.update();
 
-const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
+// Post-traitement : une seule passe de la scène écrit la couleur et les normales (MRT) ; l'occlusion
+// les lit avec la profondeur, puis la lueur, puis le rendu de sortie (AgX, sRGB) du pipeline.
+// L'occlusion assombrit l'image entière comme le faisait GTAOPass (mélange à 1,1), au lieu de
+// n'agir que sur la lumière indirecte : la ville garde le relief de ses cours et de ses socles.
+const pipeline = new THREE.RenderPipeline(renderer);
+const scenePass = pass(scene, camera);
+if (!LOW) scenePass.setMRT(mrt({ output, normal: normalView }));
+let image = scenePass.getTextureNode('output');
 if (!LOW) {
-  const ao = new GTAOPass(scene, camera, innerWidth, innerHeight);
-  ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.4, thickness: 1.5, scale: 1.2, samples: 16 });
-  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
-  ao.blendIntensity = 1.1;
-  composer.addPass(ao);
+  const ao = occlusion(scenePass.getTextureNode('depth'), scenePass.getTextureNode('normal'), camera);
+  ao.radius.value = 1.6; ao.distanceExponent.value = 1.4; ao.thickness.value = 1.5; ao.scale.value = 1.2; ao.samples.value = 16;
+  image = vec4(image.rgb.mul(mix(float(1), ao.getTextureNode().r, 1.1)), image.a);
 }
 // Seuil haut : seules les lumières émissives (bien au-delà du blanc de la céramique) diffusent un halo.
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.27, 0.12, 2.45);
-if (params.get('bloom') !== '0') composer.addPass(bloom);
-composer.addPass(new OutputPass());
+if (params.get('bloom') !== '0') image = image.add(lueur(image, 0.27, 0.12, 2.45));
+pipeline.outputNode = image;
 
 // Légende : la lumière dit le genre (noms dans fiche.js, partagés avec la fiche).
 // Deux genres de la même lumière (page et composant, tous deux côté navigateur) ne se distinguent
@@ -248,24 +253,19 @@ const estLumiere = (mat) => mat.emissiveIntensity > 2 && !mat.emissiveMap;
 const aSurligner = (m) => !Array.isArray(m.material) && m.material.emissive && !estLumiere(m.material);
 // Annexes (annexes.js, city.js) : un dessin par sorte sert tous les bâtiments et prend les matières
 // de la ville, partagées. Leur surbrillance ne peut donc pas les échanger. Chaque matière reçoit une
-// copie au shader complété : l'attribut de instance « embrasement » (annexes.surligner) teinte et
+// copie en matière à nœuds (TSL) : l'attribut d'instance « embrasement » (annexes.surligner) teinte et
 // allume les seules instances du bâtiment choisi. Même teinte et même émission que lui, et le nombre
-// d'appels de dessin ne bouge pas.
+// d'appels de dessin ne bouge pas. La copie passe par la bibliothèque du moteur, comme toute matière
+// classique que WebGPURenderer convertit lui-même : mêmes réglages, mêmes cartes.
 const embrasantes = new WeakMap();
+const EMBRASE = vec3(...SURBRILLANCE.toArray());
 const embrasante = (mat) => {
   let e = embrasantes.get(mat);
   if (e) return e;
-  const AMBRE = SURBRILLANCE.toArray().map((v) => v.toFixed(4)).join(', ');
-  e = mat.clone();
-  e.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float embrasement;\nvarying float vEmbrasement;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmbrasement = embrasement;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying float vEmbrasement;\nconst vec3 EMBRASE = vec3(${AMBRE});`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, EMBRASE, vEmbrasement);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += EMBRASE * 0.9 * vEmbrasement;');
-  };
+  e = renderer.library.fromMaterial(mat.clone());
+  const embrasement = attribute('embrasement', 'float');
+  e.colorNode = mix(materialColor.rgb, EMBRASE, embrasement);
+  e.emissiveNode = materialEmissive.add(EMBRASE.mul(EMISSION).mul(embrasement));
   embrasantes.set(mat, e);
   return e;
 };
@@ -463,20 +463,20 @@ addEventListener('keydown', (ev) => { if (ev.key === 'Escape') deselectionner();
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
+  renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
 });
 
-// Ville statique : la carte d'ombre est calculée une seule fois. Sans cela three.js la redessine
-// à chaque renderer.render, soit deux fois par image (passe principale + occlusion ambiante).
+// Ville statique : la carte d'ombre du soleil est calculée une seule fois, au premier rendu.
 // needsUpdate se pose ici, scène construite : plus tôt, un rendu intermédiaire (PMREM) le consommerait.
 // Tout ce qui bouge (anneaux du gyroscope, impulsions) ne projette pas d'ombre.
-renderer.shadowMap.autoUpdate = false;
+sun.shadow.autoUpdate = false;
 // Matières de surbrillance compilées au démarrage : sans cela le premier clic paierait la
-// compilation de leurs shaders (un à-coup d'une image ou deux). Rien n'est dessiné ici.
+// compilation de leurs shaders (un à-coup d'une image ou deux). Rien n'est dessiné ici. La
+// compilation passe par la passe de la scène : ses cibles (MRT) font partie de la clé des shaders.
 for (const id of maillages.keys()) surligner(id, true);
-renderer.compile(scene, camera);
+await scenePass.compileAsync(renderer);
 for (const id of maillages.keys()) surligner(id, false);
-renderer.shadowMap.needsUpdate = true;
+sun.shadow.needsUpdate = true;
 
 let images = 0, avant = performance.now();
 renderer.setAnimationLoop(() => {
@@ -485,7 +485,7 @@ renderer.setAnimationLoop(() => {
   animerImpulsions(dt);
   for (const ro of rotors) ro.obj.rotation[ro.ax] += ro.v * dt;
   coeur.intensity = 13 + Math.sin(performance.now() / 700) * 3;
-  composer.render();
+  pipeline.render();
   etiquettes.mettreAJour(camera);
   labels.render(scene, camera);
   if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, regroupement: model.regroupement || null, modeles: [...M.parts.keys()], annexes, camera,

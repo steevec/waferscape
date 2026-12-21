@@ -139,7 +139,7 @@ const cartesDe = (p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !
 export function createMaterials(renderer) {
   const tex = NIVEAUX.map((_, i) => panelTextures(i));
   const circuit = circuitTextures();
-  const aniso = renderer.capabilities.getMaxAnisotropy();
+  const aniso = renderer.getMaxAnisotropy();
   for (const t of tex) { t.relief.anisotropy = aniso; if (t.lueur) t.lueur.anisotropy = aniso; }
   const pbr = chargerPBR(aniso);
   const cache = new Map();

@@ -14,6 +14,9 @@
 // Les appels et les triangles sont stables d'une session à l'autre ; les millisecondes
 // bougent de 20 à 30 % selon la charge du poste : ne comparer que des mesures prises
 // dans la même session.
+// Depuis le passage au rendu WebGPU (21/12/2026), les appels et les triangles lisent 0 : ce
+// compteur n'intercepte que WebGL 2 (il ne compte que si le navigateur retombe sur WebGL 2).
+// Les millisecondes par image restent justes.
 //
 // Playwright n'est pas une dépendance du dépôt : il est chargé depuis l'installation de Nexa.
 import { createRequire } from 'node:module';
