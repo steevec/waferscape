@@ -97,7 +97,17 @@ function refuser(res, code, texte) {
 // Une requête mal formée reçoit une réponse 4xx et le serveur continue : ni l'analyse de l'adresse,
 // ni l'aiguillage ne doivent l'arrêter. Le journal ne reprend pas l'adresse demandée (caractères
 // de contrôle) mais la raison du refus.
+// Seule la boucle locale est servie : une page tierce qui fait pointer son propre domaine sur
+// 127.0.0.1 (rebinding DNS) envoie l'en-tête Host de ce domaine et ne lit pas la carte du projet.
+// Un Host sans port reste admis (aucun navigateur ne l'omet sur un port non standard).
+const HOTES_LOCAUX = new Set(['127.0.0.1', 'localhost', '[::1]']);
+function hoteLocal(host) {
+  const m = /^(\[[^\]]*\]|[^:]+)(?::(\d+))?$/.exec(String(host || '').toLowerCase());
+  return !!m && HOTES_LOCAUX.has(m[1]) && (m[2] === undefined || Number(m[2]) === server.address()?.port);
+}
+
 const server = http.createServer((req, res) => {
+  if (!hoteLocal(req.headers.host)) { console.error('Requête refusée (403) : hôte étranger à la boucle locale'); return refuser(res, 403, 'hôte refusé'); }
   let p;
   try { p = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
   catch (err) { console.error(`Requête refusée (400) : ${err.message}`); return refuser(res, 400, 'requête invalide'); }

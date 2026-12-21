@@ -201,6 +201,22 @@ test('serveur : une adresse mal formée reçoit 400 et le serveur continue', { t
   } finally { s.enfant.kill(); await s.fin; }
 });
 
+// Rebinding DNS : une page tierce dont le domaine pointe sur 127.0.0.1 envoie son propre Host.
+test('serveur : un en-tête Host étranger à la boucle locale reçoit 403', { timeout: 40000 }, async () => {
+  const s = await demarrer([]);
+  const avecHote = (host) => new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port: s.port, path: '/api/model', headers: { host } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); }).on('error', reject);
+  });
+  try {
+    for (const host of [`attacker.example:${s.port}`, 'attacker.example', `127.0.0.1.attacker.example:${s.port}`, `localhost:${s.port + 1}`, `localhost:${s.port}@x`]) {
+      assert.equal(await avecHote(host), 403, host);
+    }
+    for (const host of [`127.0.0.1:${s.port}`, `localhost:${s.port}`, `LOCALHOST:${s.port}`, `[::1]:${s.port}`, 'localhost']) {
+      assert.equal(await avecHote(host), 200, host);
+    }
+  } finally { s.enfant.kill(); await s.fin; }
+});
+
 test('serveur : un port invalide s\'explique et rend le code 2', { timeout: 20000 }, async () => {
   for (const port of ['abc', '70000', '-1', '1e3', '4173x']) {
     const etat = lancer(['--port', port]);
