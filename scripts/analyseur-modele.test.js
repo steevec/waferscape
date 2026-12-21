@@ -2,6 +2,7 @@
 // modules, tables, liens d'un fichier à l'autre, .waferscape.json, cache, et les promesses faites à la
 // visionneuse (identifiants uniques, aucun lien orphelin, tout élément placé).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -254,6 +255,23 @@ test('cache : ce qui n a pas changé n est pas relu, un fichier modifié l est',
   const sansCache = analyser(racine);
   assert.deepEqual(sansCache.analysis.cache, { reused: 0, read: 11 });
   assert.equal(sansCache.elements.length, reference.elements.length);
+});
+
+test('cache : le dossier s ignore lui-même dans git, sans écraser un .gitignore déjà là', (t) => {
+  const racine = projet(t, BOUTIQUE);
+  const ignore = path.join(racine, '.waferscape-cache', '.gitignore');
+  const git = spawnSync('git', ['init', '-q'], { cwd: racine });
+  analyser(racine);
+  assert.match(fs.readFileSync(ignore, 'utf8'), /^\*$/m);
+  if (git.status === 0) {
+    const etat = spawnSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: racine, encoding: 'utf8' });
+    assert.equal(etat.status, 0);
+    assert.ok(etat.stdout.includes('package.json'), 'git voit bien le projet');
+    assert.ok(!etat.stdout.includes('.waferscape-cache'), `cache visible dans git : ${etat.stdout}`);
+  } else t.diagnostic('git absent : contrôle par git status sauté');
+  fs.writeFileSync(ignore, 'extraits.json\n');
+  analyser(racine);
+  assert.equal(fs.readFileSync(ignore, 'utf8'), 'extraits.json\n');
 });
 
 // ---- Promesses faites à la visionneuse ----------------------------------------------------------------

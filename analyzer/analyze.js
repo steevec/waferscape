@@ -43,6 +43,10 @@ function lireCache(fichier) {
 function ecrireCache(dossier, fichier, contenu) {
   try {
     fs.mkdirSync(dossier, { recursive: true });
+    // Le dossier se cache lui-même de git, comme .pytest_cache : rien à ajouter au .gitignore du projet.
+    // Un .gitignore déjà là, même modifié par l'utilisateur, est laissé tel quel.
+    const ignore = path.join(dossier, '.gitignore');
+    if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '# Créé par waferscape : ce dossier est un cache.\n*\n');
     const tmp = fichier + '.' + process.pid + '.tmp';
     fs.writeFileSync(tmp, contenu);
     fs.renameSync(tmp, fichier);

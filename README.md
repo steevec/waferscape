@@ -42,7 +42,7 @@ Projet « waferscape » : 26 fichiers, 0 table, 43 liens (51 ms).
 - **Placed by inference**, from folder names and file contents: a layer (`interface`, `front`, `server`, `data`, `database`), a kind, and a module (the first folder that says something about the project).
 - **Linked** by what the code does: `include`, `import`, `http` (a page calling a route), `call`, `sql`, `fk`. At most 2 000 links are drawn; the terminal says so when more were found.
 - **Adjusted by you** with a `.waferscape.json` at the root of the analysed project: `name`, `exclude`, `maxLinks`, `rules` ([docs/analyseur.md](docs/analyseur.md), in French).
-- The analysis is cached in `.waferscape-cache/` inside the analysed project: add that folder to its `.gitignore`, or run with `--no-cache`.
+- The analysis is cached in `.waferscape-cache/` inside the analysed project. The folder carries its own `.gitignore`, so git never sees it; `--no-cache` skips it entirely.
 - The folder is analysed again at each page load, reading only the files that changed.
 
 The npm package is ready but not published yet: `npx waferscape <folder>` will work once it is on the registry. Until then, a packed copy runs from any folder:

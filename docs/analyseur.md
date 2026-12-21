@@ -276,8 +276,9 @@ Jamais le code.
 - Un changement dans `analyzer/scan.js` ou `analyzer/sql.js` le vide de lui-même.
 - Les fichiers vides ou binaires restent hors du cache, donc relus à chaque analyse.
 
-Ajoute ce dossier au `.gitignore` du projet analysé, ou lance avec `--no-cache` : le cache n’est ni lu
-ni écrit.
+Le dossier porte son propre `.gitignore` (`*`), posé à sa création comme le fait `.pytest_cache` : git ne
+le voit pas, sans rien ajouter au `.gitignore` du projet ; un `.gitignore` déjà présent dans le dossier
+n’est pas réécrit. Avec `--no-cache`, le cache n’est ni lu ni écrit.
 
 ## Temps mesurés
 
