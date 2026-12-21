@@ -6,6 +6,7 @@
 //   waferscape --no-open        ne pas ouvrir le navigateur
 //   waferscape --no-cache       analyse sans le cache du projet (.waferscape-cache), ni lu ni écrit
 //   waferscape --arret-seul     s'arrête quand plus aucune page n'est ouverte (lanceur scripts/demo-windows.vbs)
+//   waferscape --help, --version   aide, version du paquet ; une option inconnue s'arrête en code 2
 // Un projet analysé se règle par un .waferscape.json à sa racine (docs/analyseur.md).
 import http from 'node:http';
 import fs from 'node:fs';
@@ -26,9 +27,37 @@ const threeRoot = path.dirname(path.dirname(createRequire(import.meta.url).resol
 const args = process.argv.slice(2);
 const opt = (name) => args.includes(name);
 const val = (name, def) => { const i = args.indexOf(name); return i >= 0 && args[i + 1] ? args[i + 1] : def; };
+// Options connues : toute autre option s'explique en une ligne (code 2) au lieu de lancer la démo en silence.
+const AVEC_VALEUR = ['--port', '--seed'];
+const OPTIONS = [...AVEC_VALEUR, '--demo', '--no-open', '--no-cache', '--arret-seul', '--help', '-h', '--version', '-v'];
+const inconnue = args.find((a, i) => a.startsWith('-') && !OPTIONS.includes(a) && !AVEC_VALEUR.includes(args[i - 1]));
+if (inconnue) {
+  console.error(`Option inconnue : ${inconnue} (waferscape --help pour la liste).`);
+  process.exit(2);
+}
+// Aide et version : affichées, rien n'est lancé. En anglais, comme le README (tableau des options).
+if (opt('--help') || opt('-h')) {
+  console.log(`Usage: waferscape [folder] [options]
+
+  <folder>        Analyses this project instead of serving the demo.
+  --demo          Serves the demo city, also the default when no folder is given.
+  --port <n>      Listening port, 4173 by default.
+  --seed <n>      Seed of the synthetic city (integer, 7 by default).
+  --no-open       Does not open the browser.
+  --no-cache      Analyses without the project's .waferscape-cache/: neither read nor written.
+  --arret-seul    Stops by itself about 90 s after the last open tab closes (Windows launcher).
+  -h, --help      Shows this help.
+  -v, --version   Shows the version.
+
+A project is configured by a .waferscape.json at its root (docs/analyseur.md).`);
+  process.exit(0);
+}
+if (opt('--version') || opt('-v')) {
+  console.log(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
+  process.exit(0);
+}
 // Dossier du projet à analyser : premier argument qui n'est ni une option ni la valeur d'une option.
 // --demo le ignore ; sans dossier ni --demo, c'est la démonstration.
-const AVEC_VALEUR = ['--port', '--seed'];
 const dossiers = args.filter((a, i) => !a.startsWith('-') && !AVEC_VALEUR.includes(args[i - 1]));
 if (dossiers.length > 1) {
   console.error(`Un seul dossier attendu : « ${dossiers[1]} » est en trop.`);

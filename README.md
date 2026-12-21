@@ -68,6 +68,8 @@ The package ships the analyzer, the viewer and its textures, not the [local GLB 
 | `--no-open` | Does not open the browser. |
 | `--no-cache` | Analyses without the project's `.waferscape-cache/`: neither read nor written. |
 | `--arret-seul` | Stops the server by itself about 90 s after the last open tab closes. Used by the Windows launcher. |
+| `-h`, `--help` | Shows the options and exits. |
+| `-v`, `--version` | Shows the version and exits. |
 
 If another Waferscape already listens on the port, nothing is started twice: its page is reopened, provided it serves the same project.
 If it serves another project (or the demo), nothing is reopened: the terminal says so and gives the port to relaunch with.

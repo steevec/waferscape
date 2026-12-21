@@ -144,6 +144,24 @@ test('dossier absent, deux dossiers, réglage invalide : la cause en une ligne, 
   }
 });
 
+test('--help, --version, option inconnue : rien d écouté, code 0 ou 2', { timeout: 60000 }, async () => {
+  const version = JSON.parse(fs.readFileSync(path.join(racine, 'package.json'), 'utf8')).version;
+  const cas = [
+    [['--help'], 0, /--port <n>/],
+    [['-h'], 0, /Usage: waferscape/],
+    [['--version'], 0, new RegExp(`^${version.replace(/\./g, '\\.')}\\s*$`)],
+    [['--prot', '5000'], 2, /^Option inconnue : --prot \(waferscape --help pour la liste\)\.\s*$/],
+    [['--nocache'], 2, /Option inconnue : --nocache/],
+  ];
+  for (const [args, attendu, motif] of cas) {
+    const port = await portLibre();
+    const { code, sortie, erreurs } = await lancer([...args, '--port', String(port)]).fin;
+    assert.equal(code, attendu, args.join(' '));
+    assert.match(sortie + erreurs, motif);
+    assert.doesNotMatch(sortie + erreurs, /Waferscape : /, 'rien d écouté');
+  }
+});
+
 test('port tenu par un Waferscape : le même projet rouvre sa page, un autre projet rend la main', { timeout: 90000 }, async (t) => {
   const port = await portLibre();
   const dossier = projet(t);
