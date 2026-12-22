@@ -41,8 +41,9 @@ const NOMS_PY = (spec) => Math.max(1, (spec.split(':')[1] || '').split(',').filt
 const dernier = (s) => s.slice(s.lastIndexOf('\\') + 1);
 
 // recs : fichiers classés, portant n (numéro d'élément), chemin, langue, couche (layer), module et relevé (e).
+// initsPy : chemins de tous les « __init__.py », vides compris (ceux-là ne sont pas dans recs).
 // tables : tables gardées, portant n, nom, fks. Rend { liens: [{ from, to, kind, refs }], coupes }.
-export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier: new Map(), parNom: new Map() }, maxLinks }) {
+export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier: new Map(), parNom: new Map() }, initsPy = [], maxLinks }) {
   const parChemin = new Map(), insensibles = new Map(), parBase = new Map(), parNom = new Map(), parFqn = new Map(), parDef = new Map(), parTable = new Map();
   for (const r of recs) {
     parChemin.set(r.chemin, r);
@@ -143,8 +144,43 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
     return null;
   };
 
-  // « package.module » depuis la racine puis chaque dossier ancêtre ; « .module:nom » depuis le dossier du fichier.
+  // Disposition « src/ » de Python : src/ (à tout niveau, pour un monorepo) et lib/ (à la racine) sont
+  // des racines d'import quand ils portent un paquet sans en être un. Seuls ces paquets de premier
+  // niveau s'y cherchent : un module standard ou externe ne rejoint pas un homonyme plus profond.
+  const inits = new Set(initsPy), racinesPy = new Map();
+  for (const f of initsPy) {
+    const m = f.match(/^((?:.*\/)?src\/|lib\/)([^/]+)\/__init__\.py$/);
+    if (!m || inits.has(m[1] + '__init__.py')) continue;
+    if (!racinesPy.has(m[2])) racinesPy.set(m[2], []);
+    racinesPy.get(m[2]).push(m[1]);
+  }
+  // Plusieurs racines portent ce paquet : celle du projet le plus proche qui contient le fichier, sinon aucune.
+  const racinePy = (paquet, dossier) => {
+    const racines = racinesPy.get(paquet) || [];
+    if (racines.length < 2) return racines[0];
+    let choix, long = -1;
+    for (const r of racines) {
+      const projet = r.slice(0, -4); // « src/ » et « lib/ » : quatre caractères.
+      if (dossier.startsWith(projet) && projet.length > long) { choix = r; long = projet.length; }
+    }
+    return choix;
+  };
+
+  // Le fichier du module, son paquet (__init__.py), puis un de ses membres (« from c import x » : x.py).
   const memoPy = new Map();
+  const modulePy = (c, noms) => {
+    const cle = c + ':' + (noms || '');
+    let t = memoPy.get(cle);
+    if (t === undefined) {
+      t = exact(c + '.py') || exact(c + '/__init__.py') || null;
+      for (const n of (noms || '').split(',')) { const u = exact(c + '/' + n.trim() + '.py'); if (u) { t = u; break; } }
+      memoPy.set(cle, t);
+    }
+    return t;
+  };
+
+  // « package.module » depuis la racine puis chaque dossier ancêtre, enfin les racines sources ;
+  // « .module:nom » depuis le dossier du fichier.
   const resoudrePy = (spec, dossier) => {
     const [nom, noms] = spec.split(':'), parts = dossier.split('/').filter(Boolean), relatif = nom.startsWith('.');
     const niveaux = relatif ? nom.match(/^\.+/)[0].length - 1 : 0;
@@ -152,17 +188,11 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
     const base = (relatif ? nom.replace(/^\.+/, '') : nom).replace(/\./g, '/');
     for (let i = 0; i <= (relatif ? 0 : parts.length); i++) {
       const c = [...parts.slice(0, parts.length - niveaux - i), base].filter(Boolean).join('/');
-      const cle = c + ':' + (noms || '');
-      let t = memoPy.get(cle);
-      if (t === undefined) {
-        // Le fichier du module, son paquet (__init__.py), puis un de ses membres (« from c import x » : x.py).
-        t = exact(c + '.py') || exact(c + '/__init__.py') || null;
-        for (const n of (noms || '').split(',')) { const u = exact(c + '/' + n.trim() + '.py'); if (u) { t = u; break; } }
-        memoPy.set(cle, t);
-      }
+      const t = modulePy(c, noms);
       if (t) return t;
     }
-    return null;
+    const source = relatif ? undefined : racinePy(base.split('/')[0], dossier);
+    return source ? modulePy(source + base, noms) : null;
   };
 
   // include : [littéral, niveaux au-dessus du dossier du fichier, depuis la racine du projet].

@@ -170,6 +170,30 @@ test('projet PHP et Python : inclusions, alias d import, appels et routes', (t) 
   assert.deepEqual(liensDe(m, 'py/vues.py'), ['import:modeles.py']);
 });
 
+// ---- Python en disposition « src/ » ------------------------------------------------------------------
+test('Python « src/ » : les paquets sont reliés depuis tests et scripts, monorepo compris', (t) => {
+  const m = analyser(projet(t, {
+    'src/pkg/__init__.py': '', // vide : absent de la ville, mais il fait de src/pkg un paquet.
+    'src/pkg/core.py': 'def f():\n    return 1\n',
+    'src/pkg/outils/logging.py': 'def g():\n    return 2\n',
+    'tests/test_core.py': 'from pkg.core import f\nimport logging\nimport outils.logging\n',
+    'scripts/run.py': 'import pkg.core\n',
+    'apps/a/src/commun/__init__.py': '',
+    'apps/a/src/commun/a.py': 'A = 1\n',
+    'apps/a/tests/test_a.py': 'from commun import a\n',
+    'apps/b/src/commun/__init__.py': '',
+    'apps/b/src/commun/a.py': 'A = 2\n',
+    'apps/b/tests/test_b.py': 'from commun import a\n',
+    'outils_divers/x.py': 'from commun import a\n', // deux candidats, aucun projet autour : pas de lien.
+  }));
+  const cibles = (chemin) => m.links.filter((l) => l.from === element(m, chemin).id).map((l) => m.elements.find((e) => e.id === l.to).path);
+  assert.deepEqual(cibles('tests/test_core.py'), ['src/pkg/core.py']);
+  assert.deepEqual(cibles('scripts/run.py'), ['src/pkg/core.py']);
+  assert.deepEqual(cibles('apps/a/tests/test_a.py'), ['apps/a/src/commun/a.py']);
+  assert.deepEqual(cibles('apps/b/tests/test_b.py'), ['apps/b/src/commun/a.py']);
+  assert.deepEqual(cibles('outils_divers/x.py'), []);
+});
+
 // ---- .waferscape.json -------------------------------------------------------------------------------
 
 test('.waferscape.json : exclusions et retouches de couche ou de genre', (t) => {
