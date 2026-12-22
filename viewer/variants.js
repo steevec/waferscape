@@ -1,7 +1,7 @@
 // La première règle satisfaite détermine la pièce. Même ordre côté serveur et dans la scène.
-// `class_plain` et `functions_script` attendent leur modèle (demandé à la file 3D le 17/12/2026) : la
-// règle peut vivre avant la pièce. Tant que son GLB n'existe pas, le serveur ne le propose pas et le
-// bâtiment prend la pièce de son genre, puis la géométrie procédurale (kit.js, buildElement).
+// Une règle peut vivre avant sa pièce : tant que le GLB n'existe pas (les pièces ne sont pas dans Git),
+// le serveur ne le propose pas et le bâtiment prend la pièce de son genre, puis la géométrie
+// procédurale (kit.js, buildElement).
 const rules = {
   class: [['api', 'externalCalls', 1, 'appels externes'], ['sql', 'sql', 2, 'requêtes SQL'], ['complex', 'methods', 12, 'méthodes'], ['plain', 'methods', 0, 'méthodes']],
   component: [['fetch', 'fetch', 3, 'appels réseau'], ['events', 'events', 5, 'événements'], ['dom', 'dom', 3, 'opérations DOM']],
