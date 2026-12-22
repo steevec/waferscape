@@ -18,6 +18,7 @@ import { generateDemo } from '../demo/generate-demo.js';
 import { createVeille, ecouter } from './ecoute.js';
 import { profile, variants } from '../viewer/variants.js';
 import { analyser, ErreurDossier } from '../analyzer/analyze.js';
+import { FORMAT } from '../analyzer/model.js';
 import { ErreurConfig, nombre } from '../analyzer/config.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -92,6 +93,9 @@ function getModel() {
   projet.cle = m.project.key;
   return m;
 }
+// Modèle construit au lancement, gardé pour la première page seulement : elle ne fait pas rejouer l'analyse, et
+// chaque chargement suivant la relance (getModel).
+let modeleDuLancement = null;
 // Bilan de l'analyse, affiché au lancement : ce qui est dessiné, puis chaque limite atteinte. Le modèle les
 // porte aussi (`analysis.empty`, `analysis.limits`) et la visionneuse les montre à l'écran.
 function bilanDe(m) {
@@ -146,9 +150,15 @@ const server = http.createServer((req, res) => {
   try {
   if (p === '/' || p === '/index.html') return serveFrom(path.join(root, 'viewer'), 'index.html', res);
   if (p === '/api/model') {
+    // Un autre lancement qui demande seulement qui tient le port (bin/ecoute.js) : réponse immédiate, sans
+    // analyse (elle dépasserait son délai sur un gros projet) et sans prendre le modèle gardé pour la page.
+    if (projet && req.headers['x-waferscape-sonde']) {
+      res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache' });
+      return res.end(JSON.stringify({ format: FORMAT, project: { key: projet.cle } }));
+    }
     let m;
     // Le projet a bougé depuis le lancement (dossier déplacé, .waferscape.json devenu invalide).
-    try { m = getModel(); }
+    try { m = modeleDuLancement ?? getModel(); modeleDuLancement = null; }
     catch (err) { console.error(`Analyse impossible (500) : ${err.message}`); return refuser(res, 500, `analyse impossible : ${err.message}`); }
     res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache' });
     const models = [...new Set(m.elements.flatMap(e => {
@@ -175,7 +185,7 @@ function ouvrir(url) {
 // ligne (code de sortie 2 : erreur d'utilisation).
 let bilan = [];
 if (projet) {
-  try { bilan = bilanDe(getModel()); }
+  try { modeleDuLancement = getModel(); bilan = bilanDe(modeleDuLancement); }
   catch (err) {
     if (!(err instanceof ErreurDossier || err instanceof ErreurConfig)) throw err;
     console.error(err.message);

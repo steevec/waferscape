@@ -394,4 +394,4 @@ Le pipeline tient en huit fichiers de `analyzer/` :
 | `liens.js` | les liens entre éléments et le plafond |
 | `analyze.js` | enchaîne le tout et tient le cache |
 
-`bin/waferscape.js` appelle `analyser` et sert le modèle sur `/api/model`.
+`bin/waferscape.js` appelle `analyser` et sert le modèle sur `/api/model`. La première page reçoit le modèle construit au lancement, chaque rechargement relance l’analyse.

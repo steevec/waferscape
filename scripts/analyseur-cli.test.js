@@ -71,6 +71,8 @@ test('un dossier en argument : il est analysé au démarrage et servi à la plac
   t.after(() => etat.then((e) => e.enfant.kill()).catch(() => {}));
   const serveur = await etat;
   const texte = await journal(serveur, /Projet « /);
+  // Ajouté après le lancement : la première page reçoit le modèle déjà construit, sans ce fichier.
+  fs.writeFileSync(path.join(dossier, 'styles.css'), 'body { margin: 0; }\n');
   assert.match(texte, new RegExp(`Waferscape : http://127\\.0\\.0\\.1:${port}/`));
   assert.match(texte, /Projet « Projet d'essai » : 2 fichiers, 0 table, 1 lien \((?:[0-9]+ ms|[0-9]+(?:,[0-9])? s)\)\./);
   assert.doesNotMatch(texte, /\(démo\)/);
@@ -82,12 +84,12 @@ test('un dossier en argument : il est analysé au démarrage et servi à la plac
   assert.equal(m.elements[0].path, 'index.html');
   assert.ok(Array.isArray(m.models), 'la visionneuse reçoit la liste des modèles 3D');
   assert.equal(m.arretSeul, undefined);
+  assert.ok(!m.elements.some((e) => e.path === 'styles.css'), 'pas de seconde analyse au premier chargement');
   const page = m.elements.find((e) => e.path === 'index.html'), script = m.elements.find((e) => e.path === 'app.js');
   assert.ok(m.links.some((l) => l.from === page.id && l.to === script.id && l.kind === 'include'), 'la page charge son script');
   assert.ok(fs.existsSync(path.join(dossier, '.waferscape-cache', 'extraits.json')), 'cache écrit dans le projet');
 
-  // Chaque chargement de page relance l'analyse (avec le cache) : un fichier ajouté apparaît au rechargement.
-  fs.writeFileSync(path.join(dossier, 'styles.css'), 'body { margin: 0; }\n');
+  // Chaque rechargement relance l'analyse (avec le cache) : le fichier ajouté apparaît.
   fs.appendFileSync(path.join(dossier, 'index.html'), '</html>\n');
   const relu = await (await fetch(`http://127.0.0.1:${port}/api/model`)).json();
   assert.ok(relu.elements.some((e) => e.path === 'styles.css'));
@@ -168,6 +170,7 @@ test('port tenu par un Waferscape : le même projet rouvre sa page, un autre pro
   const premier = demarrer([dossier, '--port', String(port)]);
   t.after(() => premier.then((e) => e.enfant.kill()).catch(() => {}));
   await premier;
+  fs.writeFileSync(path.join(dossier, 'styles.css'), 'body { margin: 0; }\n');
   // Même dossier : sa page est rouverte, le premier continue.
   const pareil = await lancer([dossier, '--port', String(port)]).fin;
   assert.equal(pareil.code, 0, pareil.sortie + pareil.erreurs);
@@ -179,5 +182,7 @@ test('port tenu par un Waferscape : le même projet rouvre sa page, un autre pro
     assert.match(autre.erreurs, new RegExp(`Le port ${port} est tenu par un Waferscape qui sert un autre projet\\. Relance avec --port ${port + 1}\\.`));
     assert.doesNotMatch(autre.sortie + autre.erreurs, /tourne déjà/);
   }
-  assert.ok((await fetch(`http://127.0.0.1:${port}/api/model`)).ok, 'le premier serveur continue');
+  // Ces lancements ont seulement demandé qui tient le port : le modèle du lancement attend toujours sa page.
+  const m = await (await fetch(`http://127.0.0.1:${port}/api/model`)).json();
+  assert.ok(!m.elements.some((e) => e.path === 'styles.css'), 'le premier serveur continue, sans avoir donné son modèle');
 });

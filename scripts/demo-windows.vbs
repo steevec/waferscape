@@ -47,6 +47,7 @@ Function Ecoute(ou)
   Set http = CreateObject("MSXML2.ServerXMLHTTP.6.0")
   http.setTimeouts 1000, 1000, 1000, 1000
   http.open "GET", ou & "api/model", False
+  http.setRequestHeader "x-waferscape-sonde", "1"
   http.send
   If Err.Number <> 0 Then On Error GoTo 0 : Exit Function
   On Error GoTo 0

@@ -28,7 +28,7 @@ export function interroger(port, delai = 1500) {
   return new Promise((resolve) => {
     let fini = false;
     const clore = (rep) => { if (!fini) { fini = true; clearTimeout(expiration); resolve(rep); } };
-    const requete = http.get({ host: '127.0.0.1', port, path: '/api/model' }, (res) => {
+    const requete = http.get({ host: '127.0.0.1', port, path: '/api/model', headers: { 'x-waferscape-sonde': '1' } }, (res) => {
       let morceaux = [], taille = 0;
       res.on('data', (morceau) => {
         taille += morceau.length;
