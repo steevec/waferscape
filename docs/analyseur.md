@@ -54,6 +54,7 @@ Ne sont jamais parcourus :
   `.venv`, `venv`, `dist`, `build`, `out`, `coverage`, `.next`, `.nuxt`, `.svelte`, `.angular`, `.output`,
   `.vercel`, `.netlify`, `.cache`, `.parcel-cache`, `.turbo`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`,
   `.tox`, `__pycache__`, `.idea`, `.vscode`, `.waferscape-cache` ;
+- dans un dépôt git, ce que les `.gitignore` du projet écartent (voir plus bas) ;
 - les fichiers compressés (`*.min.js`, `*.bundle.js`, `*.chunk.js`, `*.packed.js`) ;
 - les fichiers de plus de 2 Mo ;
 - au-delà de 50 000 fichiers : le parcours s’arrête, le bilan le dit ;
@@ -61,6 +62,18 @@ Ne sont jamais parcourus :
 - les fichiers vides ou binaires, qui n’entrent pas dans la ville.
 
 Aucun fichier du projet n’est modifié, hors le dossier de cache (voir plus bas).
+
+### Le `.gitignore` du projet
+
+Quand le dossier analysé est un dépôt git (ou un de ses sous-dossiers), la ville ne montre que la liste
+de `git ls-files --cached --others --exclude-standard` : les fichiers suivis, même si un motif les
+désigne, et les fichiers non suivis qu’aucun `.gitignore`, `.git/info/exclude` ni fichier d’exclusions
+global n’écarte. Le bilan dit combien de fichiers de code ont été ainsi laissés. Un sous-module ou un
+dépôt imbriqué non ignoré suit ses propres règles.
+
+Tout est parcouru, comme hors d’un dépôt, quand git est absent ou ne répond pas en 10 secondes, quand
+le dépôt qui contient le dossier ignore ce dossier en entier, ou quand la liste est vide.
+`"gitignore": false` dans `.waferscape.json` montre aussi ce que git écarte.
 
 ## La place de chaque fichier
 
@@ -209,6 +222,7 @@ Un fichier facultatif à la racine du projet analysé :
   "name": "Ma boutique",
   "exclude": ["generated/**", "*.pb.go"],
   "maxLinks": 4000,
+  "gitignore": true,
   "rules": [
     { "path": "app/Api/**", "layer": "server", "kind": "routes", "module": "api" },
     { "path": "legacy/*.php", "module": "legacy" }
@@ -221,6 +235,7 @@ Un fichier facultatif à la racine du projet analysé :
 | `name` | nom affiché | `name` de `package.json`, `composer.json` ou `pyproject.toml`, sinon le nom du dossier |
 | `exclude` | chemins à ignorer | rien |
 | `maxLinks` | plafond de liens dessinés | `2000` |
+| `gitignore` | `false` : montrer aussi ce que le `.gitignore` écarte | `true` |
 | `rules` | couche, genre ou module imposés à des fichiers | aucune |
 
 Un **motif de chemin** accepte `*` (tout sauf `/`), `**` (tout) et `?` (un caractère).
@@ -241,7 +256,7 @@ Pendant que le serveur tourne, l’écran de chargement le montre : « Le projet
 « D:/projets/absent » n'est pas un dossier.
 .waferscape.json n'est pas du JSON valide (ligne 1, colonne 10) : le texte s'arrête avant la fin
 .waferscape.json doit contenir un objet { … }.
-.waferscape.json : clé « exclure » inconnue. Reconnues : name, exclude, maxLinks, rules.
+.waferscape.json : clé « exclure » inconnue. Reconnues : name, exclude, maxLinks, gitignore, rules.
 .waferscape.json : « maxLinks » doit être un nombre entier positif.
 .waferscape.json : règle 1 de « rules », couche « serveur » inconnue. Couches : interface, front, server, data, database.
 ```
@@ -338,11 +353,12 @@ Elle rend le modèle au format `waferscape/0`, celui que la visionneuse consomme
 | `links` | un lien par paire : `from`, `to`, `kind`, `refs` (références relevées dans le code pour la paire, dans les deux sens — une fonction appelée, une table citée, chaque nom qu’un import fait entrer : elles règlent la cadence des impulsions) |
 | `analysis` | `files`, `tables`, `links`, `limits` (facultatif), `cache` (`reused`, `read`), `ms` |
 
-Le pipeline tient en sept fichiers de `analyzer/` :
+Le pipeline tient en huit fichiers de `analyzer/` :
 
 | Fichier | Rôle |
 |---|---|
 | `scan.js` | parcourt le dossier, masque chaînes et commentaires, relève par motifs |
+| `git.js` | ce que le `.gitignore` du projet laisse voir |
 | `sql.js` | tables créées, citées, clés étrangères |
 | `config.js` | lit et contrôle `.waferscape.json` |
 | `classer.js` | couche, genre et module de chaque fichier |

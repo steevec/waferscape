@@ -38,10 +38,10 @@ Waferscape : http://127.0.0.1:4173/
 Projet « waferscape » : 26 fichiers, 0 table, 43 liens (51 ms).
 ```
 
-- **Read:** PHP, JS/TS/JSX/Vue/Svelte, Python, SQL, HTML, CSS. Third-party and generated folders (`node_modules`, `vendor`, `dist`…), minified files and files over 2 MB are skipped.
+- **Read:** PHP, JS/TS/JSX/Vue/Svelte, Python, SQL, HTML, CSS. Third-party and generated folders (`node_modules`, `vendor`, `dist`…), minified files and files over 2 MB are skipped. In a git repository, so is whatever its `.gitignore` excludes.
 - **Placed by inference**, from folder names and file contents: a layer (`interface`, `front`, `server`, `data`, `database`), a kind, and a module (the first folder that says something about the project).
 - **Linked** by what the code does: `include`, `import`, `http` (a page calling a route), `call`, `sql`, `fk`. At most 2 000 links are drawn; the terminal says so when more were found.
-- **Adjusted by you** with a `.waferscape.json` at the root of the analysed project: `name`, `exclude`, `maxLinks`, `rules` ([docs/analyseur.md](docs/analyseur.md), in French).
+- **Adjusted by you** with a `.waferscape.json` at the root of the analysed project: `name`, `exclude`, `maxLinks`, `gitignore` (`false` to show ignored files too), `rules` ([docs/analyseur.md](docs/analyseur.md), in French).
 - The analysis is cached in `.waferscape-cache/` inside the analysed project. The folder carries its own `.gitignore`, so git never sees it; `--no-cache` skips it entirely.
 - The folder is analysed again at each page load, reading only the files that changed.
 

@@ -63,7 +63,7 @@ export function analyser(dossier, { cache = true } = {}) {
   try { estDossier = fs.statSync(racine).isDirectory(); } catch { /* n'existe pas */ }
   if (!estDossier) throw new ErreurDossier(`« ${dossier} » n'est pas un dossier.`);
   const config = lireConfig(racine);
-  const { fichiers, comptes } = lister(racine, (c) => config.exclus.some((re) => correspond(c, re)));
+  const { fichiers, comptes } = lister(racine, (c) => config.exclus.some((re) => correspond(c, re)), { gitignore: config.gitignore });
 
   const fichierCache = path.join(racine, DOSSIER_CACHE, FICHIER_CACHE);
   const ancien = cache ? lireCache(fichierCache) : {};

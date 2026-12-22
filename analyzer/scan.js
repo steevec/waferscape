@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { releverSql } from './sql.js';
+import { cle, gardesParGit } from './git.js';
 
 // Extension -> langue. Tout autre fichier n'est pas ouvert.
 export const EXTENSIONS = {
@@ -32,10 +33,14 @@ const FICHIERS_MAX = 50000;
 
 // Parcourt `racine` et rend les fichiers de code, en chemin relatif à barres obliques, triés par
 // ordre d'octets (deux analyses du même projet donnent le même modèle). Liens symboliques et
-// jonctions ne sont pas suivis ; un dossier illisible est sauté.
-export function lister(racine, exclus = () => false) {
-  const fichiers = [], comptes = { tiers: 0, exclus: 0, compres: 0, gros: 0, limite: 0 };
-  const parcourir = (absolu, rel) => {
+// jonctions ne sont pas suivis ; un dossier illisible est sauté. Dans un dépôt git, ce que ses
+// .gitignore écartent est compté mais pas rendu (option gitignore à faux : tout est rendu).
+export function lister(racine, exclus = () => false, { gitignore = true } = {}) {
+  const fichiers = [], comptes = { tiers: 0, exclus: 0, compres: 0, gros: 0, limite: 0, gitignore: 0 };
+  // `garde` : null sans git, sinon { liste, depuis } — les chemins du dépôt courant, relatifs à `depuis`.
+  const depot = (absolu, rel) => { const liste = gardesParGit(absolu); return liste && { liste, depuis: rel.length }; };
+  const estGarde = (garde, relatif) => !garde || garde.liste.has(cle(relatif.slice(garde.depuis)));
+  const parcourir = (absolu, rel, garde) => {
     let entrees;
     try { entrees = fs.readdirSync(absolu, { withFileTypes: true }); } catch { return; }
     entrees.sort((a, b) => (a.name < b.name ? -1 : 1));
@@ -45,10 +50,13 @@ export function lister(racine, exclus = () => false) {
         if (TIERS.has(nom.toLowerCase())) { comptes.tiers++; continue; }
         if (exclus(relatif)) { comptes.exclus++; continue; }
         if (fichiers.length >= FICHIERS_MAX) { comptes.limite++; continue; }   // le plafond atteint, on ne descend plus
-        parcourir(path.join(absolu, nom), relatif + '/');
+        const chemin = path.join(absolu, nom);
+        // Sous-module ou dépôt imbriqué que le dépôt courant n'ignore pas : ses propres règles valent.
+        parcourir(chemin, relatif + '/', garde && garde.liste.has(cle(relatif.slice(garde.depuis))) ? depot(chemin, relatif + '/') : garde);
       } else if (ent.isFile()) {
         const langue = EXTENSIONS[nom.slice(nom.lastIndexOf('.') + 1).toLowerCase()];
         if (!langue || exclus(relatif)) { if (langue) comptes.exclus++; continue; }
+        if (!estGarde(garde, relatif)) { comptes.gitignore++; continue; }
         if (/\.(?:min|packed|bundle|chunk)\.\w+$/.test(nom)) { comptes.compres++; continue; }
         let etat;
         try { etat = fs.statSync(path.join(absolu, nom)); } catch { continue; }
@@ -58,7 +66,7 @@ export function lister(racine, exclus = () => false) {
       }
     }
   };
-  parcourir(racine, '');
+  parcourir(racine, '', gitignore ? depot(racine, '') : null);
   return { fichiers, comptes };
 }
 

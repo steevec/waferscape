@@ -175,6 +175,7 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   if (coupes) notes.push(`${nombre(coupes)} liens non dessinés (plafond de ${nombre(config.maxLinks)}). Lever le plafond : "maxLinks" dans .waferscape.json.`);
   if (ignorees) notes.push(`${nombre(ignorees)} tables lues une seule fois non dessinées.`);
   if (compteurs.limite) notes.push(`Parcours arrêté à ${nombre(recs.length)} fichiers : ${nombre(compteurs.limite)} fichiers ou dossiers de plus non lus.`);
+  if (compteurs.gitignore) notes.push(`${nombre(compteurs.gitignore)} fichiers ignorés par le .gitignore du projet.`);
   if (compteurs.gros) notes.push(`${nombre(compteurs.gros)} fichiers de plus de 2 Mo ignorés.`);
   if (compteurs.compres) notes.push(`${nombre(compteurs.compres)} fichiers compressés (*.min.js, bundles) ignorés.`);
   if (limites.illisibles) notes.push(`${nombre(limites.illisibles)} fichiers illisibles.`);
