@@ -61,3 +61,12 @@ test('refs : additionné quand des liens se regroupent sur deux bâtiments, 1 pa
   assert.equal(vers.reduce((s, l) => s + l.refs, 0), 7);
   for (const l of m.links) assert.ok(l.refs >= 1);
 });
+
+test('imports TypeScript écrits en « .js » : la source est retrouvée, le vrai .js reste prioritaire', () => {
+  const imports = ['./util.js', './dir/mod.jsx', './esm.mjs', './com.cjs', './dir/index.js', '@/alias.js', './reel.js'];
+  const cibles = ['src/util.ts', 'src/dir/mod.tsx', 'src/esm.mts', 'src/com.cts', 'src/dir/index.ts', 'src/alias.ts', 'src/reel.js', 'src/reel.ts'];
+  const recs = [{ n: 0, chemin: 'src/main.ts', langue: 'ts', layer: 'server', module: 'm', e: { imports } }]
+    .concat(cibles.map((chemin, i) => ({ n: i + 1, chemin, langue: chemin.endsWith('.js') ? 'js' : 'ts', layer: 'server', module: 'm', e: {} })));
+  const { liens } = construireLiens({ recs, tables: [], aliasTs: [['@/', ['src/']]], maxLinks: 100 });
+  assert.deepEqual(liens.map((l) => cibles[Number(l.to.slice(1)) - 1]), cibles.slice(0, -1));
+});

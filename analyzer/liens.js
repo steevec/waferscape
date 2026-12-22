@@ -16,6 +16,8 @@ export const POIDS = { include: 6, import: 5, http: 4, call: 3, sql: 2, fk: 1 };
 // Racines d'où le serveur web sert ses fichiers : une adresse « /js/app.js » y est cherchée.
 const RACINES_WEB = ['', 'public/', 'static/', 'www/', 'web/', 'webroot/', 'htdocs/', 'assets/', 'resources/'];
 const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.css', '.scss', '.less', '.py', '.php', '.html', '.htm'];
+// En TypeScript ESM (NodeNext), un import nomme le fichier produit : « ./util.js » désigne util.ts.
+const SOURCES_TS = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
 // Tronçon de route qui reçoit une valeur : {id}, :id, <int:id>, (?P<id>…).
 const PARAMETRE = /^\{.*\}$|^:|^<.*>$|^\(.*\)$/;
 
@@ -75,12 +77,23 @@ export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
     return r;
   };
 
+  // Un import de code : le fichier nommé s'il existe, sinon la source TypeScript qui le produit.
+  const chercherImport = (cible) => {
+    if (!cible) return null;
+    const ext = cible.match(/\.[cm]?jsx?$/i)?.[0];
+    if (ext && !exact(cible)) {
+      const base = cible.slice(0, -ext.length);
+      for (const x of SOURCES_TS[ext.toLowerCase()] || []) { const r = exact(base + x); if (r) return r; }
+    }
+    return chercher(cible);
+  };
+
   const resoudreJs = (spec, dossier) => {
-    if (spec.startsWith('.')) return chercher(normaliser(dossier + spec));
-    if (spec.startsWith('/')) return chercher(spec.slice(1));
+    if (spec.startsWith('.')) return chercherImport(normaliser(dossier + spec));
+    if (spec.startsWith('/')) return chercherImport(spec.slice(1));
     for (const [prefixe, cibles] of aliasTs) {
       if (!spec.startsWith(prefixe)) continue;
-      for (const c of cibles) { const t = chercher(normaliser(c + spec.slice(prefixe.length))); if (t) return t; }
+      for (const c of cibles) { const t = chercherImport(normaliser(c + spec.slice(prefixe.length))); if (t) return t; }
       return null;
     }
     return null;
