@@ -18,6 +18,7 @@ export const POIDS = { include: 6, import: 5, http: 4, call: 3, sql: 2, fk: 1 };
 // Racines d'où le serveur web sert ses fichiers : une adresse « /js/app.js » y est cherchée.
 const RACINES_WEB = ['', 'public/', 'static/', 'www/', 'web/', 'webroot/', 'htdocs/', 'assets/', 'resources/'];
 const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.css', '.scss', '.less', '.py', '.php', '.html', '.htm'];
+const STYLES = ['.scss', '.sass', '.less', '.css', '.styl', '.pcss'];
 // En TypeScript ESM (NodeNext), un import nomme le fichier produit : « ./util.js » désigne util.ts.
 const SOURCES_TS = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
 // Tronçon de route qui reçoit une valeur : {id}, :id, <int:id>, (?P<id>…).
@@ -90,9 +91,9 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
     return chercher(cible);
   };
 
-  const resoudreJs = (spec, dossier) => {
-    if (spec.startsWith('.')) return chercherImport(normaliser(dossier + spec));
-    if (spec.startsWith('/')) return chercherImport(spec.slice(1));
+  // Les chemins qu'un nom ni relatif ni absolu peut désigner : alias, puis paquets du dépôt.
+  const ciblesAlias = (spec, dossier) => {
+    const essais = [];
     // Le tsconfig le plus proche du fichier l'emporte ; hors de toute portée, ceux qui restent sont essayés.
     const possibles = aliasTs.filter(([prefixe]) => spec.startsWith(prefixe));
     let proche = null;
@@ -100,15 +101,45 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
       if (dossier.startsWith(a[2] || '') && (!proche || (a[2] || '').length > (proche[2] || '').length)) proche = a;
     }
     for (const [prefixe, cibles] of proche ? [proche] : possibles.filter((a) => a[0] === possibles[0][0])) {
-      for (const c of cibles) { const t = chercherImport(normaliser(c + spec.slice(prefixe.length))); if (t) return t; }
+      for (const c of cibles) essais.push(c + spec.slice(prefixe.length));
     }
     // « $lib » : l'alias que SvelteKit écrit dans .svelte-kit/, généré et ignoré — src/lib de l'application.
     if (!possibles.some((a) => a[0].startsWith('$lib')) && (spec === '$lib' || spec.startsWith('$lib/'))) {
       const i = ('/' + dossier).lastIndexOf('/src/');
-      return chercherImport(normaliser((i < 0 ? '' : dossier.slice(0, i)) + 'src/lib' + spec.slice(4)));
+      return [...essais, (i < 0 ? '' : dossier.slice(0, i)) + 'src/lib' + spec.slice(4)];
     }
     // Un paquet voisin du dépôt, ou un « #… » déclaré par le package.json le plus proche.
-    for (const c of ciblesDePaquet(spec, dossier, paquets)) { const t = chercherImport(normaliser(c)); if (t) return t; }
+    return essais.concat(ciblesDePaquet(spec, dossier, paquets));
+  };
+
+  const resoudreJs = (spec, dossier) => {
+    if (spec.startsWith('.')) return chercherImport(normaliser(dossier + spec));
+    if (spec.startsWith('/')) return chercherImport(spec.slice(1));
+    for (const c of ciblesAlias(spec, dossier)) { const t = chercherImport(normaliser(c)); if (t) return t; }
+    return null;
+  };
+
+  // Une feuille nommée par une autre : le chemin tel quel ou avec une extension de style (celle du
+  // fichier qui importe d'abord), le partiel « _nom » de Sass, puis l'index du dossier.
+  const feuille = (c) => { const r = c && exact(c); return r && r.langue === 'css' ? r : null; };
+  const chercherStyle = (cible, ext) => {
+    if (!cible) return null;
+    const d = dossierDe(cible), nom = cible.slice(d.length);
+    if (STYLES.some((x) => nom.toLowerCase().endsWith(x))) return feuille(cible) || feuille(d + '_' + nom);
+    const exts = STYLES.includes(ext) ? [ext, ...STYLES] : STYLES;
+    for (const x of exts) { const r = feuille(cible + x) || feuille(d + '_' + nom + x); if (r) return r; }
+    for (const x of exts) { const r = feuille(cible + '/_index' + x) || feuille(cible + '/index' + x); if (r) return r; }
+    return null;
+  };
+  // « @import », « @use » : depuis le dossier du fichier, sinon alias et paquets du dépôt. Une adresse
+  // distante, un module « sass:… » ou un paquet externe ne mènent nulle part.
+  const resoudreStyle = (spec, chemin) => {
+    if (/^(?:[a-z][\w+.-]*:|\/\/)|[#@]\{/i.test(spec)) return null;
+    let s = spec.split(/[?#]/)[0];
+    if (s.startsWith('~') && !s.startsWith('~/')) s = s.slice(1); // « ~paquet » : notation de webpack.
+    const dossier = dossierDe(chemin), ext = chemin.slice(chemin.lastIndexOf('.')).toLowerCase();
+    const essais = s.startsWith('/') ? RACINES_WEB.map((r) => r + s.slice(1)) : [dossier + s, ...(s.startsWith('.') ? [] : ciblesAlias(s, dossier))];
+    for (const c of essais) { const t = chercherStyle(normaliser(c), ext); if (t) return t; }
     return null;
   };
 
@@ -207,9 +238,13 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
       for (const n of e.appels || []) ajouter(r, parDef.get(n), 'call');
     } else if (r.langue === 'py') {
       for (const s of e.imports || []) ajouter(r, resoudrePy(s, dossier), 'import', NOMS_PY(s));
-    } else if (r.langue !== 'html' && r.langue !== 'css' && r.langue !== 'sql') {
+    } else if (r.langue === 'css') {
+      for (const s of e.imports || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');
+    } else if (r.langue !== 'html' && r.langue !== 'sql') {
       for (const s of e.imports || []) ajouter(r, resoudreJs(s, dossier), 'import', e.noms?.[s] || 1);
     }
+    // Les blocs <style> d'un composant .vue ou .svelte.
+    for (const s of e.feuilles || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');
     // Une adresse n'est une requête que depuis un écran : vers une route déclarée, sinon vers un fichier servi.
     if (r.layer === 'interface' || r.layer === 'front') {
       for (const u of (e.urls || []).concat(e.liens || [])) {

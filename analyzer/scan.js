@@ -373,11 +373,40 @@ function masquerCss(t) {
   let i = 0;
   while (i < t.length) {
     const c = t[i];
-    if (c === '\'' || c === '"') { const f = finChaine(t, i, c, false); M.blanc(i, f); i = f; continue; }
+    // Une chaîne CSS ne passe pas la ligne : une apostrophe isolée ne masque pas la suite.
+    if (c === '\'' || c === '"') { const f = finChaine(t, i, c, true); M.blanc(i, f); i = f; continue; }
     if (c === '/' && t[i + 1] === '*') { const f = t.indexOf('*/', i + 2); const fin = f < 0 ? t.length : f + 2; M.blanc(i, fin); i = fin; continue; }
+    // « // » (SCSS, Sass, Less) : seulement en début de ligne ou après un blanc, jamais dans « url(//hôte) ».
+    if (c === '/' && t[i + 1] === '/' && (i === 0 || /\s/.test(t[i - 1]))) { const f = t.indexOf('\n', i); const fin = f < 0 ? t.length : f; M.blanc(i, fin); i = fin; continue; }
     i++;
   }
   return M.texte();
+}
+
+// Les feuilles qu'une feuille de style charge : « @import » (CSS, SCSS, Sass, Less), « @use » et
+// « @forward » (SCSS, Sass). `m` est le texte masqué, de mêmes positions que `texte` : il dit où sont
+// les directives hors commentaires et chaînes, l'adresse se lit dans l'original.
+function importsDeStyle(texte, m) {
+  const directive = /@(import|use|forward)(?![\w-])/g, specs = [];
+  // Une adresse : entre guillemets, dans url(…), ou nue (syntaxe indentée de Sass).
+  const adresse = /[ \t]*(?:url\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"')]+))\s*\)|"([^"\n]*)"|'([^'\n]*)'|([\w.\/~][\w.\/~-]*))/y;
+  const options = /[ \t]*\([a-z, \t]*\)/y, virgule = /[ \t]*,\s*/y;
+  for (let r; (r = directive.exec(m));) {
+    let i = directive.lastIndex;
+    options.lastIndex = i;
+    if (options.test(texte)) i = options.lastIndex; // Less : « @import (reference) "x" ».
+    for (;;) {
+      adresse.lastIndex = i;
+      const a = adresse.exec(texte);
+      if (!a) break;
+      const spec = a.slice(1).find((x) => x !== undefined);
+      if (spec) specs.push(spec);
+      virgule.lastIndex = adresse.lastIndex;
+      if (r[1] !== 'import' || !virgule.test(texte)) break;
+      i = virgule.lastIndex;
+    }
+  }
+  return [...new Set(specs)];
 }
 
 // ---- Motifs ----------------------------------------------------------------------
@@ -738,6 +767,10 @@ function extraireComposant(texte, langue) {
   const reste = retirerBlocs(texte, ['script'], scripts);
   const e = scripts.length ? extraireJs(scripts.join('\n;\n')) : { lang: 'js' };
   const gabarit = retirerBlocs(reste, ['style', '!--']);
+  const styles = [];
+  retirerBlocs(retirerBlocs(reste, ['!--']), ['style'], styles);
+  const feuilles = [...new Set(styles.flatMap((s) => importsDeStyle(s, masquerCss(s))))];
+  if (feuilles.length) e.feuilles = feuilles;
   e.lang = langue; e.lignes = compterLignes(texte); e.composant = 1;
   e.evenements = (e.evenements || 0) + compter(langue === 'vue' ? /@[a-z][\w:.-]*\s*=|\bv-on:[\w-]+\s*=|\bon[a-z]+\s*=\s*["']/gi : /(?<![\w:])on:[a-z][\w-]*\s*=|\bon[a-z]+\s*=\s*["']/gi, gabarit);
   e.branchements = (e.branchements || 0) + compter(/\bv-(?:if|for|else-if|show)\b|\{#(?:if|each|await)\b/g, gabarit);
@@ -798,7 +831,9 @@ function extraireCss(texte) {
   const m = masquerCss(texte);
   let regles = 0, prof = 0, profondeur = 0;
   for (let i = 0; i < m.length; i++) { if (m[i] === '{') { regles++; if (++prof > profondeur) profondeur = prof; } else if (m[i] === '}') prof--; }
-  return { lang: 'css', lignes: compterLignes(texte), regles, profondeur };
+  const e = { lang: 'css', lignes: compterLignes(texte), regles, profondeur }, imports = importsDeStyle(texte, m);
+  if (imports.length) e.imports = imports;
+  return e;
 }
 
 // Relève ce que la ville montre d'un texte de code. Rend null si le texte n'est pas lisible

@@ -185,7 +185,7 @@ Six natures :
 | Nature | Ce qui le crée |
 |---|---|
 | `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP |
-| `import` | un import JS/TS ; un import Python ; une classe PHP employée (`use`, espace de noms) |
+| `import` | un import JS/TS ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un `@import`, `@use` ou `@forward` d’une feuille de style |
 | `http` | une adresse demandée par un écran (un lien, un `fetch`, une adresse en clair) qui mène à une route déclarée ou à un fichier servi |
 | `call` | une fonction PHP définie dans le projet et appelée ailleurs |
 | `sql` | un fichier qui cite une table dessinée |
@@ -201,6 +201,12 @@ configurations étendues ou désignées par `references` ; un paquet référenc�
 pour `src/` quand rien ne les déclare, `$lib` pour le `src/lib/` d’une application SvelteKit, les
 racines web (`public/`, `static/`, `www/`, `web/`, `webroot/`, `htdocs/`, `assets/`, `resources/`), et
 pour Python le fichier du module, son paquet (`__init__.py`), puis un de ses membres.
+
+**Feuilles de style** : `@import` (CSS, SCSS, Sass, Less), `@use` et `@forward`, y compris dans les blocs
+`<style>` des `.vue` et `.svelte`. L’adresse est cherchée depuis le dossier du fichier, avec les extensions de
+style, les partiels `_nom` de Sass et l’index du dossier, puis parmi les alias et les paquets du dépôt.
+Une adresse distante, un module `sass:…` et un paquet externe restent sans lien ; les dossiers de
+recherche déclarés à l’outil de compilation (`loadPaths`, `includePaths`) ne sont pas lus.
 
 **Monorepos** : un import qui nomme un autre paquet du dépôt (`@acme/core`, `@acme/core/outils`) mène à
 son fichier, d’après le `name` de chaque `package.json` puis son `exports` (ou `source`, `main`, `module`,
