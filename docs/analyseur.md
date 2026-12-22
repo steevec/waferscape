@@ -202,6 +202,9 @@ pour `src/` quand rien ne les déclare, `$lib` pour le `src/lib/` d’une applic
 racines web (`public/`, `static/`, `www/`, `web/`, `webroot/`, `htdocs/`, `assets/`, `resources/`), et
 pour Python le fichier du module, son paquet (`__init__.py`), puis un de ses membres.
 
+**Composants** : dans un `.vue` ou un `.svelte`, le `src` d’un `<script>`, d’un `<style>` ou d’un
+`<template>` hors commentaire relie le composant au fichier à part. Une adresse distante reste sans lien.
+
 **Feuilles de style** : `@import` (CSS, SCSS, Sass, Less), `@use` et `@forward`, y compris dans les blocs
 `<style>` des `.vue` et `.svelte`. L’adresse est cherchée depuis le dossier du fichier, avec les extensions de
 style, les partiels `_nom` de Sass et l’index du dossier, puis parmi les alias et les paquets du dépôt.

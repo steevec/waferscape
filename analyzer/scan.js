@@ -740,7 +740,8 @@ function extraireJs(texte) {
 
 // Retire les blocs « <nom …>…</nom> » et, pour « !-- », les commentaires ; `corps` reçoit leur contenu.
 // Une forme dont la fermeture manque n'est plus cherchée : rien de ce qui suit ne la fermerait.
-function retirerBlocs(t, noms, corps) {
+// `balises` reçoit [nom, balise ouvrante], fermée ou non (« <style src="…" /> »).
+function retirerBlocs(t, noms, corps, balises) {
   const restants = new Set(noms), morceaux = [];
   const ouvrants = new RegExp('<(' + noms.map((n) => (n === '!--' ? n : n + '\\b')).join('|') + ')', 'gi');
   let debut = 0, r;
@@ -749,6 +750,7 @@ function retirerBlocs(t, noms, corps) {
     if (!restants.has(nom)) continue;
     const ouvrant = commentaire ? r.index + 3 : t.indexOf('>', r.index);
     const fermant = commentaire ? /-->/g : new RegExp('</' + nom + '\\s*>', 'gi');
+    if (balises && !commentaire && ouvrant >= 0) balises.push([nom, t.slice(r.index, ouvrant + 1)]);
     fermant.lastIndex = ouvrant + 1;
     const f = ouvrant < 0 ? null : fermant.exec(t);
     if (!f) { restants.delete(nom); continue; }
@@ -760,6 +762,21 @@ function retirerBlocs(t, noms, corps) {
   return morceaux.join('');
 }
 
+// Les fichiers à part d'un composant : « src » d'un <script>, d'un <style> ou d'un <template>
+// hors commentaire. Une adresse distante n'est pas un fichier du projet.
+function sourcesDeComposant(texte) {
+  const balises = [];
+  const reste = retirerBlocs(texte, ['!--', 'script', 'style'], null, balises);
+  // « [^<>] » : un « <template » jamais refermé ne fait pas relire la fin du fichier.
+  for (const r of reste.matchAll(/<template\b[^<>]*>/gi)) balises.push(['template', r[0]]);
+  const sources = { script: [], style: [], template: [] };
+  for (const [nom, balise] of balises) {
+    const r = /\ssrc\s*=\s*(["'])([^"'<>]+)\1/i.exec(balise);
+    if (r && !/^(?:[a-z][\w+.-]*:|\/\/)/i.test(r[2])) sources[nom].push(r[2]);
+  }
+  return sources;
+}
+
 // Composant à fichier unique (.vue, .svelte) : le script est lu comme du JS, le gabarit compte
 // ses liaisons d'événement et ses directives.
 function extraireComposant(texte, langue) {
@@ -769,8 +786,11 @@ function extraireComposant(texte, langue) {
   const gabarit = retirerBlocs(reste, ['style', '!--']);
   const styles = [];
   retirerBlocs(retirerBlocs(reste, ['!--']), ['style'], styles);
-  const feuilles = [...new Set(styles.flatMap((s) => importsDeStyle(s, masquerCss(s))))];
+  const sources = sourcesDeComposant(texte);
+  const feuilles = [...new Set([...styles.flatMap((s) => importsDeStyle(s, masquerCss(s))), ...sources.style])];
   if (feuilles.length) e.feuilles = feuilles;
+  const imports = [...sources.script, ...sources.template];
+  if (imports.length) e.imports = [...new Set([...(e.imports || []), ...imports])];
   e.lang = langue; e.lignes = compterLignes(texte); e.composant = 1;
   e.evenements = (e.evenements || 0) + compter(langue === 'vue' ? /@[a-z][\w:.-]*\s*=|\bv-on:[\w-]+\s*=|\bon[a-z]+\s*=\s*["']/gi : /(?<![\w:])on:[a-z][\w-]*\s*=|\bon[a-z]+\s*=\s*["']/gi, gabarit);
   e.branchements = (e.branchements || 0) + compter(/\bv-(?:if|for|else-if|show)\b|\{#(?:if|each|await)\b/g, gabarit);

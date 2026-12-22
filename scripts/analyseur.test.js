@@ -289,6 +289,18 @@ const ouvrir = async () => { await api.get('/api/x'); };
   assert.equal(v.branchements, 1);
 });
 
+test('Composant : « src » d un <script>, d un <style> ou d un <template>', () => {
+  const v = extraire('vue', `<!-- <script src="./vieux.ts"></script> -->
+<template src="./t.html"></template>
+<script src="./b.ts" lang="ts"></script>
+<style scoped src='./c.scss' />
+`);
+  assert.deepEqual(v.imports, ['./b.ts', './t.html']);
+  assert.deepEqual(v.feuilles, ['./c.scss']);
+  const s = extraire('svelte', '<svelte:head><script src="https://exemple.test/a.js"></script></svelte:head>\n<img data-src="./x.png">');
+  assert.equal(s.imports, undefined);
+});
+
 test('Fichiers illisibles ou vides', () => {
   assert.equal(extraire('js', ''), null);
   assert.equal(extraire('js', 'a\0b'), null);
@@ -376,6 +388,8 @@ test('analyse : linéaire sur les fichiers mal formés ou très chargés', () =>
     ...['<a ', '<div ', '<a-', '<script ', '<div></p>'].map((u) => ['html', u, repete(u)]),
     ['vue', '<script>', repete('<script>')],
     ['vue', '<!--', repete('<!--', '<a>')],
+    ['vue', '<template ', repete('<template ')],
+    ['vue', 'src sans guillemet fermant', '<script ' + repete(' src="') + '></script>'],
     ['py', 'from a import (', repete('from a import (\n')],
   ];
   for (const [langue, nom, texte] of cas) {
