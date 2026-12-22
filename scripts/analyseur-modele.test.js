@@ -352,3 +352,35 @@ test('les alias viennent aussi d\'un tsconfig étendu, lus depuis le fichier qui
   });
   assert.deepEqual(liensDe(analyser(racine, { cache: false }), 'main.ts'), ['import:aide.ts']);
 });
+
+test('les alias des tsconfig désignés par « references » sont lus, chaque paquet gardant les siens', (t) => {
+  const racine = projet(t, {
+    'tsconfig.json': '{"files":[],"references":[{"path":"./tsconfig.app.json"},{"path":"packages/a"},{"path":"./packages/b"},{"path":"../dehors"}]}',
+    'tsconfig.app.json': '{"compilerOptions":{"paths":{"@zz/*":["./src/*"]}}}',
+    'packages/a/tsconfig.json': '{"compilerOptions":{"paths":{"#/*":["./src/*"]}},"references":[{"path":"../../tsconfig.json"}]}',
+    'packages/b/tsconfig.json': '{"compilerOptions":{"paths":{"#/*":["./src/*"]}}}',
+    'src/util.ts': 'export const u = 1;\n',
+    'src/main.ts': "import { u } from '@zz/util';\nimport { v } from '@/util';\n",
+    'packages/a/src/aide.ts': 'export const aide = 1;\n',
+    'packages/a/src/seul.ts': 'export const seul = 1;\n',
+    'packages/b/src/aide.ts': 'export const aide = 2;\n',
+    'packages/b/src/main.ts': "import { aide } from '#/aide';\nimport { seul } from '#/seul';\n",
+  });
+  const modele = analyser(racine, { cache: false });
+  assert.deepEqual(liensDe(modele, 'src/main.ts'), ['import:util.ts']);
+  const b = modele.elements.find((e) => e.path === 'packages/b/src/main.ts');
+  const cibles = modele.links.filter((l) => l.from === b.id).map((l) => modele.elements.find((e) => e.id === l.to).path);
+  assert.deepEqual(cibles, ['packages/b/src/aide.ts']);
+});
+
+test('« $lib » de SvelteKit désigne le src/lib de l application, sans configuration', (t) => {
+  const racine = projet(t, {
+    'src/routes/+page.svelte': "<script>\n  import B from '$lib/B.svelte';\n</script>\n<B />\n",
+    'src/lib/B.svelte': '<p>b</p>\n',
+    'apps/web/src/routes/+page.svelte': "<script>\n  import C from '$lib/C.svelte';\n</script>\n<C />\n",
+    'apps/web/src/lib/C.svelte': '<p>c</p>\n',
+  });
+  const modele = analyser(racine, { cache: false });
+  assert.deepEqual(liensDe(modele, 'src/routes/+page.svelte'), ['import:B.svelte']);
+  assert.deepEqual(liensDe(modele, 'apps/web/src/routes/+page.svelte'), ['import:C.svelte']);
+});

@@ -72,24 +72,57 @@ function optionsChemins(racine, fichier, profondeur = 0) {
   return trouve;
 }
 
-// Alias d'importation de tsconfig.json ou jsconfig.json (« paths ») : [préfixe, [dossiers de départ]].
-// À défaut, « @/ » et « ~/ » désignent src/.
-function aliasTypescript(racine) {
-  for (const fichier of ['tsconfig.json', 'jsconfig.json']) {
-    const { paths = {}, base, dossier } = optionsChemins(racine, fichier);
-    const alias = [];
-    for (const [motif, cibles] of Object.entries(paths)) {
-      const i = motif.indexOf('*');
-      if (!Array.isArray(cibles)) continue;
-      alias.push([i < 0 ? motif : motif.slice(0, i), cibles.filter((c) => typeof c === 'string').map((c) => {
-        const depart = path.posix.join(base ?? dossier, (c.indexOf('*') < 0 ? c : c.slice(0, c.indexOf('*'))).replace(/\\/g, '/'));
-        return depart === '.' || depart === './' ? '' : depart;
-      })]);
-    }
-    // Le préfixe le plus long l’emporte, comme chez TypeScript (« * » ne doit pas masquer « @/* »).
-    if (alias.length) return alias.sort((a, b) => b[0].length - a[0].length);
+// Un tsconfig et ceux que ses « references » désignent (Vite : tsconfig.app.json), sans sortir du
+// projet : chaque référence est un fichier .json ou un dossier qui contient un tsconfig.json.
+function avecReferences(racine, fichier, profondeur = 0, vus = new Set()) {
+  if (vus.has(fichier)) return vus;
+  let doc;
+  try { doc = lireJsonc(path.join(racine, fichier)); } catch { return vus; }
+  vus.add(fichier);
+  for (const ref of [doc?.references ?? []].flat()) {
+    const chemin = ref?.path;
+    if (profondeur >= 3 || typeof chemin !== 'string' || /^([a-z]:|[\\/])/i.test(chemin)) continue;
+    let cible = path.posix.join(path.posix.dirname(fichier), chemin.replace(/\\/g, '/'));
+    if (cible === '..' || cible.startsWith('../')) continue;
+    if (!cible.endsWith('.json')) cible = path.posix.join(cible, 'tsconfig.json');
+    avecReferences(racine, cible, profondeur + 1, vus);
   }
-  return [['@/', ['src/', '']], ['~/', ['src/', '']]];
+  return vus;
+}
+
+// Alias d'importation de tsconfig.json (et de ses références) ou jsconfig.json (« paths ») :
+// [préfixe, [dossiers de départ], portée]. La portée est le dossier du tsconfig référencé : deux
+// paquets peuvent donner au même préfixe un sens différent. « @/ » et « ~/ » désignent src/ tant que
+// rien ne les déclare (Vite et Nuxt les posent souvent dans leur propre configuration).
+function aliasTypescript(racine) {
+  let alias = [];
+  for (const principal of ['tsconfig.json', 'jsconfig.json']) {
+    const parCle = new Map();
+    for (const fichier of avecReferences(racine, principal)) {
+      const { paths = {}, base, dossier } = optionsChemins(racine, fichier);
+      const portee = fichier.slice(0, fichier.lastIndexOf('/') + 1);
+      for (const [motif, cibles] of Object.entries(paths)) {
+        const i = motif.indexOf('*');
+        if (!Array.isArray(cibles)) continue;
+        const prefixe = i < 0 ? motif : motif.slice(0, i);
+        const cle = JSON.stringify([portee, prefixe]);
+        if (!parCle.has(cle)) parCle.set(cle, [prefixe, [], portee]);
+        const departs = parCle.get(cle)[1];
+        for (const c of cibles) {
+          if (typeof c !== 'string') continue;
+          let depart = path.posix.join(base ?? dossier, (c.indexOf('*') < 0 ? c : c.slice(0, c.indexOf('*'))).replace(/\\/g, '/'));
+          if (depart === '.' || depart === './') depart = '';
+          if (!departs.includes(depart)) departs.push(depart);
+        }
+      }
+    }
+    if (parCle.size) { alias = [...parCle.values()]; break; }
+  }
+  for (const prefixe of ['@/', '~/']) {
+    if (!alias.some(([p, , portee]) => !portee && p && prefixe.startsWith(p))) alias.push([prefixe, ['src/', ''], '']);
+  }
+  // Le préfixe le plus long l’emporte, comme chez TypeScript (« * » ne doit pas masquer « @/* »).
+  return alias.sort((a, b) => b[0].length - a[0].length);
 }
 
 // Complexité de 0 à 1 : décisions d'un fichier (branchements ; balises d'une page, règles d'une

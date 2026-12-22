@@ -195,7 +195,9 @@ gagne, dans l’ordre du tableau.
 
 Les adresses sont résolues **sans toucher au disque** : le chemin tel quel, puis sans tenir compte de la
 casse, puis avec chaque extension, puis son `index`.
-Sont compris : `./x` et `../x`, les alias de `tsconfig.json` (par défaut `@/` et `~/` pour `src/`), les
+Sont compris : `./x` et `../x`, les alias de `tsconfig.json` ou `jsconfig.json` (`paths`, y compris ceux des
+configurations étendues ou désignées par `references` ; un paquet référencé garde les siens), `@/` et `~/`
+pour `src/` quand rien ne les déclare, `$lib` pour le `src/lib/` d’une application SvelteKit, les
 racines web (`public/`, `static/`, `www/`, `web/`, `webroot/`, `htdocs/`, `assets/`, `resources/`), et
 pour Python le fichier du module, son paquet (`__init__.py`), puis un de ses membres.
 

@@ -91,10 +91,19 @@ export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
   const resoudreJs = (spec, dossier) => {
     if (spec.startsWith('.')) return chercherImport(normaliser(dossier + spec));
     if (spec.startsWith('/')) return chercherImport(spec.slice(1));
-    for (const [prefixe, cibles] of aliasTs) {
-      if (!spec.startsWith(prefixe)) continue;
+    // Le tsconfig le plus proche du fichier l'emporte ; hors de toute portée, ceux qui restent sont essayés.
+    const possibles = aliasTs.filter(([prefixe]) => spec.startsWith(prefixe));
+    let proche = null;
+    for (const a of possibles) {
+      if (dossier.startsWith(a[2] || '') && (!proche || (a[2] || '').length > (proche[2] || '').length)) proche = a;
+    }
+    for (const [prefixe, cibles] of proche ? [proche] : possibles.filter((a) => a[0] === possibles[0][0])) {
       for (const c of cibles) { const t = chercherImport(normaliser(c + spec.slice(prefixe.length))); if (t) return t; }
-      return null;
+    }
+    // « $lib » : l'alias que SvelteKit écrit dans .svelte-kit/, généré et ignoré — src/lib de l'application.
+    if (!possibles.some((a) => a[0].startsWith('$lib')) && (spec === '$lib' || spec.startsWith('$lib/'))) {
+      const i = ('/' + dossier).lastIndexOf('/src/');
+      return chercherImport(normaliser((i < 0 ? '' : dossier.slice(0, i)) + 'src/lib' + spec.slice(4)));
     }
     return null;
   };
