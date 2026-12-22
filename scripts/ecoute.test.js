@@ -92,24 +92,43 @@ test('avec --arret-seul, la page reçoit le signal et /api/flux reste ouverte', 
   assert.match(flux.headers.get('content-type'), /text\/event-stream/);
 });
 
+// Horloge pilotée : le délai de la veille n'avance qu'avec `tick`, et chaque ouverture ou fermeture de page
+// est attendue côté serveur. Un poste chargé ralentit le test sans changer son résultat.
 test('arrêt seul : le serveur reste tant qu une page tient /api/flux, et sort après la dernière fermée', async (t) => {
-  let arrets = 0;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let arrets = 0, tenue;
   const veille = createVeille(200, () => arrets++);
-  const serveur = await servir((req, res) => veille.tenir(res));
+  const serveur = await servir((req, res) => {
+    veille.tenir(res);
+    // Écouteur posé après celui de la veille : quand il passe, le délai d'arrêt est déjà armé.
+    tenue(new Promise((r) => res.on('close', r)));
+  });
   const pages = [];
   t.after(() => { pages.forEach((p) => p.destroy()); serveur.closeAllConnections(); serveur.close(); });
-  const ouvrirPage = () => pages[pages.push(http.get({ host: '127.0.0.1', port: serveur.address().port, path: '/api/flux' })) - 1];
+  // Rend la page une fois que le serveur la tient ; `fermer` rend la main quand il a vu la connexion se fermer.
+  const ouvrirPage = async () => {
+    let page;
+    const { fermee } = await new Promise((r) => {
+      tenue = (fermee) => r({ fermee });
+      page = http.get({ host: '127.0.0.1', port: serveur.address().port, path: '/api/flux' });
+      page.on('error', () => {}); // fermée par nous, parfois avant d'avoir lu la réponse : « socket hang up » attendu
+      pages.push(page);
+    });
+    return { fermer: () => { page.destroy(); return fermee; } };
+  };
   veille.demarrer();
-  const page = ouvrirPage();
-  await attends(500);
+  const page = await ouvrirPage();
+  t.mock.timers.tick(10_000);
   assert.equal(arrets, 0, 'une page ouverte retient le serveur');
-  page.destroy();
+  await page.fermer();
   // Une page rouverte avant le délai annule l'arrêt.
-  await attends(100);
-  const rouverte = ouvrirPage();
-  await attends(400);
+  t.mock.timers.tick(199);
+  const rouverte = await ouvrirPage();
+  t.mock.timers.tick(10_000);
   assert.equal(arrets, 0, 'une page rouverte annule l arrêt');
-  rouverte.destroy();
-  await attends(400);
+  await rouverte.fermer();
+  t.mock.timers.tick(199);
+  assert.equal(arrets, 0, 'pas d arrêt avant la fin du délai');
+  t.mock.timers.tick(1);
   assert.equal(arrets, 1, 'la dernière page fermée arrête le serveur');
 });
