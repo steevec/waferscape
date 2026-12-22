@@ -32,8 +32,10 @@ export class ErreurConfig extends Error {
 // Motif avec * ** ? -> expression régulière (insensible à la casse : les chemins le sont sous Windows).
 // Comme dans un .gitignore : « **/ » vaut zéro dossier ou plus, « / » ou « ./ » en tête ancre à la
 // racine, « / » final ne désigne que des dossiers (et donc tout ce qu'ils contiennent).
+// « \ » vaut « / » (chemin écrit à la façon de Windows) : les chemins analysés n'ont que des « / ».
 export function motif(modele) {
-  const corps = modele.replace(/^(?:\.?\/)+/, ''), texte = corps.replace(/\/+$/, '');
+  const droit = modele.replace(/\\/g, '/');
+  const corps = droit.replace(/^(?:\.?\/)+/, ''), texte = corps.replace(/\/+$/, '');
   if (!texte || texte === '.') throw new ErreurConfig(`.waferscape.json : le motif « ${modele} » ne désigne aucun chemin.`);
   let source = '^';
   for (let i = 0; i < texte.length; i++) {
@@ -46,7 +48,7 @@ export function motif(modele) {
     else source += /[\\^$.*+?()[\]{}|]/.test(c) ? '\\' + c : c;
   }
   const re = new RegExp(source + '$', 'i');
-  re.parNom = corps === modele && !texte.includes('/');
+  re.parNom = corps === droit && !texte.includes('/');
   re.dossier = corps.endsWith('/');
   // Un chemin écrit en toutes lettres (« app/Api », « /generated ») désigne aussi le contenu du dossier.
   re.contenu = re.dossier || (!re.parNom && !/[*?]/.test(texte));
@@ -79,6 +81,7 @@ function nomDuProjet(racine, reglage) {
 const CAUSES_JSON = [
   [/^Unexpected end of JSON input/, `le texte s'arrête avant la fin`],
   [/^Unterminated string/, `une chaîne n'est pas fermée`],
+  [/^Bad escaped character/, `« \\ » suivi de ce caractère n'est pas permis (dans un chemin, écrire « / »)`],
   [/^Expected double-quoted property name|^Expected property name/, `un nom de propriété (entre guillemets) ou une accolade fermante est attendu ici`],
   [/^Expected ',' or '}' after property value/, `une virgule ou une accolade fermante est attendue après cette valeur`],
   [/^Expected ':' after property name/, `deux-points sont attendus après ce nom`],

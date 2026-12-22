@@ -233,6 +233,7 @@ test('.waferscape.json fautif : la clé ou la valeur fautive est nommée', (t) =
     ['{"rules": [{"layer": "server"}]}', /règle 1 de « rules », « path » doit être un motif de chemin/],
     ['{\n  "name": "x",\n}', /n'est pas du JSON valide \(ligne 3, colonne 1\) : un nom de propriété \(entre guillemets\)/],
     ['{"name": ', /n'est pas du JSON valide \(ligne 1, colonne 10\) : le texte s'arrête avant la fin/],
+    ['{"exclude": ["app\\Api"]}',/n'est pas du JSON valide \(ligne 1, colonne \d+\) : « \\ » suivi de ce caractère/],
     ['{"name": "x" "exclude": []}', /\(ligne 1, colonne 14\) : une virgule ou une accolade fermante est attendue après cette valeur/],
     ['{"name" "x"}', /deux-points sont attendus après ce nom/],
     ['{"name": "x"} suite', /du texte suit la fin de l'objet/],

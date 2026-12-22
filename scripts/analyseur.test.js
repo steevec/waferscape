@@ -328,10 +328,12 @@ test('.waferscape.json : « **/ », « / » ou « ./ » en tête et « / » fina
     ['generated/', 'generated/'], ['generated/', 'src/generated/'], ['generated/', 'src/generated/a.js'],
     ['/generated', 'generated/'], ['/generated', 'generated/a.js'], ['./generated/**', 'generated/a.js'],
     ['app/Api', 'app/Api/a.php'], ['/a.js', 'a.js'], ['gen', 'src/gen/'], ['*.pb.go', 'x/y.pb.go'],
+    ['app\\Api/**', 'app/Api/a.php'], ['.\\app\\Api', 'app/Api/a.php'], ['\\generated', 'generated/a.js'], ['gen\\', 'src/gen/a.js'],
   ]) assert.ok(porte(m, chemin), `${m} doit porter sur ${chemin}`);
   for (const [m, chemin] of [
     ['generated/', 'generated'], ['generated/', 'src/generated'], ['/generated', 'src/generated/'], ['/a.js', 'src/a.js'],
     ['**/gen/a.js', 'regen/a.js'], ['/generated/', 'generated'], ['legacy/*.php', 'legacy/x/a.php'], ['gen', 'gen/a.js'],
+    ['\\a.js', 'src/a.js'], ['gen\\', 'gen'],
   ]) assert.ok(!porte(m, chemin), `${m} ne doit pas porter sur ${chemin}`);
   for (const m of ['/', './', '.']) assert.throws(() => motif(m), /ne désigne aucun chemin/);
 

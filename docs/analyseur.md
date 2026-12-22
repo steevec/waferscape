@@ -259,6 +259,7 @@ Un fichier facultatif à la racine du projet analysé :
 
 Un **motif de chemin** accepte `*` (tout sauf `/`), `**` (tout) et `?` (un caractère).
 Il ne tient pas compte de la casse.
+`\` vaut `/` (chemin copié sous Windows) ; en JSON, il s’écrit doublé (`app\\Api`).
 Un motif sans `/` porte sur le nom du fichier ou du dossier (`*.pb.go`). Comme dans un `.gitignore` :
 
 | Écriture | Sens |
