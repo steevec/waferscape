@@ -72,7 +72,7 @@ test('un dossier en argument : il est analysé au démarrage et servi à la plac
   const serveur = await etat;
   const texte = await journal(serveur, /Projet « /);
   assert.match(texte, new RegExp(`Waferscape : http://127\\.0\\.0\\.1:${port}/`));
-  assert.match(texte, /Projet « Projet d'essai » : 2 fichiers, 0 table, 1 lien \([0-9 ]+ ms\)\./);
+  assert.match(texte, /Projet « Projet d'essai » : 2 fichiers, 0 table, 1 lien \((?:[0-9]+ ms|[0-9]+(?:,[0-9])? s)\)\./);
   assert.doesNotMatch(texte, /\(démo\)/);
 
   const m = await (await fetch(`http://127.0.0.1:${port}/api/model`)).json();
