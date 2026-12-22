@@ -339,3 +339,34 @@ test('Parcours : dans un dépôt git, ce que le .gitignore écarte n’est pas r
   ecrire(d, { '.waferscape.json': '{"gitignore": "non"}' });
   assert.throws(() => analyser(d), /« gitignore » doit être true ou false/);
 });
+
+// Un fichier mal formé ou très chargé ne doit pas figer le démarrage : le temps d'analyse reste
+// proportionnel à sa taille. Chaque cas prenait de 8 s à plusieurs minutes quand il croissait au carré ;
+// le délai est large pour ne rien devoir à la vitesse de la machine.
+test('analyse : linéaire sur les fichiers mal formés ou très chargés', () => {
+  const repete = (s, tete = '') => tete + s.repeat(Math.ceil(400000 / s.length));
+  const cas = [
+    ...['export {a} ', 'export a ', 'import a ', 'import {', 'function f(){ ', 'function f(', 'function f():', 'class A { ', 'class A ', 'class A {\na<'].map((u) => ['js', u, repete(u)]),
+    ['js', 'blancs après function', 'function' + ' '.repeat(400000) + 'x'],
+    ['js', 'lignes vides en classe', repete('\n', 'class A {\n') + '}'],
+    ...['class A{ ', 'class A ', 'function a(){ ', '->group(', 'abstract '].map((u) => ['php', u, repete(u, '<?php\n')]),
+    ['php', 'classes équilibrées', repete('class A{function m(){}}\n', '<?php\n')],
+    ...['<a ', '<div ', '<a-', '<script ', '<div></p>'].map((u) => ['html', u, repete(u)]),
+    ['vue', '<script>', repete('<script>')],
+    ['vue', '<!--', repete('<!--', '<a>')],
+    ['py', 'from a import (', repete('from a import (\n')],
+  ];
+  for (const [langue, nom, texte] of cas) {
+    const debut = performance.now();
+    extraire(langue, texte);
+    const ms = performance.now() - debut;
+    assert.ok(ms < 5000, `${langue} « ${nom} » : ${Math.round(ms)} ms`);
+  }
+});
+
+test('analyse : un en-tête de classe très long et une méthode sur la ligne de l\'accolade comptent', () => {
+  const generiques = Array.from({ length: 200 }, (_, i) => `T${i}`).join(',\n  ');
+  const ts = extraire('ts', `class A<\n  ${generiques}\n> { m() {} }\nclass B { constructor() {} x = () => 1 }\n`);
+  assert.equal(ts.classes, 2);
+  assert.equal(ts.methodes, 2);
+});
