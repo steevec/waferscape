@@ -1,6 +1,6 @@
 # Waferscape
 
-> Status: early prototype (phase 2). The demo runs on synthetic data; a local project folder can now be analysed (PHP, JS/TS, Python, SQL, HTML, CSS) and mapped in the viewer.
+> Status: early prototype (roadmap phases 1 to 3 in place, database quarter still to come; package ready, not yet on npm). The demo runs on synthetic data; a local project folder can be analysed (PHP, JS/TS, Python, SQL, HTML, CSS) and explored in the viewer.
 
 Waferscape turns a codebase into a 3D city etched on a silicon wafer:
 
