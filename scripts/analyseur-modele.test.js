@@ -332,3 +332,23 @@ test('moduleDe : un dossier de langues est le module, au lieu d un secteur par l
   // Les gabarits ne changent pas : ils se règlent par une règle « module » de .waferscape.json.
   assert.equal(moduleDe('app/Template/activity/events.php'), 'activity');
 });
+
+test('les alias de tsconfig.json sont lus malgré « /* » dans les chaînes, commentaires et virgules finales', (t) => {
+  const racine = projet(t, {
+    'tsconfig.json': '{\n  // alias\n  "compilerOptions": {\n    "paths": { "*": ["./types/*"], "@/*": ["./app/*"], }, /* fin */\n  },\n  "include": ["**/*.ts"]\n}\n',
+    'app/aide.ts': 'export const aide = 1;\n',
+    'app/main.ts': "import { aide } from '@/aide';\n",
+  });
+  assert.deepEqual(liensDe(analyser(racine, { cache: false }), 'app/main.ts'), ['import:aide.ts']);
+});
+
+test('les alias viennent aussi d\'un tsconfig étendu, lus depuis le fichier qui les déclare', (t) => {
+  const racine = projet(t, {
+    'tsconfig.json': '{"extends":["@tsconfig/node22","./config/base"]}',
+    'config/base.json': '{"compilerOptions":{"paths":{"#lib/*":["../lib/*"]}}}',
+    'jsconfig.json': '{"compilerOptions":{"paths":{"#lib/*":["./ailleurs/*"]}}}',
+    'lib/aide.ts': 'export const aide = 1;\n',
+    'main.ts': "import { aide } from '#lib/aide';\n",
+  });
+  assert.deepEqual(liensDe(analyser(racine, { cache: false }), 'main.ts'), ['import:aide.ts']);
+});

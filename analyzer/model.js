@@ -43,22 +43,51 @@ function priorProjet(racine) {
   return noms.some((n) => BIBLI_FRONT.has(n.startsWith('@') ? n.split('/').slice(0, 2).join('/') : n)) ? 'front' : 'server';
 }
 
+// JSON avec commentaires et virgules finales, comme le lit TypeScript. Les chaînes sont reconnues
+// d'abord : « "@/*" » suivi de « "**/*.ts" » ne fait pas un commentaire.
+function lireJsonc(chemin) {
+  const texte = fs.readFileSync(chemin, 'utf8').replace(/^\uFEFF/, '')
+    .replace(/("(?:\\.|[^"\\])*")|\/\/.*|\/\*[\s\S]*?\*\//g, (tout, chaine) => chaine || ' ')
+    .replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, (tout, chaine) => chaine || '');
+  return JSON.parse(texte);
+}
+
+// « paths » et « baseUrl » d'un tsconfig et de ceux qu'il étend (chemins relatifs seulement, sans
+// sortir du projet ; le fichier qui étend l'emporte). Chaque valeur garde le dossier, relatif à la
+// racine, du fichier qui la déclare : c'est de là qu'elle se lit.
+function optionsChemins(racine, fichier, profondeur = 0) {
+  let doc;
+  try { doc = lireJsonc(path.join(racine, fichier)); } catch { return {}; }
+  const dossier = path.posix.dirname(fichier), trouve = {};
+  for (const parent of [doc?.extends ?? []].flat()) {
+    if (profondeur >= 5 || typeof parent !== 'string' || !/^\.\.?[\\/]/.test(parent)) continue;
+    let cible = path.posix.join(dossier, parent.replace(/\\/g, '/'));
+    if (cible === '..' || cible.startsWith('../')) continue;
+    if (!cible.endsWith('.json')) cible += '.json';
+    Object.assign(trouve, optionsChemins(racine, cible, profondeur + 1));
+  }
+  const { baseUrl, paths } = doc?.compilerOptions || {};
+  if (typeof baseUrl === 'string') trouve.base = path.posix.join(dossier, baseUrl.replace(/\\/g, '/'));
+  if (paths && typeof paths === 'object') Object.assign(trouve, { paths, dossier });
+  return trouve;
+}
+
 // Alias d'importation de tsconfig.json ou jsconfig.json (« paths ») : [préfixe, [dossiers de départ]].
 // À défaut, « @/ » et « ~/ » désignent src/.
 function aliasTypescript(racine) {
-  const alias = [];
   for (const fichier of ['tsconfig.json', 'jsconfig.json']) {
-    let doc;
-    try {
-      const texte = fs.readFileSync(path.join(racine, fichier), 'utf8').replace(/^\uFEFF/, '').replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/,(\s*[}\]])/g, '$1');
-      doc = JSON.parse(texte);
-    } catch { continue; }
-    const options = doc.compilerOptions || {}, base = typeof options.baseUrl === 'string' ? options.baseUrl.replace(/\\/g, '/').replace(/\/+$/, '') : '';
-    for (const [motif, cibles] of Object.entries(options.paths || {})) {
+    const { paths = {}, base, dossier } = optionsChemins(racine, fichier);
+    const alias = [];
+    for (const [motif, cibles] of Object.entries(paths)) {
       const i = motif.indexOf('*');
-      if (Array.isArray(cibles)) alias.push([i < 0 ? motif : motif.slice(0, i + 1), cibles.filter((c) => typeof c === 'string').map((c) => [base, c.indexOf('*') < 0 ? c : c.slice(0, c.indexOf('*'))].filter(Boolean).join('/').replace(/\\/g, '/'))]);
+      if (!Array.isArray(cibles)) continue;
+      alias.push([i < 0 ? motif : motif.slice(0, i), cibles.filter((c) => typeof c === 'string').map((c) => {
+        const depart = path.posix.join(base ?? dossier, (c.indexOf('*') < 0 ? c : c.slice(0, c.indexOf('*'))).replace(/\\/g, '/'));
+        return depart === '.' || depart === './' ? '' : depart;
+      })]);
     }
-    if (alias.length) return alias;
+    // Le préfixe le plus long l’emporte, comme chez TypeScript (« * » ne doit pas masquer « @/* »).
+    if (alias.length) return alias.sort((a, b) => b[0].length - a[0].length);
   }
   return [['@/', ['src/', '']], ['~/', ['src/', '']]];
 }
