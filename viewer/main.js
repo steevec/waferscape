@@ -35,6 +35,17 @@ if (!sonde.getContext('webgl2')) throw new DemarrageImpossible('WAFERSCAPE : Web
 
 const renderer = new THREE.WebGPURenderer({ antialias: true });
 await renderer.init();
+// Périphérique perdu (veille, pilote mis à jour, carte saturée) : sans message, la ville resterait figée
+// ou noire. Même point d'entrée en WebGPU et en repli WebGL 2. Le gestionnaire de three est gardé : il
+// journalise et cesse de dessiner. three ignore la raison « destroyed » : device.destroy() ne simule rien.
+let perdu = false;
+const noterPerte = renderer.onDeviceLost.bind(renderer);
+renderer.onDeviceLost = (info) => {
+  noterPerte(info);
+  perdu = true;
+  renderer.setAnimationLoop(null);
+  window.__waferscapePerte(`${info.api} : ${info.message}${info.reason ? ` (${info.reason})` : ''}`);
+};
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping;
@@ -479,7 +490,8 @@ for (const id of maillages.keys()) surligner(id, false);
 sun.shadow.needsUpdate = true;
 
 let images = 0, avant = performance.now();
-renderer.setAnimationLoop(() => {
+// Perte survenue pendant la construction : la boucle ne part pas, le message reste à l'écran.
+if (!perdu) renderer.setAnimationLoop(() => {
   const maintenant = performance.now(), dt = Math.min(0.1, (maintenant - avant) / 1000); avant = maintenant;
   controls.update();
   animerImpulsions(dt);

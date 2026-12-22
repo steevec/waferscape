@@ -59,7 +59,11 @@
   #resultats small.chemin { font-size:11px; color:#7a838e; }
   #resultats .bilan { margin:4px 8px 2px; color:#7a838e; }
   .etiquette-module { padding:4px 10px; font-size:12px; font-weight:600; letter-spacing:.32em; text-transform:uppercase; color:#3a414a; background:rgba(255,255,255,.78); border:1px solid rgba(255,255,255,.95); border-radius:999px; box-shadow:0 4px 14px rgba(40,50,70,.14); }
-  #chargement { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; letter-spacing:.4em; font-size:12px; color:#7a838e; }
+  #chargement { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; letter-spacing:.4em; font-size:12px; color:#7a838e; z-index:1000; }
+  /* Carte graphique perdue : la ville figée (ou noire) passe derrière un voile, au-dessus de ses étiquettes. */
+  #chargement.perdu { background:rgba(20,24,30,.6); }
+  #chargement button { margin-top:8px; padding:7px 16px; font:inherit; font-weight:600; color:#1c2229; background:#dfe6ee; border:0; border-radius:6px; cursor:pointer; }
+  #chargement button:hover, #chargement button:focus-visible { background:#ffffff; }
   #chargement .panneau { max-width:560px; padding:24px 28px; text-align:left; letter-spacing:normal; font-size:14px; line-height:1.55; color:#dfe6ee; background:rgba(30,36,44,.88); border:1px solid rgba(120,170,220,.25); border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,.35); }
   #chargement h1 { margin:0 0 10px; font-size:18px; font-weight:600; letter-spacing:normal; }
   #chargement p { margin:8px 0; }
@@ -112,6 +116,23 @@
       }
       zone.replaceChildren(panneau);
     }
+
+    // Appelé par main.js quand le périphérique graphique est perdu, pendant le démarrage ou bien après :
+    // l'écran de chargement est alors déjà retiré, on le recrée, et ce message remplace « charge encore ».
+    window.__waferscapePerte = (detail) => {
+      let zone = document.getElementById('chargement');
+      if (!zone) { zone = document.createElement('div'); zone.id = 'chargement'; document.body.append(zone); }
+      delete zone.dataset.message;
+      zone.className = 'perdu';
+      montrer('La carte graphique ne répond plus', 'La ville ne peut plus se dessiner : mise en veille, mise à jour du pilote ou carte saturée par un autre programme.',
+        detail, false, 'Recharge la page pour la reconstruire. Si cela recommence, ferme les programmes qui sollicitent la carte.');
+      const bouton = document.createElement('button');
+      bouton.type = 'button';
+      bouton.textContent = 'Recharger la page';
+      bouton.addEventListener('click', () => location.reload());
+      zone.querySelector('h1').parentNode.insertBefore(bouton, zone.querySelector('details'));
+      bouton.focus();
+    };
 
     function nommer(err) {
       const message = String((err && (err.message || err.reason?.message)) || '');
