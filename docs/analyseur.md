@@ -29,7 +29,7 @@ fichiers compressés, tables lues une seule fois…).
 Le projet est **analysé de nouveau à chaque chargement de page**.
 Un fichier modifié, ajout ou retiré apparaît dès que tu recharges.
 
-`npx waferscape <dossier>` viendra avec l’empaquetage (feuille de route du README, étape 4).
+`npx waferscape <dossier>` lance la même analyse depuis le registre npm, sans cloner le dépôt.
 
 ## Ce qui est lu
 
