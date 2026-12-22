@@ -217,11 +217,13 @@ test('serveur : un en-tête Host étranger à la boucle locale reçoit 403', { t
   } finally { s.enfant.kill(); await s.fin; }
 });
 
-test('serveur : un port invalide s\'explique et rend le code 2', { timeout: 20000 }, async () => {
-  for (const port of ['abc', '70000', '-1', '1e3', '4173x']) {
+// Cinq démarrages de Node : environ 200 ms chacun à vide, mais plus de 20 s à la suite sur une machine saturée.
+// D'où le lancement de front et le délai large. « close » et non « exit » : le message d'erreur est alors lu en entier.
+test('serveur : un port invalide s\'explique et rend le code 2', { timeout: 60000 }, async () => {
+  await Promise.all(['abc', '70000', '-1', '1e3', '4173x'].map(async (port) => {
     const etat = lancer(['--port', port]);
-    await new Promise((resolve) => etat.enfant.once('exit', resolve));
+    await new Promise((resolve) => etat.enfant.once('close', resolve));
     assert.equal(etat.code, 2, port);
     assert.match(etat.erreurs, /Port invalide : « [\s\S]*» \(entier de 0 à 65535 attendu\)\./);
-  }
+  }));
 });
