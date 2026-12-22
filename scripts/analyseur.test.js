@@ -370,3 +370,19 @@ test('analyse : un en-tête de classe très long et une méthode sur la ligne de
   assert.equal(ts.classes, 2);
   assert.equal(ts.methodes, 2);
 });
+
+test('Python : tests comptés dans les classes et en « async def », pas les méthodes applicatives', () => {
+  const tests = (src) => extraire('py', src).tests;
+  assert.equal(tests(`class TestA(unittest.TestCase):
+    def test_un(self):
+        def test_interne(): pass
+    @patch('x')
+    def test_deux(self): pass
+    async def test_trois(self): pass
+`), 3);
+  assert.equal(tests('async def test_x():\n    pass\ndef test_y():\n    pass\n'), 2);
+  assert.equal(tests('class PanierTests(\n    SimpleTestCase,\n):\n    def test_a(self): pass\n    def test_b(self): pass\n'), 2);
+  // Ni « test_connection » d'une classe ordinaire, ni « test_func » d'une vue Django ne font un fichier de tests.
+  assert.equal(tests('class Base:\n    def test_connection(self): pass\nclass Vue(UserPassesTestMixin, View):\n    def test_func(self): return True\n'), 0);
+  assert.equal(tests('class TestVide:\n    pass\n'), 1);
+});

@@ -777,6 +777,9 @@ function extraireComposant(texte, langue) {
   return e;
 }
 
+// Les classes mères, juste après le nom ; bornées pour rester linéaire.
+const BASES_PY = /[ \t]*\(([^()]{0,400})/y;
+
 function extrairePython(texte) {
   const a = masquerPython(texte, true), b = masquerPython(texte, false);
   const m = a.m, code = b.m;
@@ -787,12 +790,25 @@ function extrairePython(texte) {
   // « import a, b as c » relève a et b ; « _ » fait partie des noms (async_checks, module_loading).
   for (const r of m.matchAll(/^[ \t]*import\s+([\p{L}\p{N}_.]+(?:\s+as\s+[\p{L}\p{N}_]+)?(?:[ \t]*,[ \t]*[\p{L}\p{N}_.]+(?:\s+as\s+[\p{L}\p{N}_]+)?)*)/gmu)) for (const n of r[1].split(',')) imports.add(n.trim().split(/\s+as\s+/)[0]);
   for (const r of m.matchAll(/^[ \t]*from\s+([\p{L}\p{N}_.]*)\s+import\s+(\([^()]*\)|[^\n(#]+)/gmu)) imports.add(r[1] + ':' + r[2].replace(/[()]/g, '').split(',').map((n) => n.trim().split(/\s+as\s+/)[0]).join(','));
-  let classes = 0, methodes = 0, fonctions = 0;
+  let classes = 0, methodes = 0, fonctions = 0, cas = 0;
+  // Les « def » sont empilés aussi : une fonction écrite dans un test n'est pas un test de plus.
   const pile = [];
   for (const r of m.matchAll(/^([ \t]*)(?:async\s+)?(class|def)\s+([\p{L}_][\w\u0080-\uFFFF]*)/gmu)) {
     const indentation = r[1].replace(/\t/g, '  ').length;
-    while (pile.length && pile[pile.length - 1] >= indentation) pile.pop();
-    if (r[2] === 'class') { classes++; pile.push(indentation); } else if (pile.length) methodes++; else fonctions++;
+    while (pile.length && pile[pile.length - 1].indentation >= indentation) pile.pop();
+    const parent = pile[pile.length - 1], dansClasse = !!parent && parent.dansClasse;
+    if (r[2] === 'class') {
+      classes++;
+      // Classe de tests (pytest, unittest, Django) : son nom ou une classe mère le dit.
+      BASES_PY.lastIndex = r.index + r[0].length;
+      const bases = BASES_PY.exec(m);
+      pile.push({ indentation, dansClasse: true, tests: /^Test|Test(?:s|Case)?$/.test(r[3]) || (!!bases && /Test(?:s|Case)?\b/.test(bases[1])) });
+    } else {
+      if (dansClasse) methodes++; else fonctions++;
+      // Hors classe de tests, une méthode « test_connection » reste du code applicatif.
+      if (r[3].startsWith('test_') && (!parent || parent.tests)) cas++;
+      pile.push({ indentation, dansClasse, tests: false });
+    }
   }
   const chemins = new Set();
   // L'appel lui-même doit être hors littéral (m garde les positions) : « rf.get('/x/') » d'une docstring n'est pas une route.
@@ -802,7 +818,7 @@ function extrairePython(texte) {
   e.classes = classes; e.methodes = methodes; e.fonctions = fonctions;
   if (imports.size) e.imports = [...imports];
   if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
-  e.tests = compter(/^def\s+test_\w*/gm, m) || compter(/^class\s+Test\w*/gm, m);
+  e.tests = cas || compter(/^class\s+Test\w*/gm, m);
   e.branchements = compter(BRANCHEMENTS_PY, m);
   e.externes = compter(/\brequests\.(?:get|post|put|delete|request|head)\b|\burllib\.request\.urlopen\b|\bhttpx\.|\bhttp\.client\.|\baiohttp\.|\bsmtplib\.|\bsocket\.socket\b|\bboto3\./g, code);
   Object.assign(e, sqlDesChaines(a.chaines));
