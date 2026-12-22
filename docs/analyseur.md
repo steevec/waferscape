@@ -376,7 +376,7 @@ Elle rend le modèle au format `waferscape/0`, celui que la visionneuse consomme
 | `modules` | les secteurs, du plus fourni au moins fourni |
 | `elements` | un bâtiment par fichier et par table : `id`, `name`, `path`, `layer`, `module`, `kind`, `lines`, `complexity`, `features` |
 | `links` | un lien par paire : `from`, `to`, `kind`, `refs` (références relevées dans le code pour la paire, dans les deux sens — une fonction appelée, une table citée, chaque nom qu’un import fait entrer : elles règlent la cadence des impulsions) |
-| `analysis` | `files`, `tables`, `links`, `limits` (facultatif), `cache` (`reused`, `read`), `ms` |
+| `analysis` | `files`, `tables`, `links`, `limits` (facultatif : ce que la ville ne montre pas), `empty` (facultatif : pourquoi la ville est vide), `cache` (`reused`, `read`), `ms` |
 
 Le pipeline tient en huit fichiers de `analyzer/` :
 

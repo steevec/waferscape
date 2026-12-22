@@ -58,6 +58,15 @@
   #resultats small { display:block; color:#9aa4b0; overflow-wrap:anywhere; }
   #resultats small.chemin { font-size:11px; color:#7a838e; }
   #resultats .bilan { margin:4px 8px 2px; color:#7a838e; }
+  /* Ce que la ville ne montre pas (viewer/main.js) : bloc replié, ou panneau central si la ville est vide. */
+  #limites, #vide { position:fixed; overflow:auto; font-size:12px; line-height:1.5; color:#dfe6ee; background:rgba(30,36,44,.82); backdrop-filter:blur(8px); border:1px solid rgba(120,170,220,.25); border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.35); }
+  #limites[hidden], #vide[hidden] { display:none; }
+  #limites { right:22px; bottom:20px; max-width:min(340px, calc(100% - 180px)); max-height:calc(100% - 100px); padding:12px 14px; }
+  #limites summary { cursor:pointer; }
+  #limites ul, #vide ul { margin:8px 0 0; padding-left:16px; }
+  #vide { left:50%; top:50%; transform:translate(-50%, -50%); box-sizing:border-box; width:min(560px, calc(100% - 44px)); max-height:calc(100% - 140px); padding:22px 28px; font-size:14px; }
+  #vide h1 { margin:0; font-size:18px; font-weight:600; }
+  #vide p { margin:10px 0 0; }
   .etiquette-module { padding:4px 10px; font-size:12px; font-weight:600; letter-spacing:.32em; text-transform:uppercase; color:#3a414a; background:rgba(255,255,255,.78); border:1px solid rgba(255,255,255,.95); border-radius:999px; box-shadow:0 4px 14px rgba(40,50,70,.14); }
   #chargement { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; letter-spacing:.4em; font-size:12px; color:#7a838e; z-index:1000; }
   /* Carte graphique perdue : la ville figée (ou noire) passe derrière un voile, au-dessus de ses étiquettes. */
@@ -185,6 +194,8 @@
   <section id="symboles"></section>
 </details>
 <div id="info"></div>
+<section id="vide" hidden><h1>La ville est vide</h1></section>
+<details id="limites" hidden><summary>Ce que la ville ne montre pas</summary></details>
 <div id="recherche">
   <input id="champ" type="search" placeholder="Chercher un fichier ou une table (Ctrl+K ou /)" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="resultats" aria-label="Chercher un fichier ou une table par son nom">
   <div id="resultats" role="listbox" hidden></div>

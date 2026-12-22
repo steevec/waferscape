@@ -121,6 +121,7 @@ test('projet JS : nom, racine et clé du projet ; bilan de l analyse', (t) => {
   assert.equal(m.project.key, racine.replace(/\\/g, '/').toLowerCase());
   assert.equal(m.analysis.files, 11);
   assert.equal(m.analysis.limits, undefined, 'rien à signaler sur un petit projet');
+  assert.equal(m.analysis.empty, undefined);
   assert.equal(typeof m.analysis.ms, 'number');
 });
 
@@ -407,4 +408,10 @@ test('« $lib » de SvelteKit désigne le src/lib de l application, sans configu
   const modele = analyser(racine, { cache: false });
   assert.deepEqual(liensDe(modele, 'src/routes/+page.svelte'), ['import:B.svelte']);
   assert.deepEqual(liensDe(modele, 'apps/web/src/routes/+page.svelte'), ['import:C.svelte']);
+});
+
+test('dossier sans fichier lisible : le modèle le dit et nomme les extensions lues', (t) => {
+  const m = analyser(projet(t, { 'LISEZ.md': '# Lisez-moi\n', 'main.go': 'package main\n' }), { cache: false });
+  assert.equal(m.elements.length, 0);
+  assert.match(m.analysis.empty, /^Rien à dessiner .*\.php, .*\.py, /);
 });

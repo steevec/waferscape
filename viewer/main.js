@@ -89,6 +89,21 @@ M.parts = await loadParts(params.get('modeles') === '0' ? [] : model.models);
 const rg = model.regroupement;
 document.getElementById('projet').textContent = (model.project?.name || 'Projet sans nom')
   + (rg ? ` · ${rg.elements.toLocaleString('fr-FR')} éléments regroupés en ${rg.batiments.toLocaleString('fr-FR')} bâtiments` : '');
+// Ce que la ville ne montre pas (textes du serveur, posés en textContent) : au centre quand elle est vide,
+// sinon dans un bloc replié. La démonstration n'a ni l'un ni l'autre.
+const { empty, limits = [] } = model.analysis || {};
+if (empty || limits.length) {
+  const bloc = document.getElementById(empty ? 'vide' : 'limites');
+  const liste = document.createElement('ul');
+  liste.append(...limits.map((texte) => { const li = document.createElement('li'); li.textContent = texte; return li; }));
+  if (empty) {
+    const message = document.createElement('p'), suite = document.createElement('p');
+    message.textContent = empty;
+    suite.textContent = 'Ajoute du code ou vise un autre dossier, puis recharge la page.';
+    bloc.append(message, ...(limits.length ? [liste] : []), suite);
+  } else bloc.append(liste);
+  bloc.hidden = false;
+}
 const { city, pickables, radius, flux, rotors, layout, etiquettes, annexes } = buildCity(model, M);
 // Ce que la disposition n'a pas pu placer ne disparaît pas en silence.
 if (layout.ignores.length) console.warn(`Waferscape : ${layout.ignores.length} élément(s) non placé(s) — ${layout.ignores.join(' ; ')}`);
@@ -235,6 +250,7 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
 // Le masquage se fait donc aussi à la sortie du canevas (légende, bord de la fenêtre).
 renderer.domElement.addEventListener('pointerleave', masquerInfo);
 document.getElementById('legende').addEventListener('pointerenter', masquerInfo);
+document.getElementById('limites').addEventListener('pointerenter', masquerInfo);
 
 // Sélection : un clic (gauche, sans glisser) sur un bâtiment le met en surbrillance et ouvre sa
 // fiche. Échap ou un clic à vide referment. Le clic droit reste au déplacement de la vue.

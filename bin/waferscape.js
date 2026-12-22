@@ -92,8 +92,8 @@ function getModel() {
   projet.cle = m.project.key;
   return m;
 }
-// Bilan de l'analyse, affiché au lancement : ce qui est dessiné, puis chaque limite atteinte (elle est
-// aussi dans le modèle, `analysis.limits`).
+// Bilan de l'analyse, affiché au lancement : ce qui est dessiné, puis chaque limite atteinte. Le modèle les
+// porte aussi (`analysis.empty`, `analysis.limits`) et la visionneuse les montre à l'écran.
 function bilanDe(m) {
   const a = m.analysis;
   // En français, zéro prend le singulier (« 0 table ») : le pluriel ne vient qu'à partir de deux.
@@ -101,6 +101,7 @@ function bilanDe(m) {
   const duree = a.ms < 1000 ? `${a.ms} ms` : `${(a.ms / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s`;
   return [
     `Projet « ${m.project.name} » : ${compte(a.files, 'fichier')}, ${compte(a.tables, 'table')}, ${compte(a.links, 'lien')} (${duree}).`,
+    ...(a.empty ? [a.empty] : []),
     ...(a.limits || []),
   ];
 }
