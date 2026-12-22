@@ -51,7 +51,7 @@ export function lister(racine, exclus = () => false, { gitignore = true } = {}) 
       const nom = ent.name, relatif = rel + nom;
       if (ent.isDirectory()) {
         if (TIERS.has(nom.toLowerCase())) { comptes.tiers++; continue; }
-        if (exclus(relatif)) { comptes.exclus++; continue; }
+        if (exclus(relatif + '/')) { comptes.exclus++; continue; }   // barre finale : c'est un dossier
         if (fichiers.length >= FICHIERS_MAX) { comptes.limite++; continue; }   // le plafond atteint, on ne descend plus
         const chemin = path.join(absolu, nom);
         // Sous-module ou dépôt imbriqué que le dépôt courant n'ignore pas : ses propres règles valent.

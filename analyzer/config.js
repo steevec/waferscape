@@ -11,7 +11,7 @@
 //     ]
 //   }
 //
-// Un motif sans « / » porte sur le nom du fichier. Une clé inconnue ou une valeur hors vocabulaire
+// Un motif sans « / » porte sur le nom (écriture complète : voir motif() plus bas). Une clé inconnue ou une valeur hors vocabulaire
 // est refusée avec son nom : un réglage qui ne fait rien est pire que pas de réglage.
 
 import fs from 'node:fs';
@@ -30,22 +30,37 @@ export class ErreurConfig extends Error {
 }
 
 // Motif avec * ** ? -> expression régulière (insensible à la casse : les chemins le sont sous Windows).
+// Comme dans un .gitignore : « **/ » vaut zéro dossier ou plus, « / » ou « ./ » en tête ancre à la
+// racine, « / » final ne désigne que des dossiers (et donc tout ce qu'ils contiennent).
 export function motif(modele) {
+  const corps = modele.replace(/^(?:\.?\/)+/, ''), texte = corps.replace(/\/+$/, '');
+  if (!texte || texte === '.') throw new ErreurConfig(`.waferscape.json : le motif « ${modele} » ne désigne aucun chemin.`);
   let source = '^';
-  for (let i = 0; i < modele.length; i++) {
-    const c = modele[i];
-    if (c === '*') { if (modele[i + 1] === '*') { source += '[\\s\\S]*'; i++; } else source += '[^/]*'; }
+  for (let i = 0; i < texte.length; i++) {
+    const c = texte[i];
+    if (c === '*' && texte[i + 1] === '*') {
+      if (texte[i + 2] === '/' && (i === 0 || texte[i - 1] === '/')) { source += '(?:[\\s\\S]*/)?'; i += 2; }
+      else { source += '[\\s\\S]*'; i++; }
+    } else if (c === '*') source += '[^/]*';
     else if (c === '?') source += '[^/]';
     else source += /[\\^$.*+?()[\]{}|]/.test(c) ? '\\' + c : c;
   }
   const re = new RegExp(source + '$', 'i');
-  re.parNom = !modele.includes('/');
+  re.parNom = corps === modele && !texte.includes('/');
+  re.dossier = corps.endsWith('/');
+  // Un chemin écrit en toutes lettres (« app/Api », « /generated ») désigne aussi le contenu du dossier.
+  re.contenu = re.dossier || (!re.parNom && !/[*?]/.test(texte));
   return re;
 }
 
-// Un motif porte-t-il sur ce chemin relatif ? Sans « / », il porte sur le nom du fichier (« *.pb.go »).
+// Un motif porte-t-il sur ce chemin relatif ? Sans « / », il porte sur le nom (« *.pb.go »). Un dossier
+// se donne avec sa barre finale (« src/gen/ »), ce qui le distingue d'un fichier.
 export function correspond(chemin, re) {
-  return re.test(chemin) || (re.parNom && re.test(chemin.slice(chemin.lastIndexOf('/') + 1)));
+  const estDossier = chemin.endsWith('/'), net = estDossier ? chemin.slice(0, -1) : chemin;
+  const porte = (c) => re.test(c) || (re.parNom && re.test(c.slice(c.lastIndexOf('/') + 1)));
+  if ((!re.dossier || estDossier) && porte(net)) return true;
+  if (re.contenu) for (let i = net.indexOf('/'); i > 0; i = net.indexOf('/', i + 1)) if (porte(net.slice(0, i))) return true;
+  return false;
 }
 
 // Nom du projet : réglage, puis package.json ou composer.json, puis nom du dossier.

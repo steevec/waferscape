@@ -13,6 +13,7 @@ import { extraire, lister, EXTENSIONS } from '../analyzer/scan.js';
 import { releverSql, nomTable } from '../analyzer/sql.js';
 import { analyser } from '../analyzer/analyze.js';
 import { construireModele } from '../analyzer/model.js';
+import { motif, correspond } from '../analyzer/config.js';
 import { layoutRadial } from '../viewer/layout.js';
 
 const racine = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -306,6 +307,27 @@ test('Parcours : tiers, exclusions, compressés, ordre déterministe', () => {
   assert.deepEqual(fichiers.map((f) => f.chemin), ['a.php', 'src/z.js']);
   assert.deepEqual(comptes, { tiers: 4, exclus: 2, compres: 1, gros: 1, limite: 0, gitignore: 0 });
   assert.ok(EXTENSIONS.vue && EXTENSIONS.svelte && EXTENSIONS.py && EXTENSIONS.sql);
+});
+
+test('.waferscape.json : « **/ », « / » ou « ./ » en tête et « / » final comme dans un .gitignore', () => {
+  const porte = (m, chemin) => correspond(chemin, motif(m));
+  for (const [m, chemin] of [
+    ['**/fixtures/**', 'fixtures/a.js'], ['**/fixtures/**', 'x/fixtures/a.js'], ['**/gen/a.js', 'gen/a.js'], ['a/**/b.js', 'a/b.js'],
+    ['generated/', 'generated/'], ['generated/', 'src/generated/'], ['generated/', 'src/generated/a.js'],
+    ['/generated', 'generated/'], ['/generated', 'generated/a.js'], ['./generated/**', 'generated/a.js'],
+    ['app/Api', 'app/Api/a.php'], ['/a.js', 'a.js'], ['gen', 'src/gen/'], ['*.pb.go', 'x/y.pb.go'],
+  ]) assert.ok(porte(m, chemin), `${m} doit porter sur ${chemin}`);
+  for (const [m, chemin] of [
+    ['generated/', 'generated'], ['generated/', 'src/generated'], ['/generated', 'src/generated/'], ['/a.js', 'src/a.js'],
+    ['**/gen/a.js', 'regen/a.js'], ['/generated/', 'generated'], ['legacy/*.php', 'legacy/x/a.php'], ['gen', 'gen/a.js'],
+  ]) assert.ok(!porte(m, chemin), `${m} ne doit pas porter sur ${chemin}`);
+  for (const m of ['/', './', '.']) assert.throws(() => motif(m), /ne désigne aucun chemin/);
+
+  const d = projet({ 'generated/a.js': 'a', 'src/generated/b.js': 'a', 'src/c.js': 'a', 'lib/generated.js': 'a' });
+  const chemins = (m) => lister(d, (c) => correspond(c, motif(m))).fichiers.map((f) => f.chemin);
+  assert.deepEqual(chemins('generated/'), ['lib/generated.js', 'src/c.js']);
+  assert.deepEqual(chemins('/generated'), ['lib/generated.js', 'src/c.js', 'src/generated/b.js']);
+  fs.rmSync(d, { recursive: true, force: true });
 });
 
 const git = (d, ...args) => execFileSync('git', ['-C', d, ...args], { stdio: 'ignore', windowsHide: true });

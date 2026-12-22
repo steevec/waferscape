@@ -256,7 +256,16 @@ Un fichier facultatif à la racine du projet analysé :
 
 Un **motif de chemin** accepte `*` (tout sauf `/`), `**` (tout) et `?` (un caractère).
 Il ne tient pas compte de la casse.
-Un motif sans `/` porte sur le nom du fichier (`*.pb.go`).
+Un motif sans `/` porte sur le nom du fichier ou du dossier (`*.pb.go`). Comme dans un `.gitignore` :
+
+| Écriture | Sens |
+|---|---|
+| `**/fixtures/**` | `**/` vaut zéro dossier ou plus : `fixtures/` est pris aussi à la racine |
+| `/generated`, `./generated` | à la racine du projet seulement |
+| `generated/` | un dossier de ce nom, à tout niveau, avec son contenu ; jamais un fichier |
+| `app/Api` | chemin écrit en toutes lettres : le fichier, ou le dossier avec son contenu |
+
+Un motif qui ne désigne aucun chemin (`/`, `./`) est refusé.
 
 Les **règles** s’appliquent dans l’ordre ; le premier réglage d’un champ l’emporte.
 `layer` : `interface`, `front`, `server`, `data`, `database`.
