@@ -501,6 +501,8 @@ if (!perdu) renderer.setAnimationLoop(() => {
   etiquettes.mettreAJour(camera);
   labels.render(scene, camera);
   if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, regroupement: model.regroupement || null, modeles: [...M.parts.keys()], annexes, camera,
+  // Coût de la dernière image, toutes passes comprises, sous WebGPU comme sous WebGL 2 (lu par scripts/mesure-rendu.js).
+  get rendu() { const r = renderer.info.render; return { moteur: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2', appels: r.drawCalls, triangles: r.triangles }; },
   // Ouverture et cadrage par identifiant (la recherche par nom fait de même depuis son champ).
   selection: { get id() { return selection?.id ?? null; }, ouvrir: (id) => { const e = parId.get(id); if (e) selectionner(e); return !!e; }, fermer: () => deselectionner(), cadrer: (id) => { const e = parId.get(id); if (e) cadrer(e); } } }; }
 });
