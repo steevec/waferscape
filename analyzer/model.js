@@ -15,6 +15,7 @@ import path from 'node:path';
 import { COUCHES, correspond, nombre } from './config.js';
 import { classer, moduleDe, MODULE_RACINE, BIBLI_FRONT } from './classer.js';
 import { construireLiens } from './liens.js';
+import { lirePaquets } from './paquets.js';
 
 export const FORMAT = 'waferscape/0';
 
@@ -231,7 +232,7 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   const nomDe = (c) => c.slice(c.lastIndexOf('/') + 1);
   const elements = recs.map((r) => ({ id: 'e' + r.n, name: nomDe(r.chemin), path: r.chemin, layer: r.layer, module: r.module, kind: r.kind, lines: r.e.lignes || 0, complexity: arrondi(complexite(r)), features: traits(r) }));
   for (const t of gardees) elements.push({ id: 'e' + t.n, name: t.nom, path: t.fichier, layer: 'database', module: t.module, kind: 'table', lines: t.colonnes, complexity: Math.max(0.05, arrondi(Math.min(1, t.colonnes / 32))), features: { columns: t.colonnes, foreignKeys: new Set(t.fks.map((p) => p.join('>'))).size, rows: 0 } });
-  const { liens, coupes } = construireLiens({ recs, tables: gardees, aliasTs: aliasTypescript(racine), maxLinks: config.maxLinks });
+  const { liens, coupes } = construireLiens({ recs, tables: gardees, aliasTs: aliasTypescript(racine), paquets: lirePaquets(racine, recs.map((r) => r.chemin)), maxLinks: config.maxLinks });
 
   // 5. Ce que la ville ne montre pas.
   if (coupes) notes.push(`${nombre(coupes)} liens non dessinés (plafond de ${nombre(config.maxLinks)}). Lever le plafond : "maxLinks" dans .waferscape.json.`);

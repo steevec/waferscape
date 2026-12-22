@@ -45,7 +45,8 @@ Un fichier modifié, ajout ou retiré apparaît dès que tu recharges.
 Tout autre fichier n’est pas ouvert.
 Quelques fichiers de réglage sont lus à part, pour un seul renseignement chacun :
 `.waferscape.json` (réglages de l’analyse), `package.json`, `composer.json` et `pyproject.toml`
-(nom du projet), `tsconfig.json` et `jsconfig.json` (alias d’importation).
+(nom du projet), les `package.json` des dossiers de code (paquets du dépôt), `tsconfig.json` et
+`jsconfig.json` (alias d’importation).
 
 Ne sont jamais parcourus :
 
@@ -200,6 +201,13 @@ configurations étendues ou désignées par `references` ; un paquet référenc�
 pour `src/` quand rien ne les déclare, `$lib` pour le `src/lib/` d’une application SvelteKit, les
 racines web (`public/`, `static/`, `www/`, `web/`, `webroot/`, `htdocs/`, `assets/`, `resources/`), et
 pour Python le fichier du module, son paquet (`__init__.py`), puis un de ses membres.
+
+**Monorepos** : un import qui nomme un autre paquet du dépôt (`@acme/core`, `@acme/core/outils`) mène à
+son fichier, d’après le `name` de chaque `package.json` puis son `exports` (ou `source`, `main`, `module`,
+`types`), sinon `src/index` ou `index`. Une entrée qui nomme une sortie de compilation (`dist/`, `lib/`…)
+est cherchée dans `src/`. Les imports `#…` suivent le champ `imports` du `package.json` le plus proche.
+`workspaces` et `pnpm-workspace.yaml` ne sont pas lus. Un nom qu’aucun `package.json` du projet ne porte
+reste un paquet externe, sans lien.
 
 ### Le plafond de 2 000 liens
 

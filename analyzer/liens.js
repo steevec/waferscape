@@ -9,6 +9,8 @@
 // entrer, une classe employée, une adresse, une table citée, une clé étrangère) : c'est lui qui règle la cadence des impulsions. Une carte déduite du code, pas
 // une mesure d'exécution : un appel écrit une fois dans une boucle compte pour un.
 
+import { ciblesDePaquet } from './paquets.js';
+
 export const NATURES = ['include', 'import', 'http', 'call', 'sql', 'fk'];
 // Poids d'une nature quand le plafond de liens oblige à choisir.
 export const POIDS = { include: 6, import: 5, http: 4, call: 3, sql: 2, fk: 1 };
@@ -39,7 +41,7 @@ const dernier = (s) => s.slice(s.lastIndexOf('\\') + 1);
 
 // recs : fichiers classés, portant n (numéro d'élément), chemin, langue, couche (layer), module et relevé (e).
 // tables : tables gardées, portant n, nom, fks. Rend { liens: [{ from, to, kind, refs }], coupes }.
-export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
+export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier: new Map(), parNom: new Map() }, maxLinks }) {
   const parChemin = new Map(), insensibles = new Map(), parBase = new Map(), parNom = new Map(), parFqn = new Map(), parDef = new Map(), parTable = new Map();
   for (const r of recs) {
     parChemin.set(r.chemin, r);
@@ -105,6 +107,8 @@ export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
       const i = ('/' + dossier).lastIndexOf('/src/');
       return chercherImport(normaliser((i < 0 ? '' : dossier.slice(0, i)) + 'src/lib' + spec.slice(4)));
     }
+    // Un paquet voisin du dépôt, ou un « #… » déclaré par le package.json le plus proche.
+    for (const c of ciblesDePaquet(spec, dossier, paquets)) { const t = chercherImport(normaliser(c)); if (t) return t; }
     return null;
   };
 
