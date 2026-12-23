@@ -90,6 +90,25 @@ radiateur de `class.glb` (78 763 triangles, la pièce la plus lourde). L’entr�
 du projet (le cœur du wafer) n’a pas de pièce : c’est un disque dont la taille
 suit le projet, il reste procédural.
 
+Six profils peuvent recevoir une seconde pièce, nommée `<nom>_b` et rangée de la même
+façon : un bâtiment sur deux la prend, tiré de son identifiant. Tant qu’elle manque,
+la première pièce sert à tous.
+
+| Seconde pièce | Élément représenté | Forme demandée |
+|---|---|---|
+| `functions_light_b` | Fichier de une à neuf fonctions | module rond à couronne crantée |
+| `functions_script_b` | Fichier sans fonction | barrette à trois gradins |
+| `functions_many_b` | Fichier de dix fonctions ou plus | bloc à deux turbines |
+| `page_light_b` | Page de moins de dix accès au DOM | plaque octogonale à lentille |
+| `page_dom_b` | Page de dix accès au DOM ou plus | cadre à quatre écrans |
+| `class_plain_b` | Classe simple | coffret facetté à poignée |
+
+Ces profils sont ceux dont la pièce se voit le plus souvent, comptés le 23/12/2026 sur
+la démo et six projets réels. Les bâtiments qui prennent une silhouette ne comptent pas :
+une table à deux clés étrangères ou plus montre toujours ses disques orbitaux, jamais
+sa pièce. De même, un fichier de dix fonctions ou plus ne montre la sienne que dans
+un gros projet, où un bâtiment regroupe plusieurs fichiers.
+
 Sur le bord de chaque secteur, une barre bleue représente un lien entrant
 et une barre ambre un lien sortant entre modules, jusqu’à huit par sens.
 Ces compteurs décrivent les dépendances du modèle. La cadence des impulsions suit le nombre de références relevées dans le code pour chaque lien (champ `refs`) : elle est déduite du code, pas mesurée pendant l’exécution.

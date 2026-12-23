@@ -29,4 +29,12 @@ export function profile(e) {
   return { key: null, base, detail: e.kind === 'table' && base ? texte('Wide table', 'Table large') : '' };
 }
 
-export const variants = Object.entries(rules).flatMap(([kind, list]) => list.map(([suffix]) => kind + '_' + suffix));
+// Seconde pièce (<profil>_b) des profils dont la pièce se répète le plus à l'écran. Choisis le 23/12/2026
+// sur la démo et six projets réels, en ne comptant que les bâtiments qui montrent vraiment leur pièce :
+// table_relations, premier profil de la démo, n'en montre aucune (repère de silhouettes.js).
+const doubles = new Set(['functions_light', 'functions_script', 'functions_many', 'page_light', 'page_dom', 'class_plain']);
+export const seconde = (key) => (doubles.has(key) ? key + '_b' : null);
+
+// Noms de toutes les pièces que le serveur accepte de livrer, secondes comprises.
+export const variants = Object.entries(rules).flatMap(([kind, list]) => list.map(([suffix]) => kind + '_' + suffix))
+  .flatMap((key) => (doubles.has(key) ? [key, seconde(key)] : [key]));

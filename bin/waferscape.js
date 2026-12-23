@@ -16,7 +16,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { generateDemo } from '../demo/generate-demo.js';
 import { createVeille, ecouter } from './ecoute.js';
-import { profile, variants } from '../viewer/variants.js';
+import { profile, seconde, variants } from '../viewer/variants.js';
 import { analyser, ErreurDossier } from '../analyzer/analyze.js';
 import { langue, langueDe, texte } from '../viewer/langue.js';
 import { FORMAT, analysePour } from '../analyzer/model.js';
@@ -196,7 +196,8 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache', 'Vary': 'Accept-Language' });
     const models = [...new Set(m.elements.flatMap(e => {
       const { key, base } = profile(e);
-      return [key, base];
+      // Les deux pièces d'un profil : la scène tire entre elles, et la première sert de repli.
+      return [key, seconde(key), base];
     }))].filter(name => name && fs.existsSync(modelPath(name)));
     return res.end(JSON.stringify({ ...m, analysis: analysePour(m.analysis, cible), models, ...(veille ? { arretSeul: true } : {}) }));
   }

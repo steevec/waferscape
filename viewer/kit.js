@@ -9,7 +9,7 @@
 // Le tirage est déterministe (graine = identifiant) : un même code redonne toujours le même bâtiment.
 import * as THREE from 'three';
 import { ACCENT, niveauDe } from './materials.js';
-import { profile } from './variants.js';
+import { profile, seconde } from './variants.js';
 import { completer } from './layout.js';
 import { Builder, seeded } from './primitives.js';
 import { choisirSilhouette, gardePiece } from './silhouettes.js';
@@ -543,6 +543,13 @@ function poseToit(carte, a, { P, cx, H, ky, cote }, rt, poses) {
   return { ...a, x: cx + spot.x * P, y: H + spot.y * P * ky, z: spot.z * P, ry: (cote < 0 ? Math.PI : 0) + (rt() - 0.5) * 1.2, k };
 }
 
+// Pièce 3D d'un élément. Un profil qui a une seconde pièce la montre une fois sur deux, tirée de
+// l'identifiant ; tant qu'elle manque ou si elle est illisible, la première reste, puis celle du genre.
+export function choisirPiece(parts, e) {
+  const { key, base } = profile(e), autre = seconde(key);
+  return (autre && seeded(e.id + ':variante')() < 0.5 && parts?.get(autre)) || parts?.get(key) || parts?.get(base);
+}
+
 // varier : une partie des bâtiments laisse sa pièce 3D pour une silhouette (gardePiece, silhouettes.js),
 // pour qu'un quartier ne répète pas la même pièce. La ville le demande ; un appel direct garde la pièce.
 // titan : le bâtiment prend l'architecture monumentale de son genre (titans.js) ; ses pièces animées
@@ -550,9 +557,8 @@ function poseToit(carte, a, { P, cx, H, ky, cote }, rt, poses) {
 export function buildElement(M, e, size, cote = 1, varier = false, titan = false) {
   e = completer(e); // appels directs (hors disposition) : un élément incomplet reste constructible
   const b = new Builder(), r = seeded(e.id), ra = seeded(e.id + ':annexes');
-  const { key, base } = profile(e);
   const monument = titan ? TITANS[e.kind]?.[0] : null;
-  const part = monument || (varier && !gardePiece(e)) ? undefined : M.parts?.get(key) || M.parts?.get(base);
+  const part = monument || (varier && !gardePiece(e)) ? undefined : choisirPiece(M.parts, e);
   // 7 au plus dans la cour, 4 au plus sur le toit.
   const demande = annexesDe(e);
   const cour = developper(demande.filter((a) => a.lieu === 'cour')).slice(0, 7);

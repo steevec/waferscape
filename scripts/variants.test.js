@@ -2,7 +2,9 @@ import './francais.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateDemo } from '../demo/generate-demo.js';
-import { profile, variants } from '../viewer/variants.js';
+import { choisirPiece } from '../viewer/kit.js';
+import { gardePiece } from '../viewer/silhouettes.js';
+import { profile, seconde, variants } from '../viewer/variants.js';
 
 test('les appels externes priment sur le SQL et le nombre de méthodes', () => {
   const e = { kind: 'class', features: { externalCalls: 1, sql: 2, methods: 12 } };
@@ -54,7 +56,31 @@ test('les vingt-deux variantes sont accessibles sur les données de démo', () =
     }
   }
   assert.equal(found.size, 22);
-  assert.deepEqual(found, new Set(variants));
+  assert.deepEqual(new Set([...found, ...[...found].map(seconde).filter(Boolean)]), new Set(variants));
+});
+
+test('un profil répété tire sa pièce entre deux, toujours la même pour un même identifiant', () => {
+  const doubles = variants.filter((key) => seconde(key));
+  assert.equal(doubles.length, 6);
+  const parts = new Map(variants.map((key) => [key, key]));
+  const e = (i) => ({ id: 'e' + i, kind: 'functions', features: { functions: 3 } });
+  // Seuls comptent les bâtiments qui montrent leur pièce : ce tirage-là ne doit pas biaiser l'autre.
+  const montres = Array.from({ length: 2000 }, (_, i) => e(i)).filter(gardePiece);
+  const tirees = montres.map((x) => choisirPiece(parts, x));
+  assert.deepEqual(new Set(tirees), new Set(['functions_light', 'functions_light_b']));
+  const part = tirees.filter((p) => p === 'functions_light_b').length / tirees.length;
+  assert.ok(part > 0.44 && part < 0.56, `part de la seconde pièce : ${part}`);
+  assert.deepEqual(montres.map((x) => choisirPiece(parts, x)), tirees);
+});
+
+test('sans seconde pièce, la première reste, puis celle du genre, puis aucune', () => {
+  const e = Array.from({ length: 50 }, (_, i) => ({ id: 'e' + i, kind: 'class', features: { methods: 5 } }))
+    .find((x) => choisirPiece(new Map([['class_plain_b', 'b']]), x));
+  assert.ok(e, 'un élément qui tire la seconde pièce');
+  assert.equal(choisirPiece(new Map([['class_plain', 'a'], ['class', 'genre']]), e), 'a');
+  assert.equal(choisirPiece(new Map([['class', 'genre']]), e), 'genre');
+  assert.equal(choisirPiece(new Map(), e), undefined);
+  assert.equal(choisirPiece(undefined, e), undefined);
 });
 
 test("les fichiers sans fonction de la démo s'ajoutent sans décaler les autres identifiants", () => {
