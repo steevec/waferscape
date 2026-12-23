@@ -19,6 +19,11 @@ Un long fichier étire la pièce en hauteur (×0,75 jusqu’à 150 lignes, ×1 �
 rétrécit de deux bandes. Elle partage ses géométries entre exemplaires. Le nombre
 de triangles à dessiner augmente avec le nombre d’exemplaires.
 
+Même avec les pièces, environ trois bâtiments sur huit prennent une silhouette
+procédurale (`viewer/silhouettes.js`), pour qu’un quartier ne répète pas la même
+pièce. Chaque genre a trois silhouettes en plus du bâtiment d’origine ; le tirage
+dépend de l’identifiant de l’élément et ne change pas d’un lancement à l’autre.
+
 Une pièce absente ou illisible garde son bâtiment procédural. Pour comparer à
 cadrage identique, ouvre `/?vue=proche` puis `/?vue=proche&modeles=0`.
 

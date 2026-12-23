@@ -6,9 +6,9 @@ import * as THREE from 'three';
 
 // Couleur de lumière par genre d'élément : on reconnaît le genre à sa lumière, pas à sa coque.
 export const ACCENT = {
-  entry: '#6cc8ff', page: '#41d9ff', component: '#41d9ff', style: '#ff7ad9',
-  class: '#9d7bff', functions: '#c58bff', routes: '#ff9a3c', test: '#5dffa8',
-  model: '#ffd166', table: '#ffb347',
+  entry: '#6cc8ff', page: '#2a8cff', component: '#14e0e6', style: '#ff4fc3',
+  class: '#7a4dff', functions: '#c44dff', routes: '#ff5a26', test: '#2fff86',
+  model: '#ffe23d', table: '#ff9d1f',
 };
 export const LINK_COLOR = { include: '#ffcf8a', import: '#41d9ff', http: '#41d9ff', call: '#9d7bff', sql: '#ffb347', fk: '#ffb347' };
 
@@ -145,11 +145,12 @@ export function createMaterials(renderer) {
   const cache = new Map();
   const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };
   return {
-    // Céramique légèrement teintée par la couleur du genre (5 %) : la ville reste blanche.
+    // Céramique légèrement teintée par la couleur du genre (16 %) : la ville reste
+    // claire, le genre se devine à la coque et se confirme à la lumière.
     // Les voyants de la coque (niveaux 2 et 3) prennent la couleur du genre.
     ceramic: (tint, niveau = 1) => once('cer' + (tint || '') + niveau, () => {
       const t = tex[niveau], m = new THREE.MeshStandardMaterial({
-        color: tint ? CERAMIC.clone().lerp(new THREE.Color(tint), 0.06) : CERAMIC, roughness: pbr.ceramique.rug(0.4 - niveau * 0.03), roughnessMap: pbr.ceramique.roughnessMap, metalness: 0.18, bumpMap: t.relief, bumpScale: 2.4 + niveau * 0.5,
+        color: tint ? CERAMIC.clone().lerp(new THREE.Color(tint), 0.16) : CERAMIC, roughness: pbr.ceramique.rug(0.4 - niveau * 0.03), roughnessMap: pbr.ceramique.roughnessMap, metalness: 0.18, bumpMap: t.relief, bumpScale: 2.4 + niveau * 0.5,
       });
       if (tint && t.lueur && niveau >= 2) { m.emissiveMap = t.lueur; m.emissive = new THREE.Color(tint); m.emissiveIntensity = niveau === 3 ? 5 : 3.5; }
       return m;
@@ -170,6 +171,6 @@ export function createMaterials(renderer) {
     glass: () => once('glass', () => new THREE.MeshPhysicalMaterial({
       color: '#ffffff', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.28, depthWrite: false, specularIntensity: 1, envMapIntensity: 1.2,
     })),
-    light: (hex, k = 1) => once('em' + hex + k, () => new THREE.MeshStandardMaterial({ color: '#111', emissive: new THREE.Color(hex), emissiveIntensity: 7 * k, roughness: 0.4 })),
+    light: (hex, k = 1) => once('em' + hex + k, () => new THREE.MeshStandardMaterial({ color: '#111', emissive: new THREE.Color(hex), emissiveIntensity: 4.2 * k, roughness: 0.4 })),
   };
 }

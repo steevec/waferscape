@@ -201,16 +201,24 @@ if (!LOW) {
 if (params.get('bloom') !== '0') image = image.add(lueur(image, 0.27, 0.12, 2.45));
 pipeline.outputNode = image;
 
-// Légende : la lumière dit le genre (noms dans fiche.js, partagés avec la fiche).
-// Deux genres de la même lumière (page et composant, tous deux côté navigateur) ne se distinguent
-// pas à l’œil : une seule ligne de légende les nomme l’un et l’autre.
-const lumieres = [];
-for (const [k, n] of Object.entries(NOMS)) {
-  const l = lumieres.find((x) => x.coul === ACCENT[k]);
-  if (l) l.noms.push(n); else lumieres.push({ coul: ACCENT[k], noms: [n] });
+// Légende : la lumière dit le genre (noms dans fiche.js, partagés avec la fiche). Seuls les genres
+// présents y figurent, avec leur nombre ; un clic isole les bâtiments de ce genre (filtrerGenre).
+const effectifs = new Map();
+for (const e of model.elements) effectifs.set(e.kind, (effectifs.get(e.kind) || 0) + (e.membres?.length || 1));
+const legende = document.getElementById('legende'), genres = document.getElementById('genres');
+for (const [genre, nom] of Object.entries(NOMS)) {
+  if (genre === 'entry' || !effectifs.has(genre)) continue;
+  const b = document.createElement('button'), trait = document.createElement('i'), libelle = document.createElement('span'), nombre = document.createElement('small');
+  b.type = 'button'; b.className = 'genre'; b.dataset.genre = genre; b.setAttribute('aria-pressed', 'false');
+  trait.style.background = trait.style.color = ACCENT[genre];
+  libelle.textContent = nom; nombre.textContent = effectifs.get(genre).toLocaleString(langue);
+  b.append(trait, libelle, nombre); genres.append(b);
 }
-document.getElementById('symboles').innerHTML = lumieres.map(({ coul, noms }) => `<div><i style="background:${coul};color:${coul}"></i>${noms.join(' · ')}</div>`).join('')
-  + `<div style="margin-top:8px;font-weight:600">${texte('Links between modules (up to 8 bars)', 'Liens entre modules (8 barres max.)')}</div><div><i style="background:#39bcff"></i>${texte('Incoming', 'Entrants')}</div><div><i style="background:#ff9c34"></i>${texte('Outgoing', 'Sortants')}</div>`
+const aideLegende = document.createElement('p'); aideLegende.className = 'aide';
+aideLegende.textContent = texte('Click a kind to isolate it. Drag to rotate, right-drag to pan, scroll to zoom, click a building for details.', 'Clique sur un genre pour l’isoler. Glisser : tourner ; clic droit : déplacer ; molette : zoomer ; clic sur un bâtiment : sa fiche.');
+genres.append(aideLegende);
+legende.open = innerWidth >= 1100 && innerHeight >= 640;
+document.getElementById('symboles').innerHTML = `<div style="margin-top:8px;font-weight:600">${texte('Links between modules (up to 8 bars)', 'Liens entre modules (8 barres max.)')}</div><div><i style="background:#39bcff"></i>${texte('Incoming', 'Entrants')}</div><div><i style="background:#ff9c34"></i>${texte('Outgoing', 'Sortants')}</div>`
   + `<div style="margin-top:8px;font-weight:600">${texte('Pulses', 'Impulsions')}</div><div style="opacity:.8;max-width:240px">${texte('Frequency reflects code references, not runtime activity. Color indicates a typical operation for this link type.', 'Cadence : nombre de références relevées dans le code, pas une mesure d’exécution. Couleur : opération typique de ce genre de lien.')}</div>` + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
 
 // Survol : nom et genre de l'élément sous le curseur.
@@ -250,7 +258,7 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
 // La légende recouvre le canevas : le curseur y entre sans qu'aucun événement n'atteigne le canevas.
 // Le masquage se fait donc aussi à la sortie du canevas (légende, bord de la fenêtre).
 renderer.domElement.addEventListener('pointerleave', masquerInfo);
-document.getElementById('legende').addEventListener('pointerenter', masquerInfo);
+legende.addEventListener('pointerenter', masquerInfo);
 document.getElementById('limites').addEventListener('pointerenter', masquerInfo);
 
 // Sélection : un clic (gauche, sans glisser) sur un bâtiment le met en surbrillance et ouvre sa
@@ -278,7 +286,7 @@ const surlignante = (mat) => {
 // Lumière : émission forte sans carte d'émission. Les coques des bâtiments complexes portent une
 // carte d'émission avec une intensité de 3,5 à 5 : ce ne sont pas des lumières, elles se surlignent.
 const estLumiere = (mat) => mat.emissiveIntensity > 2 && !mat.emissiveMap;
-const aSurligner = (m) => !Array.isArray(m.material) && m.material.emissive && !estLumiere(m.material);
+const aSurligner = (mat) => !Array.isArray(mat) && mat.emissive && !estLumiere(mat);
 // Annexes (annexes.js, city.js) : un dessin par sorte sert tous les bâtiments et prend les matières
 // de la ville, partagées. Leur surbrillance ne peut donc pas les échanger. Chaque matière reçoit une
 // copie en matière à nœuds (TSL) : l'attribut d'instance « embrasement » (annexes.surligner) teinte et
@@ -297,15 +305,31 @@ const embrasante = (mat) => {
   embrasantes.set(mat, e);
   return e;
 };
-for (const m of annexes.maillages) if (aSurligner(m)) m.material = embrasante(m.material);
+for (const m of annexes.maillages) if (aSurligner(m.material)) m.material = embrasante(m.material);
+// Matière d'un maillage : celle d'origine, l'ambre du bâtiment choisi, ou l'anthracite d'un genre écarté
+// par la légende. Une seule fonction décide, pour que choix et filtre se croisent sans se défaire.
+const ETEINTE = new THREE.MeshStandardMaterial({ color: '#2b3037', roughness: 0.9, metalness: 0 });
+let genreIsole = null, idSurligne = null;
+function habiller(m) {
+  const origine = (m.userData.matiere ??= m.material), e = m.userData.owner;
+  if (e.id === idSurligne) m.material = aSurligner(origine) ? surlignante(origine) : origine;
+  else m.material = genreIsole && e.kind !== genreIsole && e.layer !== 'interface' ? ETEINTE : origine;
+}
 function surligner(id, oui) {
-  for (const m of maillages.get(id) || []) {
-    if (!aSurligner(m)) continue;
-    if (oui) { m.userData.matiere = m.material; m.material = surlignante(m.material); }
-    else if (m.userData.matiere) { m.material = m.userData.matiere; delete m.userData.matiere; }
-  }
+  idSurligne = oui ? id : null;
+  for (const m of maillages.get(id) || []) habiller(m);
   annexes.surligner(id, oui);
 }
+// Isole un genre ; le même genre une seconde fois, ou null, rallume la ville. Les annexes, dessinées en
+// instances pour tous les bâtiments à la fois, se retirent le temps du filtre.
+function filtrerGenre(genre) {
+  genreIsole = genre === genreIsole ? null : genre;
+  for (const liste of maillages.values()) for (const m of liste) habiller(m);
+  annexes.groupe.visible = !genreIsole;
+  genres.classList.toggle('filtre', !!genreIsole);
+  for (const b of genres.querySelectorAll('.genre')) b.setAttribute('aria-pressed', String(b.dataset.genre === genreIsole));
+}
+genres.addEventListener('click', (ev) => { const b = ev.target.closest('.genre'); if (b) filtrerGenre(b.dataset.genre); });
 
 // Fiche de l'élément sélectionné (contenu calculé dans fiche.js). Tout est posé nœud par nœud :
 // le nom et le chemin viennent du projet analysé et ne sont jamais lus comme du HTML.
@@ -391,6 +415,11 @@ function cadrer(e = selection) {
   controls.update();
 }
 
+// Retour à la vue du départ : le bouton « Vue d'ensemble », ou la touche Origine.
+const depart = { position: camera.position.clone(), cible: controls.target.clone() };
+function vueEnsemble() { camera.position.copy(depart.position); controls.target.copy(depart.cible); controls.update(); }
+document.getElementById('ensemble').addEventListener('click', vueEnsemble);
+
 // L'autre bout d'un lien est hors du cadre, ou passe sous la fiche : on le cadre pour qu'on le voie.
 const pointecran = new THREE.Vector3();
 function aLEcran(e) {
@@ -469,6 +498,7 @@ champ.addEventListener('keydown', (ev) => {
 addEventListener('keydown', (ev) => {
   if (ev.target === champ || ev.altKey) return;
   const dansUnChamp = ev.target instanceof HTMLElement && (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName));
+  if (ev.key === 'Home' && !dansUnChamp) { ev.preventDefault(); vueEnsemble(); return; }
   if (((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') || (ev.key === '/' && !ev.ctrlKey && !ev.metaKey && !dansUnChamp)) {
     ev.preventDefault(); champ.focus(); champ.select();
   }
@@ -487,7 +517,7 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   const e = vise(ev.clientX, ev.clientY);
   if (e) selectionner(e); else deselectionner();
 });
-addEventListener('keydown', (ev) => { if (ev.key === 'Escape') deselectionner(); });
+addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; if (selection) deselectionner(); else filtrerGenre(null); });
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
@@ -501,9 +531,9 @@ sun.shadow.autoUpdate = false;
 // Matières de surbrillance compilées au démarrage : sans cela le premier clic paierait la
 // compilation de leurs shaders (un à-coup d'une image ou deux). Rien n'est dessiné ici. La
 // compilation passe par la passe de la scène : ses cibles (MRT) font partie de la clé des shaders.
-for (const id of maillages.keys()) surligner(id, true);
+for (const id of maillages.keys()) for (const m of maillages.get(id)) { m.userData.matiere = m.material; if (aSurligner(m.material)) m.material = surlignante(m.material); }
 await scenePass.compileAsync(renderer);
-for (const id of maillages.keys()) surligner(id, false);
+for (const liste of maillages.values()) for (const m of liste) habiller(m);
 sun.shadow.needsUpdate = true;
 
 let images = 0, avant = performance.now();

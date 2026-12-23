@@ -146,7 +146,7 @@ export function buildCity(model, M) {
   for (const p of L.placed) {
     // La caméra par défaut (main.js, direction 0,12 / 0,89) voit la face +x des bâtiments du devant et
     // la face −x de ceux du fond : la cour et les voyants passent du côté vu.
-    const g = buildElement(M, p.e, p.s, p.x * 0.134 + p.z * 0.991 >= 0 ? 1 : -1);
+    const g = buildElement(M, p.e, p.s, p.x * 0.134 + p.z * 0.991 >= 0 ? 1 : -1, true);
     g.position.set(p.x, 0.46, p.z); g.rotation.y = p.theta;
     // Un bâtiment regroupé (regroupement.js) monte avec le nombre de fichiers qu'il porte : ×1,6 à 4,
     // ×2,4 à 16, plafonné à ×3 — un gros module se voit de loin.

@@ -1,6 +1,7 @@
 // Kit de bâtiments. Avec une pièce 3D (viewer/models), le bâtiment est la pièce posée sur un socle,
 // étirée en hauteur selon la taille du fichier, avec ses annexes dans la cour et sur le toit ; sans
-// pièce (paquet npm, ?modeles=0), il est assemblé à partir de primitives (primitives.js).
+// pièce (paquet npm, ?modeles=0), il est assemblé à partir de primitives (primitives.js), selon une
+// des quatre silhouettes de son genre (silhouettes.js, et le bâtiment d'origine ci-dessous).
 // Tout ce qui varie vient de l'élément :
 //   - l'emprise suit la taille du fichier ou de la table ; l'épaisseur du socle suit la complexité ;
 //   - les annexes (annexes.js) disent ce que fait le code : SQL, réseau, routes, tests… ;
@@ -11,6 +12,7 @@ import { ACCENT, niveauDe } from './materials.js';
 import { profile } from './variants.js';
 import { completer } from './layout.js';
 import { Builder, seeded } from './primitives.js';
+import { choisirSilhouette, gardePiece } from './silhouettes.js';
 import { TYPES, annexesDe, developper, placeCour } from './annexes.js';
 
 export { Builder, seeded } from './primitives.js';
@@ -27,7 +29,7 @@ function roofModules(b, M, r, n, w, d, o, accent) {
   let x0 = -w / 2;
   while (M.toit && M.toit.length) {
     const a = M.toit[0], t = TYPES[a.type];
-    const k = Math.min(k0, (x0 + w - 0.1) / t.w, (d * 0.7) / t.p) * (0.85 + 0.3 * r());
+    const k = Math.min(k0 * (0.85 + 0.3 * r()), (w / 2 - x0 - 0.1) / t.w, (d * 0.8) / t.p);
     if (k < 0.3) break;
     // L'annexe n'est pas fondue dans la géométrie du bâtiment : elle se pose en instance comme les autres
     // (buildElement), dans le repère du bâtiment, d'où le décalage de l'origine du constructeur. Fondue,
@@ -54,8 +56,10 @@ function roofModules(b, M, r, n, w, d, o, accent) {
       b.cyl(M.deep(), rr * 0.75, rr * 0.75, 0.03, x, o.y + 0.25, z, 20);
     } else if (kind < 0.85) { // tuyaux couchés
       const rr = 0.06 + r() * 0.06;
-      b.cyl(M.metal(), rr, rr, sx * 1.4, x, o.y + rr, z, 10, 0, Math.PI / 2);
-      b.cyl(M.metal(), rr, rr, sx * 1.4, x, o.y + rr, z + rr * 2.6, 10, 0, Math.PI / 2);
+      // cyl() pose la base d'un cylindre debout : couché, son centre remonterait d'une demi-longueur.
+      const yt = o.y + rr - sx * 0.7;
+      b.cyl(M.metal(), rr, rr, sx * 1.4, x, yt, z, 10, 0, Math.PI / 2);
+      b.cyl(M.metal(), rr, rr, sx * 1.4, x, yt, z + rr * 2.6, 10, 0, Math.PI / 2);
     } else { // balise lumineuse
       b.box(M.ceramic(), sx * 0.6, 0.35, sz * 0.6, x, o.y, z, 0, 0.04);
       b.slab(M.light(accent), sx * 0.5, 0.05, sz * 0.5, x, o.y + 0.35, z);
@@ -409,6 +413,11 @@ function socle(b, M, e, s) {
   b.box(M.deep(), s, H, s, 0, 0, 0, 0, 0.06);
   const lis = M.light(ACCENT[e.kind] || '#ffffff');
   for (const sign of [-1, 1]) b.slab(lis, 0.05, 0.07, s * 0.65, (sign * s) / 2, H / 2 - 0.035, 0);
+  // Liseré au pied, sur les quatre côtés : le genre se lit de loin, quelle que soit la face vue.
+  for (const sign of [-1, 1]) {
+    b.slab(lis, 0.08, 0.05, s + 0.12, sign * (s / 2 + 0.06), 0, 0);
+    b.slab(lis, s + 0.12, 0.05, 0.08, 0, 0, sign * (s / 2 + 0.06));
+  }
   return H;
 }
 
@@ -523,11 +532,13 @@ function poseToit(carte, a, { P, cx, H, ky, cote }, rt, poses) {
   return { ...a, x: cx + spot.x * P, y: H + spot.y * P * ky, z: spot.z * P, ry: (cote < 0 ? Math.PI : 0) + (rt() - 0.5) * 1.2, k };
 }
 
-export function buildElement(M, e, size, cote = 1) {
+// varier : une partie des bâtiments laisse sa pièce 3D pour une silhouette (gardePiece, silhouettes.js),
+// pour qu'un quartier ne répète pas la même pièce. La ville le demande ; un appel direct garde la pièce.
+export function buildElement(M, e, size, cote = 1, varier = false) {
   e = completer(e); // appels directs (hors disposition) : un élément incomplet reste constructible
   const b = new Builder(), r = seeded(e.id), ra = seeded(e.id + ':annexes');
   const { key, base } = profile(e);
-  const part = M.parts?.get(key) || M.parts?.get(base);
+  const part = varier && !gardePiece(e) ? undefined : M.parts?.get(key) || M.parts?.get(base);
   // 7 au plus dans la cour, 4 au plus sur le toit.
   const demande = annexesDe(e);
   const cour = developper(demande.filter((a) => a.lieu === 'cour')).slice(0, 7);
@@ -610,7 +621,13 @@ export function buildElement(M, e, size, cote = 1) {
     // encore plus (ses douze plots).
     taille = P / (e.kind === 'routes' ? 1.45 : 1.12);
   }
-  (PAR_GENRE[e.kind] || tower)(b, Me, e, taille, r);
+  const dessiner = choisirSilhouette(e);
+  if (dessiner) {
+    dessiner(b, Me, e, taille, r, {
+      toit: (n, w, d, pose) => roofModules(b, Me, r, n, w, d, pose, ACCENT[e.kind] || '#ffffff'),
+      contacts: (y) => contacts(b, Me, e, taille * 1.1, cote, y),
+    });
+  } else (PAR_GENRE[e.kind] || tower)(b, Me, e, taille, r);
   // Ce que les toits du bâtiment ont reçu (roofModules), puis ce qui n'a pas tenu et descend dans la cour.
   for (const p of Me.poses) attentes.push(p);
   for (const a of Me.toit) if (cour.length < 7) cour.push(a);

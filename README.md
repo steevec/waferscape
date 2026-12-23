@@ -7,7 +7,7 @@ Waferscape turns a codebase into a 3D city etched on a silicon wafer:
 - **the interface sits at the core**, a ringed rotunda;
 - **front-end, server, data access and database** spread outward in concentric rings;
 - **each module of the project owns an angular sector** crossing every ring, so its JS, its server code and its tables stay aligned;
-- **buildings are generated procedurally from the code itself**: footprint and height follow size, the amount of modules (vents, panels, pipes, antennas) follows complexity, and some modules flag a real trait (SQL queries, routes, external calls, tests);
+- **buildings are generated procedurally from the code itself**: each kind of element has several building shapes, one of which is drawn from the file path and stays the same from one run to the next; footprint and height follow size, the amount of modules (vents, panels, pipes, antennas) follows complexity, and some modules flag a real trait (SQL queries, routes, external calls, tests);
 - **each building carries the equipment its code calls for, with or without a 3D model**: a file with SQL queries has tanks in its yard, a page that calls the network has a dish standing beside it, routes and foreign keys have terminals, tests have beacons, a stylesheet has lighted signs, an intricate file has air conditioners. The more often the code does it, the more of them. A building with a yard stands on a raised base, higher for a more complex file;
 - **colour lives in the lights**: ceramic and gunmetal components on a dark motherboard, with a coloured glow per kind of element;
 - **light pulses travel along the buses**, their pace following how many references the analyzer found between the two files (calls, imports, requests, table mentions). It is read from the code, not measured at run time; the colour gives the typical operation for that kind of link (read, write, delete, call, render), not the actual one.
@@ -95,6 +95,8 @@ The port is written at the top of that file.
 
 ### In the viewer
 
+- **Click a kind in the legend** (bottom left) to isolate it: everything else goes dark. The legend lists the kinds present in the project, with their count. Click again, or press **Escape** with no card open, to light the city up again.
+- **« Vue d'ensemble »** (**Overview** in English, under the title) or the **Home** key goes back to the starting view.
 - **Hover** a building, or any item standing in its yard or on its roof: a tooltip names it.
 - **Left-click** a building or one of its items: it turns amber, so do its items, and its card opens, top right. The card says its layer, kind, module, size, complexity and traits, then what it uses and what uses it. What each item means is in the [models documentation](docs/modeles.md).
 - **Click a link** in the card: the other end is selected, and framed if it was off screen.

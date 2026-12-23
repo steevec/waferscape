@@ -8,11 +8,22 @@
 <style>
   html, body { margin:0; height:100%; overflow:hidden; background:#2b3037; font-family:"Segoe UI", system-ui, sans-serif; color:#2b3138; }
   #scene { position:fixed; inset:0; }
-  #titre { position:fixed; left:22px; top:18px; letter-spacing:.42em; font-size:13px; font-weight:600; color:#dfe6ee; pointer-events:none; }
-  #titre span { display:block; margin-top:4px; letter-spacing:.12em; font-size:11px; font-weight:400; color:#7a838e; }
-  #legende { position:fixed; left:22px; bottom:20px; padding:12px 14px; font-size:12px; color:#dfe6ee; background:rgba(30,36,44,.72); backdrop-filter:blur(8px); border:1px solid rgba(120,170,220,.25); border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.35); }
+  #titre { position:fixed; left:22px; top:18px; letter-spacing:.42em; font-size:13px; font-weight:600; color:#f2f6fa; text-shadow:0 0 3px #1c2229, 0 0 10px #1c2229, 0 0 18px #1c2229; pointer-events:none; }
+  #titre span { display:block; margin-top:4px; letter-spacing:.12em; font-size:11px; font-weight:400; color:#c3ccd6; }
+  #ensemble { position:fixed; left:22px; top:62px; padding:6px 12px; font:inherit; font-size:12px; color:#dfe6ee; background:rgba(30,36,44,.72); backdrop-filter:blur(8px); border:1px solid rgba(120,170,220,.25); border-radius:999px; cursor:pointer; }
+  #ensemble:hover, #ensemble:focus-visible { background:rgba(70,90,115,.85); }
+  #legende { position:fixed; left:22px; bottom:20px; max-width:270px; max-height:calc(100% - 150px); box-sizing:border-box; overflow:auto; padding:12px 14px; font-size:12px; color:#dfe6ee; background:rgba(30,36,44,.72); backdrop-filter:blur(8px); border:1px solid rgba(120,170,220,.25); border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.35); }
   #legende div { display:flex; align-items:center; gap:8px; margin:3px 0; }
-  #legende i { width:18px; height:4px; border-radius:2px; box-shadow:0 0 8px currentColor; }
+  #legende summary { cursor:pointer; }
+  #legende .genre { display:flex; align-items:center; gap:8px; width:100%; margin:1px 0; padding:4px 6px; font:inherit; color:inherit; text-align:left; background:transparent; border:0; border-radius:6px; cursor:pointer; }
+  #legende .genre span { flex:1; }
+  #legende .genre small { color:#9aa4b0; }
+  #legende .genre:hover, #legende .genre:focus-visible { background:rgba(120,170,220,.16); }
+  #legende .genre[aria-pressed="true"] { background:rgba(120,170,220,.3); font-weight:600; }
+  #legende .filtre .genre[aria-pressed="false"] { opacity:.5; }
+  #legende .aide { margin:6px 0 0; color:#9aa4b0; line-height:1.45; }
+  #legende details { margin-top:8px; }
+  #legende i { flex:none; width:18px; height:4px; border-radius:2px; box-shadow:0 0 8px currentColor; }
   #info { position:fixed; pointer-events:none; padding:6px 10px; font-size:12px; background:rgba(255,255,255,.88); border-radius:6px; box-shadow:0 4px 16px rgba(40,50,70,.18); display:none; }
   #info b { display:block; }
   #info small { color:#5b6570; }
@@ -193,9 +204,11 @@
 <div id="scene"></div>
 <div id="chargement">WAFERSCAPE</div>
 <div id="titre">WAFERSCAPE<span id="projet"></span></div>
+<button id="ensemble" type="button">Overview</button>
 <details id="legende">
-  <summary style="cursor:pointer">Legend</summary>
-  <section id="symboles"></section>
+  <summary>Legend</summary>
+  <section id="genres"></section>
+  <details><summary>Links and pulses</summary><section id="symboles"></section></details>
 </details>
 <div id="info"></div>
 <section id="vide" hidden><h1>The city is empty</h1></section>
@@ -208,6 +221,8 @@
 <script>
   if (document.documentElement.lang === 'fr') {
     document.querySelector('#legende summary').textContent = 'Légende';
+    document.querySelector('#legende details summary').textContent = 'Liens et impulsions';
+    document.getElementById('ensemble').textContent = 'Vue d’ensemble';
     document.querySelector('#vide h1').textContent = 'La ville est vide';
     document.querySelector('#limites summary').textContent = 'Ce que la ville ne montre pas';
     const champ = document.getElementById('champ');
