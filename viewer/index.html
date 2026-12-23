@@ -231,8 +231,9 @@
     }, DELAI);
   })();
 </script>
+<!-- Adresses relatives à la page : la visionneuse peut être servie sous un sous-chemin (/quelque-part/), pas seulement à la racine. -->
 <script type="importmap">
-{ "imports": { "three": "/three/build/three.module.js", "three/webgpu": "/three/build/three.webgpu.js", "three/tsl": "/three/build/three.tsl.js", "three/addons/": "/three/examples/jsm/" } }
+{ "imports": { "three": "./three/build/three.module.js", "three/webgpu": "./three/build/three.webgpu.js", "three/tsl": "./three/build/three.tsl.js", "three/addons/": "./three/examples/jsm/" } }
 </script>
 </head>
 <body>
@@ -268,6 +269,6 @@
   // Au doigt, pas de clavier : le rappel des raccourcis ne servirait à rien.
   if (matchMedia('(pointer: coarse)').matches) document.getElementById('champ').placeholder = document.documentElement.lang === 'fr' ? 'Chercher un fichier ou une table' : 'Find a file or table';
 </script>
-<script type="module" src="/viewer/main.js"></script>
+<script type="module" src="./viewer/main.js"></script>
 </body>
 </html>

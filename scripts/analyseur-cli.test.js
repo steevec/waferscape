@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { analyser } from '../analyzer/analyze.js';
 import { generateDemo } from '../demo/generate-demo.js';
 
 const racine = fileURLToPath(new URL('..', import.meta.url));
@@ -96,6 +97,22 @@ test('un dossier en argument : il est analysé au démarrage et servi à la plac
   const relu = await (await fetch(`http://127.0.0.1:${port}/api/model`)).json();
   assert.ok(relu.elements.some((e) => e.path === 'styles.css'));
   assert.equal(relu.analysis.cache.reused, 1, 'le script inchangé n\'est pas relu');
+});
+
+test('cache rangé ailleurs : relu au passage suivant, et rien n est écrit dans le projet', (t) => {
+  const dossier = projet(t), cache = path.join(projet(t), 'ailleurs');
+  assert.deepEqual(analyser(dossier, { cache }).analysis.cache, { reused: 0, read: 2 });
+  assert.deepEqual(analyser(dossier, { cache }).analysis.cache, { reused: 2, read: 0 });
+  assert.ok(fs.existsSync(path.join(cache, 'extraits.json')));
+  assert.ok(!fs.existsSync(path.join(dossier, '.waferscape-cache')));
+});
+
+test('la visionneuse ne demande que des adresses relatives : elle se sert aussi sous un sous-chemin', () => {
+  const viewer = path.join(racine, 'viewer');
+  for (const nom of fs.readdirSync(viewer).filter((n) => /\.(js|html)$/.test(n))) {
+    const source = fs.readFileSync(path.join(viewer, nom), 'utf8');
+    assert.doesNotMatch(source, /(?:fetch|EventSource|load|loadAsync)\(\s*['"`]\/|(?:src|href)="\/|:\s*"\/three/, nom);
+  }
 });
 
 test('--no-cache : le dossier .waferscape-cache n est ni lu ni écrit', { timeout: 60000 }, async (t) => {

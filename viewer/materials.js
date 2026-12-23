@@ -126,7 +126,7 @@ function chargerPBR(aniso) {
   for (const [nom, def] of Object.entries(PBR)) {
     sortie[nom] = { rug: (r) => r / def.rugMoy };
     for (const [slot, fichier] of Object.entries(def.cartes)) {
-      const t = loader.load(`/viewer/textures/${fichier}.jpg`);
+      const t = loader.load(`./viewer/textures/${fichier}.jpg`);
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(9 / def.rep, 9 / def.rep); t.anisotropy = aniso;
       t.colorSpace = slot === 'map' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       sortie[nom][slot] = t;

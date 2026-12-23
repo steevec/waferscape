@@ -76,7 +76,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 // Reflets : HDRI de studio photographié (CC0, docs/CREDITS.md) ; ils n'apparaissent pas en fond.
 // Si le fichier manque, on retombe sur la pièce synthétique de three.js.
 try {
-  const hdr = await new HDRLoader().loadAsync('/viewer/textures/studio.hdr');
+  const hdr = await new HDRLoader().loadAsync('./viewer/textures/studio.hdr');
   scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose();
 } catch { scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; }
 scene.environmentIntensity = Number(params.get('env') || 0.3);
@@ -84,7 +84,8 @@ scene.environmentIntensity = Number(params.get('env') || 0.3);
 const M = createMaterials(renderer);
 // Page ouverte hors de bin/waferscape.js, ou analyse refusée par lui (dossier disparu, .waferscape.json
 // cassé) : la cause du serveur est montrée au lieu d'un « fetch » muet.
-const reponseModele = await fetch('/api/model', { headers: { 'Accept-Language': langue } });
+// Les paramètres de la page suivent : un serveur qui héberge plusieurs villes y lit laquelle est demandée.
+const reponseModele = await fetch('./api/model' + location.search, { headers: { 'Accept-Language': langue } });
 if (!reponseModele.ok) {
   // Un 404 vient d'un autre serveur (son corps, « not found », ne parle pas de ce projet) ; son serveur à lui
   // ne répond jamais 404 ici. « erreur interne du serveur » ne dit rien non plus à qui lit l'écran.
@@ -95,7 +96,7 @@ if (!reponseModele.ok) {
 // Gros projet : plusieurs fichiers par bâtiment et au plus 30 secteurs (regroupement.js).
 const model = regrouper(await reponseModele.json());
 // Lancé par le lanceur Windows (scripts/demo-windows.vbs) : le serveur caché s'arrête quand cette connexion se ferme.
-if (model.arretSeul) new EventSource('/api/flux');
+if (model.arretSeul) new EventSource('./api/flux');
 M.parts = await loadParts(params.get('modeles') === '0' ? [] : model.models);
 const rg = model.regroupement;
 document.getElementById('projet').textContent = (model.project?.name || texte('Unnamed project', 'Projet sans nom'))

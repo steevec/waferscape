@@ -16,7 +16,8 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { generateDemo } from '../demo/generate-demo.js';
 import { createVeille, ecouter } from './ecoute.js';
-import { profile, seconde, variants } from '../viewer/variants.js';
+import { variants } from '../viewer/variants.js';
+import { modelPath, piecesDe } from './modeles.js';
 import { analyser, ErreurDossier } from '../analyzer/analyze.js';
 import { langue, langueDe, texte } from '../viewer/langue.js';
 import { FORMAT, analysePour } from '../analyzer/model.js';
@@ -107,11 +108,6 @@ let model = null;
 // Projet analysé : son dossier, puis la clé qui l'identifie auprès des autres Waferscape (après la première
 // analyse). Null pour la démonstration.
 let projet = dossiers.length && !opt('--demo') ? { dossier: path.resolve(dossiers[0]) } : null;
-function modelPath(name) {
-  const local = path.join(root, 'viewer', 'models', name + '.glb');
-  if (!variants.includes(name) || fs.existsSync(local)) return local;
-  return path.join(root, 'assets-src', 'variantes', name, name + '_trellis.glb');
-}
 function getModel() {
   if (!projet) return model ??= generateDemo({ seed });
   // Recalculé à chaque chargement de page : le cache de l'analyseur fait qu'on ne relit que ce qui a changé.
@@ -194,12 +190,7 @@ const server = http.createServer((req, res) => {
       return refuser(res, 500, reponse('Analysis failed: ', 'analyse impossible : ') + (err.messages?.[cible] ?? err.message));
     }
     res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache', 'Vary': 'Accept-Language' });
-    const models = [...new Set(m.elements.flatMap(e => {
-      const { key, base } = profile(e);
-      // Les deux pièces d'un profil : la scène tire entre elles, et la première sert de repli.
-      return [key, seconde(key), base];
-    }))].filter(name => name && fs.existsSync(modelPath(name)));
-    return res.end(JSON.stringify({ ...m, analysis: analysePour(m.analysis, cible), models, ...(veille ? { arretSeul: true } : {}) }));
+    return res.end(JSON.stringify({ ...m, analysis: analysePour(m.analysis, cible), models: piecesDe(m), ...(veille ? { arretSeul: true } : {}) }));
   }
   if (p === '/api/flux' && veille) return veille.tenir(res);
   const variant = p.match(/^\/viewer\/models\/([a-z_]+)\.glb$/)?.[1];

@@ -10,7 +10,7 @@ export async function loadParts(kinds = []) {
   const parts = new Map(), loader = new GLTFLoader();
   await Promise.all(kinds.map(async kind => {
     try {
-      const { scene } = await loader.loadAsync('/viewer/models/' + kind + '.glb');
+      const { scene } = await loader.loadAsync('./viewer/models/' + kind + '.glb');
       const bounds = new THREE.Box3().setFromObject(scene, true);
       const center = bounds.getCenter(new THREE.Vector3()), size = bounds.getSize(new THREE.Vector3());
       const span = Math.max(size.x, size.z);

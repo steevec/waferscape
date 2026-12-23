@@ -53,7 +53,8 @@ function ecrireCache(dossier, fichier, contenu) {
 }
 
 // Analyse `dossier` (avec son .waferscape.json). Lève ErreurDossier ou ErreurConfig (config.js).
-// Options : cache (vrai) — relit et met à jour .waferscape-cache/extraits.json.
+// Options : cache (vrai) — relit et met à jour .waferscape-cache/extraits.json. Un chemin de dossier y range
+// le cache à la place : rien n'est alors écrit dans le projet analysé.
 export function analyser(dossier, { cache = true } = {}) {
   const t0 = performance.now();
   const racine = path.resolve(dossier);
@@ -63,7 +64,7 @@ export function analyser(dossier, { cache = true } = {}) {
   const config = lireConfig(racine);
   const { fichiers, comptes } = lister(racine, (c) => config.exclus.some((re) => correspond(c, re)), { gitignore: config.gitignore });
 
-  const fichierCache = path.join(racine, DOSSIER_CACHE, FICHIER_CACHE);
+  const fichierCache = path.join(typeof cache === 'string' ? path.resolve(cache) : path.join(racine, DOSSIER_CACHE), FICHIER_CACHE);
   const ancien = cache ? lireCache(fichierCache) : {};
   const extraits = new Map(), frais = {};
   let reutilises = 0, lus = 0, illisibles = 0;

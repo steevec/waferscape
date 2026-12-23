@@ -401,8 +401,11 @@ Sans carte graphique (rendu logiciel), kanboard met 108 secondes.
 ```js
 import { analyser } from './analyzer/analyze.js';
 
-const modele = analyser('D:/projets/mon-projet');        // { cache: false } pour ignorer le cache
+const modele = analyser('D:/projets/mon-projet');        // { cache: false } pour ignorer le cache, { cache: 'dossier' } pour le ranger hors du projet
 ```
+
+Un serveur peut héberger la visionneuse sous un sous-chemin : ses adresses (`./viewer/`, `./three/`, `./api/model`)
+sont relatives à la page, et les paramètres de la page sont transmis à `./api/model`.
 
 `analyser` lève `ErreurDossier` (dossier absent) ou `ErreurConfig` (`.waferscape.json` fautif), toutes
 deux avec un message en français.
