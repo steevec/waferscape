@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extraire, lister, EXTENSIONS } from '../analyzer/scan.js';
+import { classer } from '../analyzer/classer.js';
 import { releverSql, nomTable } from '../analyzer/sql.js';
 import { analyser } from '../analyzer/analyze.js';
 import { construireModele } from '../analyzer/model.js';
@@ -223,6 +224,26 @@ test('JS : imports, classe, méthodes, fonctions, routes, URL, événements, tes
   assert.ok(e.branchements >= 3);
   assert.equal(e.fetch, 1);
 });
+
+for (const langue of ['js', 'ts']) {
+  test(`${langue} : seuls les appels de test réels comptent pour le classement`, () => {
+    const verifier = (source, nombre, genre) => {
+      const e = extraire(langue, source);
+      assert.equal(e.tests, nombre);
+      assert.equal(classer(`src/example.${langue}`, langue, e).kind, genre);
+    };
+    verifier(`const s = 'test("foo", fn)'; const b = 'it("bar", fn)';`, 0, 'functions');
+    verifier('test.each([1,2])("foo", fn); it.each([3,4])("bar", fn);', 2, 'test');
+    verifier(`it.each([${'1,'.repeat(2500)}])("cas %i", fn);`, 1, 'functions');
+    verifier('test("foo", fn); it("bar", fn);', 2, 'test');
+    verifier('test.concurrent.only.each(cas(")", [1, 2])) /* titre */ (`cas %s`, fn);', 1, 'functions');
+    verifier('it.skip("a", fn); test.todo("b"); test.fails("c", fn); it.sequential("d", fn);', 4, 'test');
+    verifier(`// test("a", fn)
+      /* it.each([1])("b", fn) */
+      const doc = \`test.each([1])("c", fn)\`;
+      objet.test("d", fn); it.each("données"); test.each([1])(nom, fn);`, 0, 'functions');
+  });
+}
 
 test('JS : une route déclarée et une requête SQL dans une chaîne', () => {
   const e = extraire('ts', `import express from 'express';

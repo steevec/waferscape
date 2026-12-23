@@ -144,10 +144,10 @@ function fermetures(m) {
 }
 
 // Rend la fonction « indice de la parenthèse fermant celle qui est à `o` » (-1 si elle n'est pas
-// fermée à moins de 4 000 caractères).
+// fermée à moins de 4 000 caractères par défaut).
 function parentheses(m) {
   const paires = apparier(m, 40, 41);
-  return (o) => (paires[o] - o < 4000 ? paires[o] : -1);
+  return (o, limite = 4000) => (paires[o] - o < limite ? paires[o] : -1);
 }
 
 // En-têtes de type (« class A extends B { ») : [index, texte jusqu'à l'accolade, nom, accolade].
@@ -435,13 +435,33 @@ const DOM = /\bdocument\s*\.|\bwindow\s*\.|\blocalStorage\b|\bsessionStorage\b|\
 const FETCH = /\bfetch\s*\(|\bXMLHttpRequest\b|\baxios\b|\$\.(?:ajax|get|post)\s*\(|\bWebSocket\b|\bEventSource\b/g;
 const EVENEMENTS_JS = /\bon[A-Z]\w*\s*=\s*[{"']|\bon(?:click|change|input|submit|keydown|keyup|load|error|mouse\w+|focus|blur)\s*=\s*["']/g;
 const EXTERNES_JS = /\bhttps?:\/\/[^\s'"`<>)\\]+/g;
-const TESTS_JS = /(?<![\w$.])(?:it|test)(?:\.(?:each|skip|only|todo|concurrent|fails|sequential))*\s*\(\s*['"`]/g;
+const TESTS_JS = /(?<![\w$.])(?:it|test)(?:\.(?:skip|only|todo|concurrent|fails|sequential))*(\.each)?\s*\(/g;
 const COMPOSANT_JS = /\bdefineComponent\s*\(|\bVue\.(?:component|extend)\s*\(|\bcustomElements\.define\s*\(|\bReact\.createElement\s*\(|(?<![\w$.])createElement\s*\(/g;
 // Un client HTTP (axios, une encapsulation nommée api…) appelle les mêmes méthodes pour appeler une adresse : ce n'est pas une route déclarée.
 const ROUTES_JS = /(?:\b[\w$]+\.|@[\w$.]*\.)(?<!\b(?:axios|api|http|https|fetch|request|req|superagent|ky|got|ajax|client|resource)\.)(?:get|post|put|patch|delete|all|any|head|options)\s*\(\s*(['"`])(\/[^'"`\n]*)\1|\bpath\s*:\s*(['"`])(\/[^'"`\n]*)\3/g;
 const ROUTES_DECORATEUR = /@(?:[\w$]+\.)*(?:Get|Post|Put|Patch|Delete|Route)\s*\(\s*(['"`])(\/[^'"`\n]*)\1/g;
 const STATIQUE = new Set(['jpg', 'jpeg', 'png', 'gif', 'svg', 'webp', 'ico', 'css', 'js', 'map', 'woff', 'woff2', 'ttf', 'eot', 'json', 'txt', 'xml', 'pdf', 'mp3', 'mp4', 'webm', 'ogg', 'wav', 'zip', 'gz', 'csv', 'wasm']);
 const BIBLIOTHEQUES = new Set(['react', 'react-dom', 'react-router', 'react-router-dom', '@remix-run/react', 'vue', 'vue-router', 'vuex', 'pinia', 'svelte', '@sveltejs/kit', 'solid-js', 'angular', 'jquery', 'lit', 'alpinejs', 'preact', 'astro', 'gatsby', '@tanstack/react-query', 'zustand', 'redux', '@reduxjs/toolkit', 'mobx', 'd3', 'three', 'chart.js', 'htmx.org', 'stimulus', 'bootstrap', 'tailwindcss', 'react-native', 'ionic', '@ionic', 'electron']);
+
+function compterTestsJs(code, m, parentheseFermante) {
+  const appelAvecTitre = /\s*\(\s*['"`]/y;
+  let total = 0;
+  for (const r of code.matchAll(TESTS_JS)) {
+    // Le masque écarte les exemples dans les chaînes. Le titre reste lisible dans « code ».
+    if (m[r.index] !== code[r.index]) continue;
+    const ouverture = r.index + r[0].length - 1;
+    // Avec « each », sauter toute la table en temps constant, même au-delà de 4 000 caractères.
+    let appel = ouverture;
+    if (r[1]) {
+      const fin = parentheseFermante(ouverture, Infinity);
+      if (fin < 0) continue;
+      appel = fin + 1;
+    }
+    appelAvecTitre.lastIndex = appel;
+    if (appelAvecTitre.test(code)) total++;
+  }
+  return total;
+}
 
 // Adresses en chemin absolu (« /api/users ») trouvées dans les chaînes : elles relient un fichier
 // frontal à la route qui le sert. Un gabarit est coupé à sa première interpolation.
@@ -745,7 +765,7 @@ function extraireJs(texte) {
   e.classes = classes.length; e.methodes = methodes; e.fonctions = fonctions;
   if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
   if (urls.size) e.urls = [...urls];
-  e.tests = compter(TESTS_JS, code);
+  e.tests = compterTestsJs(code, m, parentheseFermante);
   e.branchements = compter(BRANCHEMENTS, m);
   e.dom = compter(DOM, m);
   e.fetch = compter(FETCH, m);
