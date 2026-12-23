@@ -264,3 +264,26 @@ export function layoutRadial(model) {
   for (const e of elements) if (!poses.has(e)) ignores.push(e.name || e.id || e.kind || texte('unnamed element', 'élément sans nom'));
   return { R0, ROAD, AVENUE, rings, sectors, placed, ignores, Rmax, core };
 }
+
+// Cadrage de « vue=proche » : le quartier le plus bâti, vu depuis l'extérieur du wafer, le cœur en second
+// plan. Jusqu'au 23/12/2026 la vue visait presque le centre : le cœur prenait plus de la moitié de l'écran.
+// La cible est à mi-chemin entre le cœur et le bord, le recul suit la largeur de cette couronne bâtie,
+// avec un plancher : sur un petit projet, un seul grand bâtiment remplirait l'écran.
+const RECUL_MIN = 58;
+export function cadrageProche(L) {
+  const couronne = Math.max(8, L.Rmax - L.R0), r = L.R0 + couronne * 0.5, PAS = 48;
+  const au = (rayon, t) => [rayon * Math.cos(t), -rayon * Math.sin(t)];
+  let theta = 0, max = -1;
+  for (let i = 0; i < PAS; i++) {
+    const t = (i / PAS) * Math.PI * 2, [x, z] = au(r, t);
+    // Emprise bâtie autour de la cible, qui s'éteint à une demi-couronne de distance.
+    const bati = L.placed.reduce((a, p) => a + p.s * p.s * Math.max(0, 1 - Math.hypot(p.x - x, p.z - z) / (couronne * 0.5)), 0);
+    if (bati > max) { max = bati; theta = t; }
+  }
+  // De biais (35°), pour que le cœur passe sur le côté et que les rues ne filent pas droit vers lui.
+  const [cx, cz] = au(r, theta), [dx, dz] = au(1, theta + 0.61), recul = Math.max(RECUL_MIN, couronne * 1.15), plongee = 0.56;
+  return {
+    cible: [cx, 0, cz],
+    position: [cx + dx * recul * Math.cos(plongee), recul * Math.sin(plongee), cz + dz * recul * Math.cos(plongee)],
+  };
+}

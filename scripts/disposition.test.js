@@ -3,7 +3,7 @@
 // même son plus gros bâtiment, à cheval sur l'avenue : 9 paires recouvrées à 24 modules, 463 à 80.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { layoutRadial } from '../viewer/layout.js';
+import { cadrageProche, layoutRadial } from '../viewer/layout.js';
 import { generateDemo } from '../demo/generate-demo.js';
 
 function rng(seed) {
@@ -129,4 +129,20 @@ test('un projet déséquilibré remplit son disque (part de surface bâtie)', ()
       assert.ok(s.t0 <= m.t0 + 1e-9 && s.t1 >= m.t1 - 1e-9, `graine ${seed} : ${s.module} dans ${g.layer}`);
     }
   }
+});
+
+// Avant le 23/12/2026, « vue=proche » visait presque le centre : le cœur prenait plus de la moitié de l'écran.
+test('vue rapprochée : vise un quartier bâti, le cœur derrière lui', () => {
+  const petit = { ...modeleLarge(1), links: [] };
+  for (const [nom, modele] of [['démo', generateDemo({ seed: 7 })], ['petit', petit], ['24 modules', modeleLarge(24)]]) {
+    const L = layoutRadial(modele), { cible, position } = cadrageProche(L);
+    const rCible = Math.hypot(cible[0], cible[2]), dCible = Math.hypot(...position.map((v, i) => v - cible[i]));
+    assert.ok(rCible > L.R0 && rCible < L.Rmax, `${nom} : cible hors de la couronne bâtie`);
+    assert.ok(Math.hypot(...position) > dCible + L.R0, `${nom} : le cœur est aussi près que le quartier`);
+    const bati = (x, z) => L.placed.filter((p) => Math.hypot(p.x - x, p.z - z) < (L.Rmax - L.R0) / 2).length;
+    assert.ok(bati(cible[0], cible[2]) > 0, `${nom} : aucun bâtiment autour de la cible`);
+  }
+  // Projet réduit à son cœur : un cadrage fini malgré tout.
+  const seul = cadrageProche(layoutRadial({ layers: ['interface'], modules: [], links: [], elements: [petit.elements[0]] }));
+  assert.ok([...seul.cible, ...seul.position].every(Number.isFinite));
 });

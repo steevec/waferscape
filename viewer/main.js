@@ -18,6 +18,7 @@ import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { appliquer, memeFiltre } from './filtre.js';
 import { buildCity, garderBus } from './city.js';
+import { cadrageProche } from './layout.js';
 import { REPERES } from './silhouettes.js';
 import { TITANS } from './titans.js';
 import { loadParts } from './parts.js';
@@ -198,7 +199,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
 controls.maxPolarAngle = 1.32; controls.minDistance = 6; controls.maxDistance = Math.max(radius * 5, recul);
 controls.target.set(0, -0.15 * radius, 0);
-if (params.get('vue') === 'proche') { camera.position.set(radius * 0.42, radius * 0.38, radius * 0.5); controls.target.set(radius * 0.08, 0, -radius * 0.05); }
+if (params.get('vue') === 'proche') { const c = cadrageProche(layout); camera.position.set(...c.position); controls.target.set(...c.cible); }
 controls.update();
 
 // Post-traitement : une seule passe de la scène écrit la couleur et les normales (MRT) ; l'occlusion

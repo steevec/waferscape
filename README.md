@@ -86,7 +86,7 @@ If it serves another project (or the demo), nothing is reopened: the terminal sa
 | `bloom=0` | No glow around the lights. |
 | `modeles=0` | Procedural buildings only, no [local GLB models](docs/modeles.md). |
 | `env=<n>` | Reflection light intensity, `0.42` by default. |
-| `vue=proche` | Starts the camera close to the city instead of the whole wafer. |
+| `vue=proche` | Starts the camera close to the most built-up district, core in the background, instead of the whole wafer. |
 
 **Windows, without a terminal:** double-click `scripts/demo-windows.vbs` (Node.js must be installed).
 The server runs hidden on port 4173 and the browser opens once Waferscape answers.
