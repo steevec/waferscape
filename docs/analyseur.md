@@ -204,8 +204,11 @@ casse, puis avec chaque extension, puis son `index`.
 Sont compris : `./x` et `../x`, les alias de `tsconfig.json` ou `jsconfig.json` (`paths`, y compris ceux des
 configurations étendues ou désignées par `references` ; un paquet référencé garde les siens), `@/` et `~/`
 pour `src/` quand rien ne les déclare, `$lib` pour le `src/lib/` d’une application SvelteKit, les
-racines web (`public/`, `static/`, `www/`, `web/`, `webroot/`, `htdocs/`, `assets/`, `resources/`), et
-pour Python le fichier du module, son paquet (`__init__.py`), puis un de ses membres.
+racines web (`public/`, `static/`, `www/`, `web/`, `webroot/`, `htdocs/`, `assets/`, `resources/`).
+
+En Python, `from pkg import a, b` ajoute une référence par nom résolu. Chaque nom pointe vers son
+sous-module (`pkg/a.py`) ou son sous-paquet (`pkg/a/__init__.py`). Les autres noms comptent pour
+`pkg.py` ou `pkg/__init__.py`. Un `__init__.py` vide est absent de la ville et ne reçoit aucun lien.
 
 **Composants** : dans un `.vue` ou un `.svelte`, le `src` d’un `<script>`, d’un `<style>` ou d’un
 `<template>` hors commentaire relie le composant au fichier à part. Une adresse distante reste sans lien.

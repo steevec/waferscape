@@ -36,8 +36,6 @@ function normaliser(rel) {
 
 const dossierDe = (chemin) => chemin.slice(0, chemin.lastIndexOf('/') + 1);
 const segments = (u) => u.split(/[?#]/)[0].replace(/^\/+|\/+$/g, '').split('/').filter(Boolean).map((s) => s.toLowerCase());
-// « depuis:a,b » : autant de références que de noms importés ; « import paquet » en vaut une.
-const NOMS_PY = (spec) => Math.max(1, (spec.split(':')[1] || '').split(',').filter((n) => n.trim()).length);
 const dernier = (s) => s.slice(s.lastIndexOf('\\') + 1);
 
 // recs : fichiers classés, portant n (numéro d'élément), chemin, langue, couche (layer), module et relevé (e).
@@ -166,17 +164,40 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
     return choix;
   };
 
-  // Le fichier du module, son paquet (__init__.py), puis un de ses membres (« from c import x » : x.py).
+  // Évite de chercher chaque nom importé sous chaque ancêtre où le module est absent.
+  // Un sous-paquet peut être le seul membre visible d'un dossier sans __init__.py.
+  const basesPy = new Set();
+  for (const r of recs) if (r.langue === 'py') {
+    const chemin = r.chemin.toLowerCase();
+    basesPy.add(chemin.slice(0, -3));
+    const dossier = dossierDe(chemin).slice(0, -1);
+    basesPy.add(dossier);
+    if (chemin.endsWith('/__init__.py')) basesPy.add(dossierDe(dossier).slice(0, -1));
+  }
+
+  // « from c import x, y » : chaque sous-module reçoit sa référence, les autres noms
+  // comptent ensemble pour c. Un sous-paquet vide ne doit rien reporter sur son parent.
   const memoPy = new Map();
-  const modulePy = (c, noms) => {
-    const cle = c + ':' + (noms || '');
-    let t = memoPy.get(cle);
-    if (t === undefined) {
-      t = exact(c + '.py') || exact(c + '/__init__.py') || null;
-      for (const n of (noms || '').split(',')) { const u = exact(c + '/' + n.trim() + '.py'); if (u) { t = u; break; } }
-      memoPy.set(cle, t);
+  const modulePy = (c, noms = '') => {
+    if (!basesPy.has(c.toLowerCase())) return [];
+    const cle = c + ':' + noms;
+    const cache = memoPy.get(cle);
+    if (cache) return cache;
+    const prefixe = c ? c + '/' : '';
+    const parent = exact(c + '.py') || exact(prefixe + '__init__.py');
+    const cibles = [];
+    let restants = noms ? 0 : 1; // « import c » vaut une référence.
+    if (noms) for (const nom of noms.split(',')) {
+      const n = nom.trim();
+      if (!n) continue;
+      const base = prefixe + n, init = base + '/__init__.py';
+      const membre = exact(base + '.py') || exact(init);
+      if (membre) cibles.push([membre, 1]);
+      else if (!inits.has(init)) restants++;
     }
-    return t;
+    if (parent && restants) cibles.push([parent, restants]);
+    memoPy.set(cle, cibles);
+    return cibles;
   };
 
   // « package.module » depuis la racine puis chaque dossier ancêtre, enfin les racines sources ;
@@ -184,15 +205,15 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
   const resoudrePy = (spec, dossier) => {
     const [nom, noms] = spec.split(':'), parts = dossier.split('/').filter(Boolean), relatif = nom.startsWith('.');
     const niveaux = relatif ? nom.match(/^\.+/)[0].length - 1 : 0;
-    if (niveaux > parts.length) return null;
+    if (niveaux > parts.length) return [];
     const base = (relatif ? nom.replace(/^\.+/, '') : nom).replace(/\./g, '/');
     for (let i = 0; i <= (relatif ? 0 : parts.length); i++) {
       const c = [...parts.slice(0, parts.length - niveaux - i), base].filter(Boolean).join('/');
       const t = modulePy(c, noms);
-      if (t) return t;
+      if (t.length) return t;
     }
     const source = relatif ? undefined : racinePy(base.split('/')[0], dossier);
-    return source ? modulePy(source + base, noms) : null;
+    return source ? modulePy(source + base, noms) : [];
   };
 
   // include : [littéral, niveaux au-dessus du dossier du fichier, depuis la racine du projet].
@@ -267,7 +288,9 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
       }
       for (const n of e.appels || []) ajouter(r, parDef.get(n), 'call');
     } else if (r.langue === 'py') {
-      for (const s of e.imports || []) ajouter(r, resoudrePy(s, dossier), 'import', NOMS_PY(s));
+      for (const s of e.imports || []) {
+        for (const [cible, poids] of resoudrePy(s, dossier)) ajouter(r, cible, 'import', poids);
+      }
     } else if (r.langue === 'css') {
       for (const s of e.imports || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');
     } else if (r.langue !== 'html' && r.langue !== 'sql') {

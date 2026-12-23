@@ -215,6 +215,37 @@ test('projet PHP et Python : inclusions, alias d import, appels et routes', (t) 
   assert.deepEqual(liensDe(m, 'py/vues.py'), ['import:modeles.py']);
 });
 
+test('Python : chaque nom importé compte pour sa propre cible', (t) => {
+  const m = analyser(projet(t, {
+    'pkg/__init__.py': 'f = 1\ng = 2\n',
+    'pkg/a.py': 'x = 1\ny = 2\n',
+    'pkg/b.py': 'B = 1\n',
+    'pkg/c.py': 'C = 1\n',
+    'pkg/sous/__init__.py': 'S = 1\n',
+    'pkg/vide/__init__.py': '',
+    'absolu.py': 'from pkg import a, b, c\n',
+    'pkg/relatif.py': 'from . import (a as alias, b, c,)\n',
+    'mixte.py': 'from pkg import f, a, g, sous, vide\n',
+    'symboles.py': 'from pkg.a import x, y\n',
+    'espace/seul/__init__.py': 'S = 1\n',
+    'sans_parent.py': 'from espace import seul\n',
+    'src/librairie/__init__.py': '',
+    'src/librairie/un.py': 'A = 1\n',
+    'src/librairie/deux.py': 'B = 2\n',
+    'tests/usage.py': 'from librairie import un, deux, inconnu\n',
+  }));
+  const chemins = new Map(m.elements.map((e) => [e.id, e.path]));
+  const refs = (chemin) => m.links.filter((l) => chemins.get(l.from) === chemin && l.kind === 'import')
+    .map((l) => [chemins.get(l.to), l.refs]).sort();
+  const modules = [['pkg/a.py', 1], ['pkg/b.py', 1], ['pkg/c.py', 1]];
+  assert.deepEqual(refs('absolu.py'), modules);
+  assert.deepEqual(refs('pkg/relatif.py'), modules);
+  assert.deepEqual(refs('mixte.py'), [['pkg/__init__.py', 2], ['pkg/a.py', 1], ['pkg/sous/__init__.py', 1]]);
+  assert.deepEqual(refs('symboles.py'), [['pkg/a.py', 2]]);
+  assert.deepEqual(refs('sans_parent.py'), [['espace/seul/__init__.py', 1]]);
+  assert.deepEqual(refs('tests/usage.py'), [['src/librairie/deux.py', 1], ['src/librairie/un.py', 1]]);
+});
+
 // ---- Python en disposition « src/ » ------------------------------------------------------------------
 test('Python « src/ » : les paquets sont reliés depuis tests et scripts, monorepo compris', (t) => {
   const m = analyser(projet(t, {
