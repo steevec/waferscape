@@ -34,6 +34,34 @@ export function footprint(e) {
   return Math.min(6.5, 1.6 + Math.sqrt(e.lines) * 0.13);
 }
 
+// Une fois le disque choisi, partager la profondeur libre entre les rangées du quartier.
+// Le bord intérieur donne la largeur d'arc la plus courte. Au bord extérieur, c'est le
+// coin du carré qui doit tenir : hypot(r + côté, côté / 2) <= limite.
+function remplirQuartier(rangees, g, sec, avenue, pad) {
+  const profondeur = rangees.reduce((d, ligne) => d + ligne[0].s + pad, 0);
+  const facteur = (g.Rb - g.Ra) / profondeur;
+  let debut = g.Ra;
+  for (const ligne of rangees) {
+    const fin = debut + (ligne[0].s + pad) * facteur;
+    const r = debut + pad / 4, limite = fin - pad / 4;
+    const coteMax = (Math.sqrt(5 * limite ** 2 - r ** 2) - 2 * r) / 2.5;
+    const largeur = (sec.t1 - sec.t0) * r - avenue;
+    const somme = ligne.reduce((a, p) => a + p.s, 0);
+    // Garder les différences de taille visibles, même sur une plaque presque vide.
+    const zoom = Math.min(1.7, (largeur - ligne.length * pad) / somme);
+    for (const p of ligne) p.s = Math.min(coteMax, p.s * zoom, p.e.membres ? PLAFOND_GROUPE : Infinity);
+    const libre = largeur - ligne.reduce((a, p) => a + p.s, 0);
+    const pas = libre / ligne.length;
+    let u = (avenue + pas) / 2;
+    for (const p of ligne) {
+      p.r = (debut + fin) / 2;
+      p.theta = sec.t0 + (u + p.s / 2) / r;
+      u += p.s + pas;
+    }
+    debut = fin;
+  }
+}
+
 export function layoutRadial(model) {
   const elements = [], ignores = [];
   (Array.isArray(model.elements) ? model.elements : []).forEach((e, i) => {
@@ -83,7 +111,7 @@ export function layoutRadial(model) {
   }
   const equilibre = new Map(modules.map((m) => [m, Math.max(0, ...[...charge.get(m)].map(([l, a]) => a / prof.get(l)))]));
   // Répartition d'avant, gardée en candidate : sur un petit projet (la démo) elle reste la meilleure.
-  // Additionnée dans l'ordre des éléments, comme avant : la démo reste placée au bit près.
+  // Additionnée dans l'ordre des éléments pour conserver les mêmes secteurs sur la démo.
   const total = new Map(modules.map((m) => [m, 0]));
   for (const it of items) total.set(it.e.module, total.get(it.e.module) + (it.s + PAD) ** 2);
 
@@ -133,18 +161,18 @@ export function layoutRadial(model) {
       let profondeur = 0; const creuse = []; const secteurs = preter(layer);
       for (const sec of secteurs) {
         const lot = lots.get(sec.module).get(layer);
+        sec.rangees = [];
         let r = Ra, rangee = [], hauteurRangee = 0, u = 0;
         const largeur = (rr) => (sec.t1 - sec.t0) * rr - AVENUE;
         const poser = () => {
-          const rr = r + hauteurRangee / 2, libre = largeur(r) - u; // centrer la rangée dans son arc
-          for (const p of rangee) { p.r = rr; p.theta = sec.t0 + (AVENUE / 2 + p.u + libre / 2) / rr; }
+          sec.rangees.push(rangee);
           r += hauteurRangee + PAD; rangee = []; hauteurRangee = 0; u = 0;
         };
         for (const it of lot) {
           const w = it.s + PAD;
           if (u + w > largeur(r) && rangee.length) poser();
           if (w > largeur(r) + 1e-9) debords++;
-          const p = { e: it.e, s: it.s, u: u + w / 2 - PAD / 2 };
+          const p = { e: it.e, s: it.s };
           rangee.push(p); placed.push(p); u += w; hauteurRangee = Math.max(hauteurRangee, it.s);
         }
         if (rangee.length) poser();
@@ -206,6 +234,10 @@ export function layoutRadial(model) {
     for (let i = 1; i < 4; i++) { essayer(D.R0 * pas ** (i / 4)); essayer(D.R0 / pas ** (i / 4)); }
   }
   const { R0, sectors, rings, placed } = D;
+  for (const g of rings) for (const sec of g.secteurs) {
+    remplirQuartier(sec.rangees, g, sec, AVENUE, PAD);
+    delete sec.rangees;
+  }
   for (const p of placed) { p.x = p.r * Math.cos(p.theta); p.z = -p.r * Math.sin(p.theta); }
   const Rmax = rings.length ? rings[rings.length - 1].Rb : R0;
   // Filet : tout élément que la disposition n'a pas placé (ni en bâtiment, ni en cœur) est nommé,

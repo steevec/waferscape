@@ -19,6 +19,31 @@ function sectorPlate(Ra, Rb, t0, t1, marge, h) {
   return g;
 }
 
+// Composants passifs, sans voyant ni cible de sélection. Une géométrie par matière
+// et par sorte suffit pour tout le disque. Chaque pièce tient dans un rayon de 1,6.
+function composants(M, ville, poses) {
+  const kits = [new Builder(), new Builder(), new Builder()];
+  const [condensateurs, puce, radiateur] = kits;
+  for (const z of [-0.66, 0.66]) {
+    condensateurs.cyl(M.gunmetal(), 0.59, 0.59, 1.55, 0, 0, z, 16);
+    condensateurs.cyl(M.metal(), 0.52, 0.52, 0.12, 0, 1.55, z, 16);
+    condensateurs.slab(M.gunmetal(), 0.76, 0.02, 0.08, 0, 1.67, z);
+  }
+  puce.box(M.dark(), 2.2, 0.68, 1.6, 0, 0, 0);
+  for (const z of [-0.95, 0.95]) for (let i = -2; i <= 2; i++) puce.slab(M.metal(), 0.18, 0.16, 0.42, i * 0.45, 0, z);
+  radiateur.slab(M.gunmetal(), 2.3, 0.25, 2, 0, 0, 0);
+  for (let i = -3; i <= 3; i++) radiateur.slab(M.metal(), 2.2, 0.86, 0.14, 0, 0.25, i * 0.3);
+  kits.forEach((kit, i) => {
+    if (!poses[i].length) return;
+    for (const piece of kit.build(null).children) {
+      const mesh = new THREE.InstancedMesh(piece.geometry, piece.material, poses[i].length);
+      poses[i].forEach((matrice, j) => mesh.setMatrixAt(j, matrice));
+      mesh.castShadow = mesh.receiveShadow = true;
+      ville.add(mesh);
+    }
+  });
+}
+
 export function buildCity(model, M) {
   const L = layoutRadial(model);
   const city = new THREE.Group(); const pickables = [];
@@ -121,21 +146,36 @@ export function buildCity(model, M) {
   // Le nombre de points croît comme la surface du wafer : au-delà du rayon de la démo (≈ 76), le pas
   // et la taille des composants grandissent avec le rayon pour garder un nombre de pièces à peu près
   // constant. Mesuré le 17/12/2026 sur kanboard (rayon 249) : 3,1 s de substrat avant, la démo 0,5 s.
-  const deco = new Builder(), echelle = Math.max(1, L.Rmax / 80), PAS = 1.25 * echelle, kDeco = Math.sqrt(echelle);
+  const deco = new Builder(), poses = [[], [], []], echelle = Math.max(1, L.Rmax / 80), kDeco = Math.sqrt(echelle);
   for (const g of L.rings) for (const s of g.secteurs) {
     const ici = L.placed.filter((p) => p.e.layer === g.layer && p.e.module === s.module); if (!ici.length) continue;
     const r = seeded(g.layer + s.module);
-    for (let rr = g.Ra + 0.7; rr <= g.Rb - 0.5; rr += PAS) {
-      const marge = (L.AVENUE / 2 + 1.4) / rr, n = Math.floor(((s.t1 - s.t0 - 2 * marge) * rr) / PAS);
-      for (let i = 0; i <= n; i++) {
-        const t = s.t0 + marge + (i / Math.max(1, n)) * (s.t1 - s.t0 - 2 * marge), x = rr * Math.cos(t), z = -rr * Math.sin(t);
-        if (ici.some((p) => Math.hypot(p.x - x, p.z - z) < p.s * 0.75 + 0.7)) continue;
-        if (r() < 0.62) substrate(deco, M, x + (r() - 0.5) * 0.3, 0.46, z + (r() - 0.5) * 0.3, t, r, kDeco);
+    // Réserver d'abord les pièces moyennes, puis semer dans les interstices.
+    const moyens = [];
+    for (const moyen of [true, false]) {
+      const rayon = (moyen ? 1.6 : 0.8) * kDeco, pas = (moyen ? 4.2 : 1.65) * echelle;
+      const rangs = Math.floor((g.Rb - g.Ra - 2 * rayon) / pas);
+      for (let j = 0; j <= rangs; j++) {
+        const rr = (g.Ra + g.Rb) / 2 + (j - rangs / 2) * pas;
+        const marge = Math.asin((L.AVENUE / 2 + 0.9 + rayon) / rr);
+        const n = Math.floor(((s.t1 - s.t0 - 2 * marge) * rr) / pas);
+        for (let i = 0; i <= n; i++) {
+          if (r() > (moyen ? 0.65 : 0.78)) continue;
+          const t = (s.t0 + s.t1) / 2 + (i - n / 2) * pas / rr, x = rr * Math.cos(t), z = -rr * Math.sin(t);
+          if (ici.some((p) => Math.hypot(p.x - x, p.z - z) < p.s * 0.75 + rayon)) continue;
+          if (moyen) {
+            moyens.push({ x, z });
+            poses[Math.floor(r() * poses.length)].push(new THREE.Matrix4().makeRotationY(t).scale(new THREE.Vector3().setScalar(kDeco)).setPosition(x, 0.46, z));
+          } else if (!moyens.some((p) => Math.hypot(p.x - x, p.z - z) < 2.4 * kDeco)) {
+            substrate(deco, M, x, 0.46, z, t, r, kDeco);
+          }
+        }
       }
     }
   }
   city.add(ground.build(null));
   city.add(deco.build(null));
+  composants(M, city, poses);
 
   // Cœur : l'interface.
   const rotors = [];

@@ -1,9 +1,10 @@
-// Deux bâtiments de deux modules différents ne doivent jamais se recouvrir, quel que soit le nombre
+// Deux bâtiments ne doivent jamais se recouvrir, quel que soit le nombre
 // de modules. Avant la correction du 16/12/2026 (viewer/layout.js), un secteur étroit posait quand
 // même son plus gros bâtiment, à cheval sur l'avenue : 9 paires recouvrées à 24 modules, 463 à 80.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { layoutRadial } from '../viewer/layout.js';
+import { generateDemo } from '../demo/generate-demo.js';
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -39,21 +40,41 @@ function seRecouvrent(a, b) {
   return [xa, za, xb, zb].every((axe) => Math.abs(dx * axe[0] + dz * axe[1]) <= portee(axe, xa, za, a) + portee(axe, xb, zb, b));
 }
 
-// Paires de bâtiments de deux modules différents qui se recouvrent, et bâtiments sortis de leur secteur.
+// Paires qui se recouvrent, même dans un quartier, et coins sortis du secteur ou de l'anneau.
 function conflits(L) {
   let paires = 0; const sortis = [];
   for (const p of L.placed) {
     // Secteur du module dans l'anneau du bâtiment (il y déborde sur l'angle prêté par un absent).
-    const sec = L.rings.find((g) => g.layer === p.e.layer).secteurs.find((s) => s.module === p.e.module);
-    if (p.theta - p.s / 2 / p.r < sec.t0 || p.theta + p.s / 2 / p.r > sec.t1) sortis.push(p.e.id);
+    const g = L.rings.find((g) => g.layer === p.e.layer);
+    const sec = g.secteurs.find((s) => s.module === p.e.module);
+    const h = p.s / 2, angle = Math.atan2(h, p.r - h) + L.AVENUE / 2 / (p.r - h);
+    if (!(h > 0 && p.r - h >= g.Ra && Math.hypot(p.r + h, h) <= g.Rb &&
+      p.theta - angle >= sec.t0 && p.theta + angle <= sec.t1)) sortis.push(p.e.id);
   }
   for (let i = 0; i < L.placed.length; i++) for (let j = i + 1; j < L.placed.length; j++) {
-    if (L.placed[i].e.module !== L.placed[j].e.module && seRecouvrent(L.placed[i], L.placed[j])) paires++;
+    if (seRecouvrent(L.placed[i], L.placed[j])) paires++;
   }
   return { paires, sortis };
 }
 
-test('aucun bâtiment ne recouvre celui d un autre module, de 8 à 160 modules', () => {
+test('la démo densifie aussi ses quartiers les plus vides sans étendre le disque', () => {
+  const L = layoutRadial(generateDemo());
+  assert.deepEqual(conflits(L), { paires: 0, sortis: [] });
+  assert.ok(L.Rmax < 77);
+  let bati = 0, surface = 0;
+  for (const g of L.rings) for (const s of g.secteurs) {
+    const aire = (g.Rb ** 2 - g.Ra ** 2) * (s.t1 - s.t0) / 2;
+    const part = L.placed.filter((p) => p.e.layer === g.layer && p.e.module === s.module)
+      .reduce((a, p) => a + p.s ** 2, 0);
+    assert.ok(part / aire > 0.09, g.layer + '/' + s.module);
+    bati += part;
+    surface += aire;
+  }
+  // Avant l'agrandissement : 25,8 % des secteurs et 3,4 % du moins occupé.
+  assert.ok(bati / surface > 0.38);
+});
+
+test('aucun bâtiment ne recouvre son voisin, de 8 à 160 modules', () => {
   for (const n of [8, 16, 24, 40, 80, 160]) {
     const L = layoutRadial(modeleLarge(n));
     assert.equal(L.placed.length, n * 6, `${n} modules : tout est placé`);
