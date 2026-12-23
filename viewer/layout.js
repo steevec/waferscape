@@ -201,7 +201,7 @@ export function layoutRadial(model) {
       rings.push({ layer, Ra, Rb: Ra + profondeur, secteurs });
       Ra += profondeur + ROAD;
     }
-    return { R0, sectors, rings, placed, reel, taux, debords };
+    return { R0, sectors, rings, placed, reel, taux, debords, debut, poids, pret };
   }
 
   // Cœur : parmi les rayons sans débord (au-dessus de la taille propre du cœur), celui qui donne le
@@ -250,6 +250,14 @@ export function layoutRadial(model) {
     const pas = (R0sur / coeur) ** (1 / GRILLE), grille = Array.from({ length: GRILLE }, (_, i) => coeur * pas ** i);
     for (const R0 of grille) essayer(R0);
     for (let i = 1; i < 4; i++) { essayer(D.R0 * pas ** (i / 4)); essayer(D.R0 / pas ** (i / 4)); }
+  }
+  // À disque égal, la disposition sans prêt l'emportait et laissait des plaques noires nues dans les
+  // anneaux où un module n'a rien (trois sur ce dépôt, 53 fichiers, le 23/12/2026) : les mêmes secteurs
+  // sont rejoués avec prêt, et gardés si le disque ne grandit pas. Sans trou (la démo), rien n'est rejoué.
+  const troue = D.rings.some((g) => g.secteurs.length < D.sectors.filter((s) => s.t1 > s.t0).length);
+  if (!D.pret && troue) {
+    const essai = disposer(D.R0, D.debut, D.poids, true);
+    if (essai.debords <= D.debords && bord(essai) <= bord(D) + 1e-9) D = essai;
   }
   const { R0, sectors, rings, placed } = D;
   for (const g of rings) for (const sec of g.secteurs) {

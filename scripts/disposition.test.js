@@ -132,6 +132,26 @@ test('un projet déséquilibré remplit son disque (part de surface bâtie)', ()
   }
 });
 
+// Petits projets : à disque égal, la disposition sans prêt d'angle gagnait et laissait des plaques noires
+// nues là où un module n'a rien (ce dépôt : front/analyzer, server/viewer…).
+test('un petit projet ne laisse aucun trou dans ses anneaux', () => {
+  const couches = ['front', 'server', 'data', 'database'];
+  for (let seed = 1; seed <= 60; seed++) {
+    const r = rng(seed), elements = [], modules = 2 + Math.floor(r() * 5);
+    if (seed % 2) elements.push({ id: 'coeur', layer: 'interface', module: '*', kind: 'entry', lines: 300, complexity: 0.5, features: {} });
+    for (let m = 0; m < modules; m++) for (const layer of couches) {
+      if (r() < 0.5) continue;
+      for (let i = 0, n = 1 + Math.floor(r() * 9); i < n; i++) elements.push({ id: `${m}/${layer}/${i}`, layer, module: 'm' + m, kind: 'functions', lines: Math.round(20 + r() * 900), complexity: r(), features: {} });
+    }
+    const L = layoutRadial({ layers: ['interface', ...couches], modules: [], links: [], elements });
+    assert.equal(conflits(L).paires, 0, `graine ${seed}`);
+    for (const g of L.rings) {
+      const tour = g.secteurs.reduce((a, s) => a + s.t1 - s.t0, 0);
+      assert.ok(Math.abs(tour - Math.PI * 2) < 1e-6, `graine ${seed} : ${g.layer} couvre ${(tour * 57.3).toFixed(0)}°`);
+    }
+  }
+});
+
 // Avant le 23/12/2026, « vue=proche » visait presque le centre : le cœur prenait plus de la moitié de l'écran.
 test('vue rapprochée : vise un quartier bâti, le cœur derrière lui', () => {
   const petit = { ...modeleLarge(1), links: [] };

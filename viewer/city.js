@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { Builder, buildCore, buildElement, substrate, seeded } from './kit.js';
 import { creerPoseur } from './annexes.js';
+import { boxUV } from './primitives.js';
 import { LINK_COLOR } from './materials.js';
 import { layoutRadial } from './layout.js';
 
@@ -42,6 +43,25 @@ function composants(M, ville, poses) {
       ville.add(mesh);
     }
   });
+}
+
+// Centre d'un projet sans interface : un socle éteint à la place du processeur. Une tranche de silicium
+// gravée de puces plates, sans lumière vive ni relief de bâtiment, et hors des cibles de sélection :
+// elle dit « pas de page d'entrée » sans inventer d'élément. Jusqu'au 23/12/2026, c'était un trou noir.
+function socleEteint(sol, M, R) {
+  const plateau = R - 0.9, haut = 0.5;
+  sol.lathe(M.gunmetal(), [[plateau, 0], [plateau, haut], [plateau + 0.2, haut + 0.14], [R - 0.2, haut + 0.14], [R, haut], [R, 0]], 0, 0, 0, 120);
+  const disque = new THREE.CylinderGeometry(plateau, plateau, haut, 120);
+  sol.add(M.circuit(), boxUV(disque.translate(0, haut / 2, 0), 1)); // gravure à l'échelle des plaques
+  // Le pas suit le rayon : le nombre de puces reste borné sur un grand centre.
+  const pas = Math.max(1.25, R / 8), cote = pas * 0.84, n = Math.ceil(R / pas);
+  for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+    const x = i * pas, z = j * pas;
+    if (Math.hypot(Math.abs(x) + cote / 2, Math.abs(z) + cote / 2) > plateau - 0.4) continue;
+    sol.slab(M.metal(), cote, 0.06, cote, x, haut, z);
+    sol.slab(M.gunmetal(), cote * 0.86, 0.03, cote * 0.86, x, haut + 0.06, z);
+    sol.slab(M.deep(), cote * 0.4, 0.03, cote * 0.4, x + ((i + j) % 2 ? 1 : -1) * cote * 0.16, haut + 0.09, z);
+  }
 }
 
 export function buildCity(model, M) {
@@ -135,6 +155,7 @@ export function buildCity(model, M) {
       ground.slab(M.light('#ff9c34', 0.95), 1.9, 0.04, 0.22, x, 0.86, z, t);
     }
   }
+  if (!L.core) socleEteint(ground, M, L.R0);
   // Plaques des quartiers (une par couche et par module).
   for (const g of L.rings) for (const s of g.secteurs) {
     if (!L.placed.some((p) => p.e.layer === g.layer && p.e.module === s.module)) continue;
