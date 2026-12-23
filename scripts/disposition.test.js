@@ -144,7 +144,7 @@ test('un petit projet ne laisse aucun trou dans ses anneaux', () => {
       for (let i = 0, n = 1 + Math.floor(r() * 9); i < n; i++) elements.push({ id: `${m}/${layer}/${i}`, layer, module: 'm' + m, kind: 'functions', lines: Math.round(20 + r() * 900), complexity: r(), features: {} });
     }
     const L = layoutRadial({ layers: ['interface', ...couches], modules: [], links: [], elements });
-    assert.equal(conflits(L).paires, 0, `graine ${seed}`);
+    assert.deepEqual(conflits(L), { paires: 0, sortis: [] }, `graine ${seed}`);
     for (const g of L.rings) {
       const tour = g.secteurs.reduce((a, s) => a + s.t1 - s.t0, 0);
       assert.ok(Math.abs(tour - Math.PI * 2) < 1e-6, `graine ${seed} : ${g.layer} couvre ${(tour * 57.3).toFixed(0)}°`);

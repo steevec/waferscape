@@ -71,7 +71,10 @@ function remplirQuartier(rangees, g, sec, avenue, pad) {
     const pas = libre / ligne.length;
     let u = (avenue + pas) / 2;
     for (const p of ligne) {
-      p.r = (debut + fin) / 2;
+      // Centré dans la rangée, sauf si ses coins extérieurs sortaient de l'anneau : `coteMax` les fait
+      // tenir pour un bâtiment posé au bord intérieur, et le centrage les poussait sur la route (jusqu'à
+      // 0,26 unité, 137 petits projets tirés au hasard sur 2 000, le 23/12/2026).
+      p.r = Math.min((debut + fin) / 2, Math.sqrt(g.Rb ** 2 - (p.s / 2) ** 2) - p.s / 2 - 1e-9);
       p.theta = sec.t0 + (u + p.s / 2) / r;
       u += p.s + pas;
     }
