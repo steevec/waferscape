@@ -290,6 +290,22 @@ const ouvrir = async () => { await api.get('/api/x'); };
   assert.equal(v.branchements, 1);
 });
 
+test('Svelte : un événement par attribut, y compris les raccourcis de Svelte 5', () => {
+  for (const attr of ['onclick={f}', 'onclick={() => n++}', '{onclick}', 'onclick="{f}"', 'on:click={f}']) {
+    assert.equal(extraire('svelte', `<button ${attr}>`).evenements, 1, attr);
+  }
+  const s = extraire('svelte', `<button onclick={() => n++}
+    onpointerdown = {f} {ontouchstart} ondragover={f} onkeyup={f} on:click={onclick} />`);
+  assert.equal(s.evenements, 6);
+  assert.equal(extraire('vue', '<button onclick={f} {onclick} />').evenements, 0);
+});
+
+test('Svelte : ignorer les propriétés ordinaires, les valeurs et le texte', () => {
+  const s = extraire('svelte', `<Bouton data-onclick={f} data-onclick="f" once={f} once="oui"
+    action = {onclick} title="touche {onclick}">{onclick} ou {onkeyup}</Bouton>`);
+  assert.equal(s.evenements, 0);
+});
+
 test('Composant : « src » d un <script>, d un <style> ou d un <template>', () => {
   const v = extraire('vue', `<!-- <script src="./vieux.ts"></script> -->
 <template src="./t.html"></template>

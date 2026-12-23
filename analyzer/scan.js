@@ -793,6 +793,50 @@ function sourcesDeComposant(texte) {
   return sources;
 }
 
+// Svelte 5 : seules les propriétés correspondant à un événement sont des écouteurs (« once » ne l'est pas).
+const EVENEMENTS_SVELTE = new Set((
+  'click dblclick auxclick contextmenu change beforeinput input submit reset invalid select selectstart selectionchange ' +
+  'keydown keypress keyup load error focus blur focusin focusout scroll scrollend resize wheel copy cut paste ' +
+  'compositionstart compositionupdate compositionend cancel close toggle beforetoggle fullscreenchange fullscreenerror ' +
+  'play playing pause ended timeupdate volumechange canplay canplaythrough seeking seeked loadeddata loadedmetadata ' +
+  'abort durationchange emptied loadstart progress ratechange stalled suspend waiting ' +
+  'mousedown mouseup mousemove mouseenter mouseleave mouseover mouseout ' +
+  'pointerdown pointerup pointermove pointerenter pointerleave pointerover pointerout pointercancel gotpointercapture lostpointercapture ' +
+  'touchstart touchmove touchend touchcancel drag dragstart dragend dragenter dragleave dragover drop ' +
+  'animationstart animationend animationiteration animationcancel transitionstart transitionend transitionrun transitioncancel'
+).split(' '));
+
+function compterEvenementsSvelte(t) {
+  const balise = /<[a-z][\w:.-]*/gi;
+  const attribut = /(?:(on:[a-z][\w-]*)\s*=|on([a-z]+)\s*=\s*(?=[{"'])|\{\s*on([a-z]+)\s*\})/iy;
+  let n = 0;
+  while (balise.exec(t)) {
+    // Ignorer le contenu des valeurs, notamment le « > » des flèches et les {onclick} après « = ».
+    let i = balise.lastIndex, profondeur = 0;
+    while (i < t.length) {
+      const c = t[i];
+      if (c === '"' || c === "'" || (profondeur && c === '`')) { i = finChaine(t, i, c); continue; }
+      if (c === '{') profondeur++;
+      else if (profondeur) { if (c === '}') profondeur--; }
+      else if (c === '>') break;
+      else if (c === '=') { i++; while (/\s/.test(t[i])) i++; continue; }
+      else if (/\s/.test(c)) {
+        while (/\s/.test(t[i])) i++;
+        attribut.lastIndex = i;
+        const r = attribut.exec(t);
+        if (r) {
+          const nom = (r[2] || r[3] || '').toLowerCase();
+          if (r[1] || EVENEMENTS_SVELTE.has(nom) || EVENEMENTS_SVELTE.has(nom.replace(/capture$/, ''))) n++;
+        }
+        continue;
+      }
+      i++;
+    }
+    balise.lastIndex = i + 1;
+  }
+  return n;
+}
+
 // Composant à fichier unique (.vue, .svelte) : le script est lu comme du JS, le gabarit compte
 // ses liaisons d'événement et ses directives.
 function extraireComposant(texte, langue) {
@@ -808,7 +852,9 @@ function extraireComposant(texte, langue) {
   const imports = [...sources.script, ...sources.template];
   if (imports.length) e.imports = [...new Set([...(e.imports || []), ...imports])];
   e.lang = langue; e.lignes = compterLignes(texte); e.composant = 1;
-  e.evenements = (e.evenements || 0) + compter(langue === 'vue' ? /@[a-z][\w:.-]*\s*=|\bv-on:[\w-]+\s*=|\bon[a-z]+\s*=\s*["']/gi : /(?<![\w:])on:[a-z][\w-]*\s*=|\bon[a-z]+\s*=\s*["']/gi, gabarit);
+  e.evenements = (e.evenements || 0) + (langue === 'vue'
+    ? compter(/@[a-z][\w:.-]*\s*=|\bv-on:[\w-]+\s*=|\bon[a-z]+\s*=\s*["']/gi, gabarit)
+    : compterEvenementsSvelte(gabarit));
   e.branchements = (e.branchements || 0) + compter(/\bv-(?:if|for|else-if|show)\b|\{#(?:if|each|await)\b/g, gabarit);
   return e;
 }
