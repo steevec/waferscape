@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { SILHOUETTES, choisirSilhouette, gardePiece } from '../viewer/silhouettes.js';
+import { REPERES, SILHOUETTES, choisirSilhouette, gardePiece } from '../viewer/silhouettes.js';
 import { buildElement } from '../viewer/kit.js';
 
 const TRIANGLES_MAX = 12000;
@@ -45,6 +45,22 @@ for (const kind of Object.keys(SILHOUETTES)) {
           assert.ok(triangles <= TRIANGLES_MAX, `${cas} : ${triangles} triangles`);
         }
       }
+    }
+  });
+}
+
+for (const [kind, [trait, seuil, forme]] of Object.entries(REPERES)) {
+  test(`${kind} : le repère dépend de ${trait}, même avec les pièces 3D`, () => {
+    const fichier = (id, n) => element(kind, id, { features: { [trait]: n } });
+    assert.notEqual(choisirSilhouette(fichier('a', seuil - 1)), forme);
+    for (const [id, n] of [['a', seuil], ['b', 90]]) {
+      const e = fichier(id, n);
+      assert.equal(choisirSilhouette(e), forme);
+      assert.equal(gardePiece(e), false);
+      const { triangles, boite } = mesurer(buildElement(matieres(), e, 3));
+      assert.ok(triangles <= TRIANGLES_MAX);
+      assert.ok(boite.min.y >= -0.01 && boite.min.y < 0.01);
+      assert.ok(Math.max(-boite.min.x, -boite.min.z, boite.max.x, boite.max.z) <= 1.83);
     }
   });
 }

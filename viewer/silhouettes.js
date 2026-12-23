@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { ACCENT } from './materials.js';
 import { seeded } from './primitives.js';
+import { texte } from './langue.js';
 
 const entre = (v, a, b) => Math.min(b, Math.max(a, v));
 const TAU = Math.PI * 2;
@@ -489,6 +490,140 @@ function bassin(b, M, e, s, r) {
   b.ring(M.ceramic(a), Rc, 0.06, 0, y + 0.03, 0, 48);
 }
 
+// Les repères structurels priment sur le tirage et les modèles 3D. Le même seuil
+// pilote le dessin et l'explication au survol de la légende.
+export const REPERES = {
+  class: ['methods', 12, fleche, texte('Spiral spire · methods', 'Flèche en spirale · méthodes')],
+  table: ['foreignKeys', 2, relais, texte('Orbital disks · foreign keys', 'Disques orbitaux · clés étrangères')],
+  component: ['events', 6, lotus, texte('Crystal lotus · events', 'Lotus de cristal · événements')],
+  routes: ['routes', 8, arche, texte('Jump gate · routes', 'Porte de saut · routes')],
+  test: ['tests', 20, silos, texte('Energy silos · tests', 'Silos énergétiques · tests')],
+  functions: ['functions', 10, fusion, texte('Fusion reactor · functions', 'Réacteur à fusion · fonctions')],
+};
+
+function repere(e) {
+  const regle = REPERES[e.kind];
+  return regle && e.features?.[regle[0]] >= regle[1] ? regle[2] : null;
+}
+
+// Embase commune et couronne d'énergie, en unités de la parcelle.
+function embase(b, M, e, s, o) {
+  const a = couleur(e), y = socleBlanc(b, M, a, s);
+  prisme(b, M.metal(), s * 0.47, s * 0.09, 0, y, 0, 12);
+  b.ring(M.light(a, 1.4), s * 0.39, s * 0.014, 0, y + s * 0.09, 0, 32);
+  // Le centre reste libre pour les pièces en suspension. Les annexes de toit
+  // (cheminées, pylônes et climatisation) occupent les quatre angles du socle.
+  for (const dx of [-1, 1]) for (const dz of [-1, 1]) {
+    if (!M.toit.length) break;
+    const x = dx * s * 0.405, z = dz * s * 0.405;
+    b.slab(M.metal(), s * 0.18, s * 0.08, s * 0.18, x, y, z);
+    o.toit(0, s * 0.18, s * 0.18, { x, y: y + s * 0.08, z, k: Math.min(1, s * 0.16) });
+  }
+  return y + s * 0.09;
+}
+
+function fleche(b, M, e, s, r, o) {
+  const y = embase(b, M, e, s, o), n = nombre(e.features.methods, 12, 2, 6, 14);
+  const h = s * (1.1 + n * 0.06), feu = M.light(couleur(e), 1.7);
+  b.cyl(M.gunmetal(), s * 0.025, s * 0.19, h, 0, y, 0, 8);
+  for (let i = 0; i < 4; i++) {
+    const t = i * TAU / 4;
+    b.cyl(feu, s * 0.012, s * 0.025, h, s * 0.14 * Math.cos(t), y, s * 0.14 * Math.sin(t), 6);
+  }
+  for (let i = 0; i < n; i++) {
+    const t = i * TAU / 8, x = s * 0.3 * Math.cos(t), z = -s * 0.3 * Math.sin(t), v = y + h * (0.09 + 0.8 * i / n);
+    b.slab(M.metal(), s * 0.42, s * 0.035, s * 0.22, x * 0.8, v, z * 0.8, t);
+    b.slab(feu, s * 0.26, s * 0.014, s * 0.19, x, v + s * 0.035, z, t);
+    b.slab(M.ceramic(), s * 0.22, s * 0.02, s * 0.15, x, v + s * 0.049, z, t);
+    b.slab(M.dark(), s * 0.17, s * 0.01, s * 0.11, x, v + s * 0.069, z, t);
+  }
+}
+
+function relais(b, M, e, s, r, o) {
+  const y = embase(b, M, e, s, o), n = nombre(e.features.columns, 12, 4, 3, 7);
+  const feu = M.light(couleur(e), 1.6), k = Math.min(8, e.features.foreignKeys);
+  b.cyl(feu, s * 0.03, s * 0.06, s * (0.26 * n + 0.1), 0, y, 0, 12);
+  for (let i = 0; i < n; i++) {
+    const v = y + s * (0.17 + i * 0.26), R = s * (0.29 + 0.045 * (i % 2));
+    b.cyl(M.gunmetal(), R, R * 0.9, s * 0.09, 0, v, 0, 32);
+    b.ring(feu, R, s * 0.016, 0, v + s * 0.06, 0, 32);
+    b.cyl(M.ceramic(), R, R, s * 0.027, 0, v + s * 0.09, 0, 32);
+    b.ring(M.metal(), R * 0.72, s * 0.02, 0, v + s * 0.12, 0, 32);
+    b.cyl(M.dark(), R * 0.66, R * 0.66, s * 0.015, 0, v + s * 0.12, 0, 24);
+    for (let j = 0; j < 12; j++) {
+      const t = TAU * j / 12;
+      b.slab(M.metal(), s * 0.045, s * 0.09, s * 0.032, R * Math.cos(t), v, -R * Math.sin(t), t);
+    }
+  }
+  for (let i = 0; i < k; i++) {
+    const t = TAU * i / k, x = s * 0.433 * Math.cos(t), z = -s * 0.433 * Math.sin(t), v = y + s * (0.22 + 0.26 * (i % n));
+    b.slab(feu, s * 0.17, s * 0.014, s * 0.014, x * 0.82, v, z * 0.82, t);
+    prisme(b, M.metal(), s * 0.065, s * 0.15, x, v - s * 0.07, z);
+    b.cyl(feu, s * 0.045, s * 0.045, s * 0.035, x, v + s * 0.08, z, 6);
+  }
+  o.contacts(0.06);
+}
+
+function lotus(b, M, e, s, r, o) {
+  const y = embase(b, M, e, s, o), n = nombre(e.features.events, 6, 2, 4, 10), feu = M.light(couleur(e), 0.64);
+  for (let i = 0; i < n; i++) {
+    const t = TAU * i / n, h = s * (i % 2 ? 0.62 : 0.84);
+    const x = s * 0.31 * Math.cos(t), z = -s * 0.31 * Math.sin(t);
+    for (const [mat, largeur, epaisseur] of [[M.ceramic(), 0.145, 0.046], [feu, 0.115, 0.055], [M.glass(), 0.095, 0.065]]) {
+      const g = new THREE.OctahedronGeometry(1).scale(s * epaisseur, h / 2, s * largeur);
+      g.rotateZ(-0.41).rotateY(t);
+      b.add(mat, g, x, y + h * 0.46, z);
+    }
+  }
+  b.cyl(feu, s * 0.012, s * 0.09, s * 0.63, 0, y, 0, 8);
+  b.add(feu, new THREE.OctahedronGeometry(s * 0.16).scale(1, 1.6, 1), 0, y + s * 0.87, 0);
+  b.ring(M.chrome(), s * 0.2, s * 0.014, 0, y + s * 0.87, 0, 32);
+}
+
+function arche(b, M, e, s, r, o) {
+  const y = embase(b, M, e, s, o), v = y + s * 0.51, n = nombre(e.features.routes, 8, 1, 8, 24);
+  const feu = M.light(couleur(e), 1.9);
+  for (const signe of [-1, 1]) b.cyl(M.ceramic(), s * 0.055, s * 0.14, s * 0.48, 0, y, signe * s * 0.36, 6);
+  for (const [mat, R, tube] of [[M.metal(), 0.4, 0.075], [feu, 0.32, 0.018], [feu, 0.13, 0.009]]) {
+    b.add(mat, new THREE.TorusGeometry(R * s, tube * s, 8, 48), 0, v, 0, 0, Math.PI / 2);
+  }
+  for (let i = 0; i < n; i++) {
+    const t = TAU * i / n;
+    b.add(M.ceramic(), new THREE.TorusGeometry(s * 0.41, s * 0.082, 6, 5, TAU * 0.8 / n), 0, v, 0, t, Math.PI / 2);
+    b.add(feu, new THREE.BoxGeometry(s * 0.03, s * 0.19, s * 0.012), 0, v + s * 0.225 * Math.cos(t), s * 0.225 * Math.sin(t), t);
+  }
+}
+
+function silos(b, M, e, s, r, o) {
+  const y = embase(b, M, e, s, o), n = nombre(e.features.tests, 20, 5, 4, 9);
+  for (let i = 0; i <= n; i++) {
+    const t = TAU * i / n, R = i ? s * 0.116 : s * 0.18, h = s * (i ? 0.4 + (i % 3) * 0.18 : 1.12);
+    const x = i ? s * 0.35 * Math.cos(t) : 0, z = i ? s * 0.35 * Math.sin(t) : 0;
+    prisme(b, M.gunmetal(), R, h * 0.6, x, y, z);
+    b.cyl(M.light(couleur(e), 1.2), R * 0.56, R * 0.56, h * 0.4, x, y + h * 0.6, z, 6);
+    for (const f of [0.55, 1]) prisme(b, M.ceramic(), R, s * 0.05, x, y + h * f, z);
+    b.cyl(M.dark(), R * 0.72, R * 0.72, s * 0.01, x, y + h + s * 0.05, z, 6);
+  }
+}
+
+function fusion(b, M, e, s, r, o) {
+  const y = embase(b, M, e, s, o), v = y + s * 0.61, feu = M.light(couleur(e), 0.88);
+  const n = nombre(e.features.functions, 10, 4, 3, 8);
+  b.cyl(feu, s * 0.035, s * 0.07, s * 0.61, 0, y, 0, 12);
+  b.add(feu, new THREE.IcosahedronGeometry(s * 0.18, 1), 0, v, 0);
+  b.add(M.gunmetal(), new THREE.IcosahedronGeometry(s * 0.204, 0), 0, v, 0);
+  for (const signe of [-1, 1]) {
+    for (const [mat, R, tube] of [[M.metal(), 0.46, 0.038], [feu, 0.412, 0.012]]) {
+      b.add(mat, new THREE.TorusGeometry(s * R, s * tube, 8, 48), 0, v, 0, Math.PI / 2 + signe * 0.68);
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const t = TAU * i / n, x = s * 0.42 * Math.cos(t), z = s * 0.42 * Math.sin(t);
+    b.cyl(M.metal(), s * 0.035, s * 0.08, s * 0.29, x, y, z, 6);
+    b.cyl(feu, s * 0.018, s * 0.035, s * 0.07, x, y + s * 0.29, z, 6);
+  }
+}
+
 // null : le bâtiment d'origine du genre (kit.js), qui garde sa part du tirage.
 export const SILHOUETTES = {
   class: [null, gradins, jumelles, orgues],
@@ -504,6 +639,8 @@ export const SILHOUETTES = {
 
 // Silhouette d'un élément, tirée de son identifiant ; null : bâtiment d'origine du genre.
 export function choisirSilhouette(e) {
+  const forme = repere(e);
+  if (forme) return forme;
   const liste = SILHOUETTES[e.kind];
   return liste ? liste[Math.floor(seeded(e.id + ':silhouette')() * liste.length)] : null;
 }
@@ -511,5 +648,6 @@ export function choisirSilhouette(e) {
 // Vrai si l'élément garde sa pièce 3D quand elle existe. Sinon il prend sa silhouette : trois bâtiments
 // sur huit, tirés de l'identifiant (une moitié, moins ceux dont la silhouette est celle d'origine).
 export function gardePiece(e) {
+  if (repere(e)) return false;
   return !choisirSilhouette(e) || seeded(e.id + ':piece')() < 0.5;
 }

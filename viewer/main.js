@@ -17,6 +17,7 @@ import { NOMS, NOMS_LIEN, lignesDe, liensDe, membresDe, traitsDe } from './fiche
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { buildCity } from './city.js';
+import { REPERES } from './silhouettes.js';
 import { loadParts } from './parts.js';
 import { profile } from './variants.js';
 
@@ -212,6 +213,10 @@ for (const [genre, nom] of Object.entries(NOMS)) {
   b.type = 'button'; b.className = 'genre'; b.dataset.genre = genre; b.setAttribute('aria-pressed', 'false');
   trait.style.background = trait.style.color = ACCENT[genre];
   libelle.textContent = nom; nombre.textContent = effectifs.get(genre).toLocaleString(langue);
+  if (REPERES[genre]) {
+    const [, seuil, , description] = REPERES[genre];
+    b.title = description + ' ≥ ' + seuil;
+  }
   b.append(trait, libelle, nombre); genres.append(b);
 }
 const aideLegende = document.createElement('p'); aideLegende.className = 'aide';
