@@ -54,6 +54,24 @@ export function laravel(e, m, code, fermeture) {
   }
 }
 
+// Seules les virgules au niveau de l'appel séparent les options. Les chaînes et
+// commentaires sont masqués dans m, mais les noms entre guillemets restent dans code.
+function relationDjango(m, code, debut) {
+  let profondeur = 0, argument = debut, nom;
+  for (let i = debut; i < m.length; i++) {
+    const c = m[i];
+    if (!profondeur && (c === ',' || c === ')')) {
+      const valeur = code.slice(argument, i);
+      const cible = /^\s*(?:(to\s*=)\s*)?(?:(['"])([\w.]+)\2|([a-zA-Z_]\w*(?:\.\w+)*))\s*$/.exec(valeur);
+      if (cible && (argument === debut || cible[1])) nom = cible[3] || cible[4];
+      if (c === ')') return { nom, fin: i };
+      argument = i + 1;
+    } else if ('([{'.includes(c)) profondeur++;
+    else if (')]}'.includes(c)) profondeur--;
+  }
+  return { fin: m.length };
+}
+
 // Un modèle peut viser un autre fichier. On garde le nom Django dans le cache et on
 // applique les db_table de tout le projet lors de la construction du modèle.
 export function django(e, m, code, chemin) {
@@ -61,6 +79,7 @@ export function django(e, m, code, chemin) {
   const dossiers = chemin.split('/').slice(0, -1);
   if (dossiers.at(-1) === 'models') dossiers.pop();
   const app = dossiers.at(-1) || 'app';
+  let finRelation = -1;
   let classe, retrait, meta, abstraite, table, colonnes, cibles;
   function terminer() {
     if (classe && !abstraite) {
@@ -72,6 +91,7 @@ export function django(e, m, code, chemin) {
     classe = null;
   }
   for (const ligne of m.matchAll(/^[ \t]*(\S[^\n]*)/gm)) {
+    if (ligne.index <= finRelation) continue;
     const s = ligne[1], n = ligne[0].length - s.length;
     let pos = ligne.index + n, corps = s;
     if (!n) {
@@ -94,10 +114,9 @@ export function django(e, m, code, chemin) {
       if (!champ || champ[1] === 'ManyToManyField') continue;
       colonnes++;
       if (champ[1] === 'ForeignKey' || champ[1] === 'OneToOneField') {
-        const arg = code.slice(pos + champ[0].length);
-        const cible = /^\s*(?:to\s*=\s*)?(?:['"]([\w.]+)['"]|([\w.]+))/.exec(arg);
-        if (!cible) continue;
-        const nom = cible[1] || cible[2];
+        const { nom, fin } = relationDjango(m, code, pos + champ[0].length);
+        finRelation = fin;
+        if (!nom) continue;
         cibles.push(nom.includes('.') ? nom.replace('.', '_') : app + '_' + (nom === 'self' ? classe : nom));
       }
     }

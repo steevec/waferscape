@@ -12,6 +12,7 @@ import { analyser, ErreurDossier } from '../analyzer/analyze.js';
 import { classer, moduleDe, MODULE_RACINE } from '../analyzer/classer.js';
 import { ErreurConfig } from '../analyzer/config.js';
 import { analysePour } from '../analyzer/model.js';
+import { extraire } from '../analyzer/scan.js';
 import { layoutRadial } from '../viewer/layout.js';
 
 // Écrit `arbre` (chemin relatif -> contenu) dans un dossier temporaire neuf, rendu puis effacé en fin de test.
@@ -167,6 +168,34 @@ class Achat(models.Model):
   const suite = analyser(racine);
   assert.ok(suite.analysis.cache.reused > 0);
   assert.deepEqual(ciblesFk(suite, 'Ventes'), ['app_client', 'geo_adresse']);
+});
+
+test('Django : to après on_delete, sans confondre les options avec des modèles', (t) => {
+  const vente = `class Vente(models.Model):
+    client = models.ForeignKey(
+        on_delete=models.SET(choisir(1, to="Faux")),
+        limit_choices_to={"nom__in": ["a", "b"]},
+        help_text="), to='Faux'",  # to="Faux"
+        to="geo.Client",
+    )
+    origine = models.OneToOneField(
+        on_delete=models.CASCADE, to = 'self')
+    inconnu = models.ForeignKey(on_delete=models.CASCADE)
+    externe = models.OneToOneField(on_delete=models.CASCADE, to=choisir())`;
+  assert.deepEqual(extraire('py', vente, 'app/models.py').fks, [
+    ['app_vente', 'geo_client'], ['app_vente', 'app_vente'],
+  ]);
+  const racine = projet(t, {
+    'app/models.py': vente,
+    'geo/models.py': 'class Client(models.Model): pass',
+  });
+  assert.deepEqual(ciblesFk(analyser(racine), 'app_vente'), ['geo_client']);
+  ecrire(racine, { 'geo/models.py': `class Client(models.Model):
+    class Meta:
+        db_table = "clients"` });
+  const suite = analyser(racine);
+  assert.deepEqual(suite.analysis.cache, { reused: 1, read: 1 });
+  assert.deepEqual(ciblesFk(suite, 'app_vente'), ['clients']);
 });
 
 test('Prisma : tables renommées, colonnes physiques et côté porteur de la relation', (t) => {
