@@ -1,6 +1,7 @@
 // Teste l'analyse de bout en bout sur de petits projets écrits pour l'occasion : couches, genres et
 // modules, tables, liens d'un fichier à l'autre, .waferscape.json, cache, et les promesses faites à la
 // visionneuse (identifiants uniques, aucun lien orphelin, tout élément placé).
+import './francais.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,6 +11,7 @@ import test from 'node:test';
 import { analyser, ErreurDossier } from '../analyzer/analyze.js';
 import { classer, moduleDe, MODULE_RACINE } from '../analyzer/classer.js';
 import { ErreurConfig } from '../analyzer/config.js';
+import { analysePour } from '../analyzer/model.js';
 import { layoutRadial } from '../viewer/layout.js';
 
 // Écrit `arbre` (chemin relatif -> contenu) dans un dossier temporaire neuf, rendu puis effacé en fin de test.
@@ -101,6 +103,143 @@ test('projet JS : tables nées du schéma, avec leurs colonnes et leur clé étr
   assert.ok(m.links.some((l) => l.kind === 'fk' && l.from === commandes.id && l.to === produits.id), 'clé étrangère commandes -> produits');
 });
 
+function ciblesFk(m, nom) {
+  const id = table(m, nom).id;
+  return m.links.filter((l) => l.kind === 'fk' && l.from === id)
+    .map((l) => m.elements.find((e) => e.id === l.to).name).sort();
+}
+
+test('Laravel : création, colonnes et contraintes explicites ou déduites', (t) => {
+  const chemin = 'database/migrations/1.php';
+  const m = analyser(projet(t, {
+    [chemin]: `<?php
+      // Schema::create('fantome', function ($t) {});
+      Schema::create("users", function (Blueprint $t) { $t->id(); });
+      Schema::create('categories', function ($t) { $t->string('nom')->unique(); });
+      Schema::create('ventes', function (Blueprint $table): void {
+        $table->id();
+        $table->foreignId('user_id')->constrained();
+        $table->foreignId('category_id')->nullable()->constrained();
+        $table->foreignId('autre')->constrained('adresses');
+        $table->unsignedBigInteger('ref');
+        $table->foreign('ref')->references('id')
+          ->on('produits')->cascadeOnDelete();
+        $table->timestamps();
+        $table->index('ref');
+        // $table->string('ignore');
+      });`,
+    's.sql': 'CREATE TABLE produits (id INT); CREATE TABLE adresses (id INT);',
+  }));
+  assert.equal(m.analysis.tables, 5);
+  assert.deepEqual(table(m, 'ventes').features, { columns: 7, foreignKeys: 4, rows: 0 });
+  assert.deepEqual(ciblesFk(m, 'ventes'), ['adresses', 'categories', 'produits', 'users']);
+  assert.deepEqual(liensDe(m, chemin), ['sql:categories', 'sql:users', 'sql:ventes']);
+});
+
+test('Django : modèles concrets, relations entre applications et db_table après relecture du cache', (t) => {
+  const racine = projet(t, {
+    'app/models.py': `class Base(models.Model):
+    class Meta:
+        abstract = True
+class Client(models.Model): nom = models.CharField()
+class Achat(models.Model):
+    client = models.ForeignKey(Client, on_delete=models.CASCADE)
+    adresse = models.OneToOneField(
+        'geo.Adresse', on_delete=models.CASCADE)
+    tags = models.ManyToManyField(Tag)
+    def exemple(self):
+        autre = models.TextField()
+    class Meta:
+        db_table = 'Ventes'`,
+    'geo/models/lieux.py': `class Adresse(models.Model):
+    rue = models.CharField()
+    class Meta:
+        db_table = "lieux"`,
+    'tests/models.py': 'class Exemple(models.Model): pass',
+    'autre.py': '"""class Fantome(models.Model): pass"""',
+  });
+  const m = analyser(racine);
+  assert.equal(m.analysis.tables, 3);
+  assert.equal(table(m, 'app_client').features.columns, 1);
+  assert.deepEqual(table(m, 'Ventes').features, { columns: 2, foreignKeys: 2, rows: 0 });
+  assert.deepEqual(ciblesFk(m, 'Ventes'), ['app_client', 'lieux']);
+  ecrire(racine, { 'geo/models/lieux.py': 'class Adresse(models.Model): pass' });
+  const suite = analyser(racine);
+  assert.ok(suite.analysis.cache.reused > 0);
+  assert.deepEqual(ciblesFk(suite, 'Ventes'), ['app_client', 'geo_adresse']);
+});
+
+test('Prisma : tables renommées, colonnes physiques et côté porteur de la relation', (t) => {
+  const chemin = 'prisma/schema.prisma';
+  const m = analyser(projet(t, {
+    [chemin]: `// model Faux { id Int @id }
+model Post {
+  id Int @id
+  userId Int
+  auteur User @relation(fields: [userId], references: [id])
+  titre String @default("@@map(faux)")
+  @@map("articles")
+}
+model User {
+  id Int @id
+  articles Post[]
+  @@map("Clients")
+}
+model Pays { id Int @id }`,
+    'tests/schema.prisma': 'model Exemple { id Int @id }',
+    'app.js': 'query("SELECT * FROM clients")',
+  }));
+  assert.equal(m.analysis.tables, 3);
+  assert.equal(genres(m)[chemin], 'database/model');
+  assert.equal(table(m, 'Pays').features.columns, 1);
+  assert.deepEqual(table(m, 'Clients').features, { columns: 1, foreignKeys: 0, rows: 0 });
+  assert.deepEqual(table(m, 'articles').features, { columns: 3, foreignKeys: 1, rows: 0 });
+  assert.deepEqual(ciblesFk(m, 'articles'), ['Clients']);
+  assert.deepEqual(liensDe(m, 'app.js'), ['sql:Clients']);
+});
+
+test('SQL : le schéma fixe la graphie et les liens ignorent la casse', (t) => {
+  const m = analyser(projet(t, {
+    'a.php': '<?php query("SELECT * FROM users"); query("INSERT INTO orders VALUES (1, 2)");',
+    's.sql': 'CREATE TABLE Users (id int, nom text); CREATE TABLE Orders (id int, user_id int, FOREIGN KEY (user_id) REFERENCES USERS(id));',
+  }));
+  assert.equal(m.analysis.tables, 2);
+  const commandes = table(m, 'Orders'), clients = table(m, 'Users');
+  assert.deepEqual(commandes.features, { columns: 2, foreignKeys: 1, rows: 0 });
+  assert.equal(commandes.path, 's.sql');
+  assert.deepEqual(liensDe(m, 'a.php'), ['sql:Orders', 'sql:Users']);
+  assert.ok(m.links.some((l) => l.kind === 'fk' && l.from === commandes.id && l.to === clients.id));
+});
+
+test('SQL : deux fichiers lecteurs suffisent malgré la casse, la première graphie reste', (t) => {
+  const m = analyser(projet(t, {
+    'a.sql': 'SELECT * FROM Clients;',
+    'b.sql': 'SELECT * FROM clients;',
+  }));
+  assert.equal(m.analysis.tables, 1);
+  assert.deepEqual(liensDe(m, 'a.sql'), ['sql:Clients']);
+  assert.deepEqual(liensDe(m, 'b.sql'), ['sql:Clients']);
+  assert.equal(m.analysis.limits, undefined);
+});
+
+test('SQL : le bilan signale une table lue par un seul fichier dans les deux langues', (t) => {
+  const m = analyser(projet(t, { 'a.sql': 'SELECT * FROM Clients; SELECT * FROM clients;' }));
+  assert.equal(m.analysis.tables, 0);
+  assert.deepEqual(m.analysis.limits, ['1 table lue une seule fois non dessinée.']);
+  assert.deepEqual(analysePour(m.analysis, 'en').limits, ['1 table read only once omitted.']);
+});
+
+test('SQL : DROP cite sans faire exister la table, TRUNCATE reste une écriture', (t) => {
+  const m = analyser(projet(t, {
+    'a.sql': 'DROP TABLE IF EXISTS anciens; DROP TABLE clients;',
+    'b.sql': 'DROP TABLE anciens; CREATE TABLE Clients (id int); TRUNCATE TABLE sessions;',
+  }));
+  assert.equal(table(m, 'anciens'), undefined);
+  assert.ok(table(m, 'sessions'));
+  assert.deepEqual(liensDe(m, 'a.sql'), ['sql:Clients']);
+  assert.equal(m.analysis.limits, undefined);
+});
+
 test('projet JS : liens d un fichier à l autre, par nature', (t) => {
   const m = analyser(projet(t, BOUTIQUE));
   assert.deepEqual(liensDe(m, 'index.html'), ['include:main.css', 'include:main.js']);
@@ -113,6 +252,26 @@ test('projet JS : liens d un fichier à l autre, par nature', (t) => {
   assert.equal(m.analysis.links, m.links.length);
 });
 
+for (const extension of ['html', 'php']) test(`page ${extension} : imports des scripts en ligne`, (t) => {
+  const page = 'pages/index.' + extension;
+  const m = analyser(projet(t, {
+    [page]: `<script type="module" src="./externe.js"></script>
+      <script type="module">
+        import { a, b } from './js/app.js';
+        ${extension === 'php' ? 'const id = <?= $id ?>;' : ''}
+        import '/js/site.js';
+      </script>
+      <script type="importmap">{"imports":{"app":"./ignore.js","autre":"import './ignore.js'"}}</script>
+      <script type=application/json>{"texte":"import './ignore.js'"}</script>`,
+    'pages/externe.js': 'export default 1;',
+    'pages/js/app.js': 'export const a = 1, b = 2;',
+    'public/js/site.js': 'export default 3;',
+    'pages/ignore.js': 'export default 4;',
+  }));
+  assert.deepEqual(liensDe(m, page), ['import:app.js', 'import:site.js', 'include:externe.js']);
+  assert.equal(m.links.find((l) => l.to === element(m, 'pages/js/app.js').id).refs, 2);
+});
+
 test('projet JS : nom, racine et clé du projet ; bilan de l analyse', (t) => {
   const racine = projet(t, BOUTIQUE);
   const m = analyser(racine);
@@ -121,6 +280,7 @@ test('projet JS : nom, racine et clé du projet ; bilan de l analyse', (t) => {
   assert.equal(m.project.key, racine.replace(/\\/g, '/').toLowerCase());
   assert.equal(m.analysis.files, 11);
   assert.equal(m.analysis.limits, undefined, 'rien à signaler sur un petit projet');
+  assert.equal(m.analysis.empty, undefined);
   assert.equal(typeof m.analysis.ms, 'number');
 });
 
@@ -170,6 +330,61 @@ test('projet PHP et Python : inclusions, alias d import, appels et routes', (t) 
   assert.deepEqual(liensDe(m, 'py/vues.py'), ['import:modeles.py']);
 });
 
+test('Python : chaque nom importé compte pour sa propre cible', (t) => {
+  const m = analyser(projet(t, {
+    'pkg/__init__.py': 'f = 1\ng = 2\n',
+    'pkg/a.py': 'x = 1\ny = 2\n',
+    'pkg/b.py': 'B = 1\n',
+    'pkg/c.py': 'C = 1\n',
+    'pkg/sous/__init__.py': 'S = 1\n',
+    'pkg/vide/__init__.py': '',
+    'absolu.py': 'from pkg import a, b, c\n',
+    'pkg/relatif.py': 'from . import (a as alias, b, c,)\n',
+    'mixte.py': 'from pkg import f, a, g, sous, vide\n',
+    'symboles.py': 'from pkg.a import x, y\n',
+    'espace/seul/__init__.py': 'S = 1\n',
+    'sans_parent.py': 'from espace import seul\n',
+    'src/librairie/__init__.py': '',
+    'src/librairie/un.py': 'A = 1\n',
+    'src/librairie/deux.py': 'B = 2\n',
+    'tests/usage.py': 'from librairie import un, deux, inconnu\n',
+  }));
+  const chemins = new Map(m.elements.map((e) => [e.id, e.path]));
+  const refs = (chemin) => m.links.filter((l) => chemins.get(l.from) === chemin && l.kind === 'import')
+    .map((l) => [chemins.get(l.to), l.refs]).sort();
+  const modules = [['pkg/a.py', 1], ['pkg/b.py', 1], ['pkg/c.py', 1]];
+  assert.deepEqual(refs('absolu.py'), modules);
+  assert.deepEqual(refs('pkg/relatif.py'), modules);
+  assert.deepEqual(refs('mixte.py'), [['pkg/__init__.py', 2], ['pkg/a.py', 1], ['pkg/sous/__init__.py', 1]]);
+  assert.deepEqual(refs('symboles.py'), [['pkg/a.py', 2]]);
+  assert.deepEqual(refs('sans_parent.py'), [['espace/seul/__init__.py', 1]]);
+  assert.deepEqual(refs('tests/usage.py'), [['src/librairie/deux.py', 1], ['src/librairie/un.py', 1]]);
+});
+
+// ---- Python en disposition « src/ » ------------------------------------------------------------------
+test('Python « src/ » : les paquets sont reliés depuis tests et scripts, monorepo compris', (t) => {
+  const m = analyser(projet(t, {
+    'src/pkg/__init__.py': '', // vide : absent de la ville, mais il fait de src/pkg un paquet.
+    'src/pkg/core.py': 'def f():\n    return 1\n',
+    'src/pkg/outils/logging.py': 'def g():\n    return 2\n',
+    'tests/test_core.py': 'from pkg.core import f\nimport logging\nimport outils.logging\n',
+    'scripts/run.py': 'import pkg.core\n',
+    'apps/a/src/commun/__init__.py': '',
+    'apps/a/src/commun/a.py': 'A = 1\n',
+    'apps/a/tests/test_a.py': 'from commun import a\n',
+    'apps/b/src/commun/__init__.py': '',
+    'apps/b/src/commun/a.py': 'A = 2\n',
+    'apps/b/tests/test_b.py': 'from commun import a\n',
+    'outils_divers/x.py': 'from commun import a\n', // deux candidats, aucun projet autour : pas de lien.
+  }));
+  const cibles = (chemin) => m.links.filter((l) => l.from === element(m, chemin).id).map((l) => m.elements.find((e) => e.id === l.to).path);
+  assert.deepEqual(cibles('tests/test_core.py'), ['src/pkg/core.py']);
+  assert.deepEqual(cibles('scripts/run.py'), ['src/pkg/core.py']);
+  assert.deepEqual(cibles('apps/a/tests/test_a.py'), ['apps/a/src/commun/a.py']);
+  assert.deepEqual(cibles('apps/b/tests/test_b.py'), ['apps/b/src/commun/a.py']);
+  assert.deepEqual(cibles('outils_divers/x.py'), []);
+});
+
 // ---- .waferscape.json -------------------------------------------------------------------------------
 
 test('.waferscape.json : exclusions et retouches de couche ou de genre', (t) => {
@@ -208,6 +423,7 @@ test('.waferscape.json fautif : la clé ou la valeur fautive est nommée', (t) =
     ['{"rules": [{"layer": "server"}]}', /règle 1 de « rules », « path » doit être un motif de chemin/],
     ['{\n  "name": "x",\n}', /n'est pas du JSON valide \(ligne 3, colonne 1\) : un nom de propriété \(entre guillemets\)/],
     ['{"name": ', /n'est pas du JSON valide \(ligne 1, colonne 10\) : le texte s'arrête avant la fin/],
+    ['{"exclude": ["app\\Api"]}',/n'est pas du JSON valide \(ligne 1, colonne \d+\) : « \\ » suivi de ce caractère/],
     ['{"name": "x" "exclude": []}', /\(ligne 1, colonne 14\) : une virgule ou une accolade fermante est attendue après cette valeur/],
     ['{"name" "x"}', /deux-points sont attendus après ce nom/],
     ['{"name": "x"} suite', /du texte suit la fin de l'objet/],
@@ -331,4 +547,62 @@ test('moduleDe : un dossier de langues est le module, au lieu d un secteur par l
   assert.equal(moduleDe('locales/en/a.js'), 'locales');
   // Les gabarits ne changent pas : ils se règlent par une règle « module » de .waferscape.json.
   assert.equal(moduleDe('app/Template/activity/events.php'), 'activity');
+});
+
+test('les alias de tsconfig.json sont lus malgré « /* » dans les chaînes, commentaires et virgules finales', (t) => {
+  const racine = projet(t, {
+    'tsconfig.json': '{\n  // alias\n  "compilerOptions": {\n    "paths": { "*": ["./types/*"], "@/*": ["./app/*"], }, /* fin */\n  },\n  "include": ["**/*.ts"]\n}\n',
+    'app/aide.ts': 'export const aide = 1;\n',
+    'app/main.ts': "import { aide } from '@/aide';\n",
+  });
+  assert.deepEqual(liensDe(analyser(racine, { cache: false }), 'app/main.ts'), ['import:aide.ts']);
+});
+
+test('les alias viennent aussi d\'un tsconfig étendu, lus depuis le fichier qui les déclare', (t) => {
+  const racine = projet(t, {
+    'tsconfig.json': '{"extends":["@tsconfig/node22","./config/base"]}',
+    'config/base.json': '{"compilerOptions":{"paths":{"#lib/*":["../lib/*"]}}}',
+    'jsconfig.json': '{"compilerOptions":{"paths":{"#lib/*":["./ailleurs/*"]}}}',
+    'lib/aide.ts': 'export const aide = 1;\n',
+    'main.ts': "import { aide } from '#lib/aide';\n",
+  });
+  assert.deepEqual(liensDe(analyser(racine, { cache: false }), 'main.ts'), ['import:aide.ts']);
+});
+
+test('les alias des tsconfig désignés par « references » sont lus, chaque paquet gardant les siens', (t) => {
+  const racine = projet(t, {
+    'tsconfig.json': '{"files":[],"references":[{"path":"./tsconfig.app.json"},{"path":"packages/a"},{"path":"./packages/b"},{"path":"../dehors"}]}',
+    'tsconfig.app.json': '{"compilerOptions":{"paths":{"@zz/*":["./src/*"]}}}',
+    'packages/a/tsconfig.json': '{"compilerOptions":{"paths":{"#/*":["./src/*"]}},"references":[{"path":"../../tsconfig.json"}]}',
+    'packages/b/tsconfig.json': '{"compilerOptions":{"paths":{"#/*":["./src/*"]}}}',
+    'src/util.ts': 'export const u = 1;\n',
+    'src/main.ts': "import { u } from '@zz/util';\nimport { v } from '@/util';\n",
+    'packages/a/src/aide.ts': 'export const aide = 1;\n',
+    'packages/a/src/seul.ts': 'export const seul = 1;\n',
+    'packages/b/src/aide.ts': 'export const aide = 2;\n',
+    'packages/b/src/main.ts': "import { aide } from '#/aide';\nimport { seul } from '#/seul';\n",
+  });
+  const modele = analyser(racine, { cache: false });
+  assert.deepEqual(liensDe(modele, 'src/main.ts'), ['import:util.ts']);
+  const b = modele.elements.find((e) => e.path === 'packages/b/src/main.ts');
+  const cibles = modele.links.filter((l) => l.from === b.id).map((l) => modele.elements.find((e) => e.id === l.to).path);
+  assert.deepEqual(cibles, ['packages/b/src/aide.ts']);
+});
+
+test('« $lib » de SvelteKit désigne le src/lib de l application, sans configuration', (t) => {
+  const racine = projet(t, {
+    'src/routes/+page.svelte': "<script>\n  import B from '$lib/B.svelte';\n</script>\n<B />\n",
+    'src/lib/B.svelte': '<p>b</p>\n',
+    'apps/web/src/routes/+page.svelte': "<script>\n  import C from '$lib/C.svelte';\n</script>\n<C />\n",
+    'apps/web/src/lib/C.svelte': '<p>c</p>\n',
+  });
+  const modele = analyser(racine, { cache: false });
+  assert.deepEqual(liensDe(modele, 'src/routes/+page.svelte'), ['import:B.svelte']);
+  assert.deepEqual(liensDe(modele, 'apps/web/src/routes/+page.svelte'), ['import:C.svelte']);
+});
+
+test('dossier sans fichier lisible : le modèle le dit et nomme les extensions lues', (t) => {
+  const m = analyser(projet(t, { 'LISEZ.md': '# Lisez-moi\n', 'main.go': 'package main\n' }), { cache: false });
+  assert.equal(m.elements.length, 0);
+  assert.match(m.analysis.empty, /^Rien à dessiner .*\.php, .*\.py, /);
 });

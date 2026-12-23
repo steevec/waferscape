@@ -72,21 +72,18 @@ Le serveur cherche d’abord `viewer/models/<nom>.glb`, puis
 génération. Sans variante exploitable, le modèle générique reste disponible,
 puis la géométrie procédurale. Les pièces ne sont pas incluses dans Git.
 
-Deux rôles sans pièce propre ont reçu leur règle le 17/12/2026, en attente
-de leur modèle :
+Deux rôles couvrent les fichiers les plus fréquents des vrais projets (sur dix
+d’entre eux, 33 165 fichiers sans fonction et 3 728 classes simples) :
 
-| Pièce | Élément représenté | Mesure déterminante |
-|---|---|---|
-| `functions_script` | Fichier de fonctions sans aucune : gabarit, script, configuration | `functions` à 0 |
-| `class_plain` | Classe simple, sans SQL ni appel externe | moins de 12 méthodes |
+| Pièce | Élément représenté | Mesure déterminante | Modèle produit le 18/12/2026 |
+|---|---|---|---|
+| `functions_script` | Fichier de fonctions sans aucune : gabarit, script, configuration | `functions` à 0 | cartouche basse, 11 918 faces |
+| `class_plain` | Classe simple, sans SQL ni appel externe | moins de 12 méthodes | boîtier à couvercle bombé, 19 228 faces |
 
-Ce sont les deux les plus fréquents des vrais projets : sur dix d’entre eux,
-33 165 fichiers sans fonction et 3 728 classes simples. En attendant leur
-modèle, le premier garde son bâtiment procédural et la seconde le radiateur
-de `class.glb` (78 763 triangles, la pièce la plus lourde). Le jour où leur
-GLB arrive dans `assets-src/variantes/`, la ville le prend toute seule, sans
-autre changement. L’entrée du projet (le cœur du wafer) n’a pas de pièce :
-c’est un disque dont la taille suit le projet, il reste procédural.
+Sans ces deux GLB, le premier garde son bâtiment procédural et la seconde le
+radiateur de `class.glb` (78 763 triangles, la pièce la plus lourde). L’entrée
+du projet (le cœur du wafer) n’a pas de pièce : c’est un disque dont la taille
+suit le projet, il reste procédural.
 
 Sur le bord de chaque secteur, une barre bleue représente un lien entrant
 et une barre ambre un lien sortant entre modules, jusqu’à huit par sens.

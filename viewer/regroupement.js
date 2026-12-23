@@ -1,3 +1,5 @@
+import { texte } from './langue.js';
+
 // Regroupement des gros projets : au-delà de SEUIL éléments, la visionneuse ne dessine plus un
 // bâtiment par fichier mais des bâtiments qui en rassemblent plusieurs (décision de Steeve du
 // 16/12/2026 : un gros projet doit montrer des éléments plus imposants et rester lisible).
@@ -28,7 +30,7 @@ export const SEUIL = 400;
 // pour 709 fichiers sur 2 804 dans « autres modules » (611 à 40). Kanboard : 189 à 40, 170 à 30.
 export const MODULES_MAX = 30;
 export const BATIMENTS_MAX = 300;
-export const AUTRES = 'autres modules';
+export const AUTRES = texte('other modules', 'autres modules');
 
 const cheminDe = (e) => String(e.path || e.name || e.id || '');
 // Dossier commun à des chemins (sans le nom de fichier), '' s'il n'y en a pas.
@@ -47,7 +49,7 @@ export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, bati
   const autres = valides.filter((e) => e !== core);
 
   // 1. Secteurs : les modules les plus fournis gardent le leur, les autres partagent AUTRES.
-  const moduleDe = (e) => e.module || 'sans module';
+  const moduleDe = (e) => e.module || texte('no module', 'sans module');
   const comptes = new Map();
   for (const e of autres) comptes.set(moduleDe(e), (comptes.get(moduleDe(e)) || 0) + 1);
   const parTaille = [...comptes.keys()].sort((a, b) => comptes.get(b) - comptes.get(a) || (a < b ? -1 : 1));
@@ -92,7 +94,7 @@ export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, bati
         continue;
       }
       const id = nouvelId(), dossier = dossierCommun(paquet.map(cheminDe));
-      const unite = paquet[0].kind === 'table' ? 'tables' : 'fichiers';
+      const unite = paquet[0].kind === 'table' ? 'tables' : texte('files', 'fichiers');
       const features = {};
       for (const e of paquet) for (const [k, v] of Object.entries(e.features || {})) if (Number.isFinite(v) && v >= 0) features[k] = (features[k] || 0) + v;
       const nombre = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);

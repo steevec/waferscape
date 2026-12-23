@@ -1,3 +1,4 @@
+import './francais.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateDemo } from '../demo/generate-demo.js';

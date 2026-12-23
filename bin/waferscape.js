@@ -18,6 +18,8 @@ import { generateDemo } from '../demo/generate-demo.js';
 import { createVeille, ecouter } from './ecoute.js';
 import { profile, variants } from '../viewer/variants.js';
 import { analyser, ErreurDossier } from '../analyzer/analyze.js';
+import { langue, langueDe, texte } from '../viewer/langue.js';
+import { FORMAT, analysePour } from '../analyzer/model.js';
 import { ErreurConfig, nombre } from '../analyzer/config.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -32,12 +34,12 @@ const AVEC_VALEUR = ['--port', '--seed'];
 const OPTIONS = [...AVEC_VALEUR, '--demo', '--no-open', '--no-cache', '--arret-seul', '--help', '-h', '--version', '-v'];
 const inconnue = args.find((a, i) => a.startsWith('-') && !OPTIONS.includes(a) && !AVEC_VALEUR.includes(args[i - 1]));
 if (inconnue) {
-  console.error(`Option inconnue : ${inconnue} (waferscape --help pour la liste).`);
+  console.error(texte(`Unknown option: ${inconnue} (see waferscape --help).`, `Option inconnue : ${inconnue} (waferscape --help pour la liste).`));
   process.exit(2);
 }
 // Aide et version : affichées, rien n'est lancé. En anglais, comme le README (tableau des options).
 if (opt('--help') || opt('-h')) {
-  console.log(`Usage: waferscape [folder] [options]
+  console.log(texte(`Usage: waferscape [folder] [options]
 
   <folder>        Analyses this project instead of serving the demo.
   --demo          Serves the demo city, also the default when no folder is given.
@@ -49,7 +51,19 @@ if (opt('--help') || opt('-h')) {
   -h, --help      Shows this help.
   -v, --version   Shows the version.
 
-A project is configured by a .waferscape.json at its root (docs/analyseur.md).`);
+A project is configured by a .waferscape.json at its root (docs/analyseur.md).`, `Usage : waferscape [dossier] [options]
+
+  <dossier>       Analyse ce projet au lieu de servir la démo.
+  --demo          Sert la ville de démonstration, aussi par défaut sans dossier.
+  --port <n>      Port d’écoute, 4173 par défaut.
+  --seed <n>      Graine de la ville synthétique (entier, 7 par défaut).
+  --no-open       N’ouvre pas le navigateur.
+  --no-cache      Ne lit ni n’écrit le cache .waferscape-cache/ du projet.
+  --arret-seul    S’arrête environ 90 s après la fermeture du dernier onglet (lanceur Windows).
+  -h, --help      Affiche cette aide.
+  -v, --version   Affiche la version.
+
+Configure ton projet avec un fichier .waferscape.json à sa racine (docs/analyseur.md).`));
   process.exit(0);
 }
 if (opt('--version') || opt('-v')) {
@@ -60,14 +74,14 @@ if (opt('--version') || opt('-v')) {
 // --demo le ignore ; sans dossier ni --demo, c'est la démonstration.
 const dossiers = args.filter((a, i) => !a.startsWith('-') && !AVEC_VALEUR.includes(args[i - 1]));
 if (dossiers.length > 1) {
-  console.error(`Un seul dossier attendu : « ${dossiers[1]} » est en trop.`);
+  console.error(texte(`Expected one folder, got an extra argument: “${dossiers[1]}”.`, `Un seul dossier attendu : « ${dossiers[1]} » est en trop.`));
   process.exit(2);
 }
 // Port d'écoute : entier de 0 à 65535. Une valeur aberrante s'explique en une ligne au lieu de
 // sortir une pile d'appels (code de sortie 2 : erreur d'utilisation).
 const argPort = String(val('--port', 4173)).trim();
 if (!/^\d{1,5}$/.test(argPort) || Number(argPort) > 65535) {
-  console.error(`Port invalide : « ${argPort} » (entier de 0 à 65535 attendu).`);
+  console.error(texte(`Invalid port: “${argPort}” (expected an integer from 0 to 65535).`, `Port invalide : « ${argPort} » (entier de 0 à 65535 attendu).`));
   process.exit(2);
 }
 const port = Number(argPort);
@@ -92,25 +106,30 @@ function getModel() {
   projet.cle = m.project.key;
   return m;
 }
-// Bilan de l'analyse, affiché au lancement : ce qui est dessiné, puis chaque limite atteinte (elle est
-// aussi dans le modèle, `analysis.limits`).
+// Modèle construit au lancement, gardé pour la première page seulement : elle ne fait pas rejouer l'analyse, et
+// chaque chargement suivant la relance (getModel).
+let modeleDuLancement = null;
+// Bilan de l'analyse, affiché au lancement : ce qui est dessiné, puis chaque limite atteinte. Le modèle les
+// porte aussi (`analysis.empty`, `analysis.limits`) et la visionneuse les montre à l'écran.
 function bilanDe(m) {
   const a = m.analysis;
   // En français, zéro prend le singulier (« 0 table ») : le pluriel ne vient qu'à partir de deux.
-  const compte = (n, mot) => `${nombre(n)} ${mot}${n > 1 ? 's' : ''}`;
-  const duree = a.ms < 1000 ? `${a.ms} ms` : `${(a.ms / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s`;
+  const compte = (n, mot) => `${nombre(n)} ${mot}${(langue === 'fr' ? n > 1 : n !== 1) ? 's' : ''}`;
+  const duree = a.ms < 1000 ? `${a.ms} ms` : `${(a.ms / 1000).toLocaleString(langue, { maximumFractionDigits: 1 })} s`;
   return [
-    `Projet « ${m.project.name} » : ${compte(a.files, 'fichier')}, ${compte(a.tables, 'table')}, ${compte(a.links, 'lien')} (${duree}).`,
+    texte(`Project “${m.project.name}”: ${compte(a.files, 'file')}, ${compte(a.tables, 'table')}, ${compte(a.links, 'link')} (${duree}).`,
+      `Projet « ${m.project.name} » : ${compte(a.files, 'fichier')}, ${compte(a.tables, 'table')}, ${compte(a.links, 'lien')} (${duree}).`),
+    ...(a.empty ? [a.empty] : []),
     ...(a.limits || []),
   ];
 }
 
 // Sert un fichier sous `base` sans jamais en sortir (chemin normalisé puis comparé à la base).
-function serveFrom(base, rel, res) {
+function serveFrom(base, rel, res, cible) {
   const target = path.normalize(path.join(base, rel));
   if (!target.startsWith(base + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(target, (err, buf) => {
-    if (err) { res.writeHead(404); return res.end('not found'); }
+    if (err) return refuser(res, 404, texte('Not found', 'Introuvable', cible));
     res.writeHead(200, { 'Content-Type': MIME[path.extname(target)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(buf);
   });
@@ -136,33 +155,45 @@ function hoteLocal(host) {
 }
 
 const server = http.createServer((req, res) => {
-  if (!hoteLocal(req.headers.host)) { console.error('Requête refusée (403) : hôte étranger à la boucle locale'); return refuser(res, 403, 'hôte refusé'); }
+  const preference = req.headers['accept-language']?.split(/[,;]/)[0];
+  const cible = preference && preference !== '*' ? langueDe(preference) : langue;
+  const reponse = (en, fr) => texte(en, fr, cible);
+  if (!hoteLocal(req.headers.host)) { console.error(texte('Request rejected (403): non-loopback host', 'Requête refusée (403) : hôte étranger à la boucle locale')); return refuser(res, 403, reponse('Host rejected', 'hôte refusé')); }
   let p;
   try { p = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
-  catch (err) { console.error(`Requête refusée (400) : ${err.message}`); return refuser(res, 400, 'requête invalide'); }
+  catch (err) { console.error(texte(`Request rejected (400): ${err.message}`, `Requête refusée (400) : ${err.message}`)); return refuser(res, 400, reponse('Invalid request', 'requête invalide')); }
   // Un octet nul dans le chemin fait jeter fs.readFile au lieu de répondre « introuvable ».
-  if (p.includes('\0')) { console.error('Requête refusée (400) : octet nul dans le chemin'); return refuser(res, 400, 'requête invalide'); }
+  if (p.includes('\0')) { console.error(texte('Request rejected (400): null byte in path', 'Requête refusée (400) : octet nul dans le chemin')); return refuser(res, 400, reponse('Invalid request', 'requête invalide')); }
   try {
-  if (p === '/' || p === '/index.html') return serveFrom(path.join(root, 'viewer'), 'index.html', res);
+  if (p === '/' || p === '/index.html') return serveFrom(path.join(root, 'viewer'), 'index.html', res, cible);
   if (p === '/api/model') {
+    // Un autre lancement qui demande seulement qui tient le port (bin/ecoute.js) : réponse immédiate, sans
+    // analyse (elle dépasserait son délai sur un gros projet) et sans prendre le modèle gardé pour la page.
+    if (projet && req.headers['x-waferscape-sonde']) {
+      res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache' });
+      return res.end(JSON.stringify({ format: FORMAT, project: { key: projet.cle } }));
+    }
     let m;
     // Le projet a bougé depuis le lancement (dossier déplacé, .waferscape.json devenu invalide).
-    try { m = getModel(); }
-    catch (err) { console.error(`Analyse impossible (500) : ${err.message}`); return refuser(res, 500, `analyse impossible : ${err.message}`); }
-    res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache' });
+    try { m = modeleDuLancement ?? getModel(); modeleDuLancement = null; }
+    catch (err) {
+      console.error(texte('Analysis failed (500):', 'Analyse impossible (500) :'), err.message);
+      return refuser(res, 500, reponse('Analysis failed: ', 'analyse impossible : ') + (err.messages?.[cible] ?? err.message));
+    }
+    res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache', 'Vary': 'Accept-Language' });
     const models = [...new Set(m.elements.flatMap(e => {
       const { key, base } = profile(e);
       return [key, base];
     }))].filter(name => name && fs.existsSync(modelPath(name)));
-    return res.end(JSON.stringify({ ...m, models, ...(veille ? { arretSeul: true } : {}) }));
+    return res.end(JSON.stringify({ ...m, analysis: analysePour(m.analysis, cible), models, ...(veille ? { arretSeul: true } : {}) }));
   }
   if (p === '/api/flux' && veille) return veille.tenir(res);
   const variant = p.match(/^\/viewer\/models\/([a-z_]+)\.glb$/)?.[1];
-  if (variants.includes(variant)) return serveFrom(root, path.relative(root, modelPath(variant)), res);
-  if (p.startsWith('/viewer/')) return serveFrom(path.join(root, 'viewer'), p.slice(8), res);
-  if (p.startsWith('/three/')) return serveFrom(threeRoot, p.slice(7), res);
-  res.writeHead(404); res.end('not found');
-  } catch (err) { console.error('Requête non servie (500) :', err); refuser(res, 500, 'erreur interne du serveur'); }
+  if (variants.includes(variant)) return serveFrom(root, path.relative(root, modelPath(variant)), res, cible);
+  if (p.startsWith('/viewer/')) return serveFrom(path.join(root, 'viewer'), p.slice(8), res, cible);
+  if (p.startsWith('/three/')) return serveFrom(threeRoot, p.slice(7), res, cible);
+  refuser(res, 404, reponse('Not found', 'Introuvable'));
+  } catch (err) { console.error(texte('Request failed (500):', 'Requête non servie (500) :'), err); refuser(res, 500, reponse('Internal server error', 'erreur interne du serveur')); }
 });
 
 function ouvrir(url) {
@@ -174,7 +205,7 @@ function ouvrir(url) {
 // ligne (code de sortie 2 : erreur d'utilisation).
 let bilan = [];
 if (projet) {
-  try { bilan = bilanDe(getModel()); }
+  try { modeleDuLancement = getModel(); bilan = bilanDe(modeleDuLancement); }
   catch (err) {
     if (!(err instanceof ErreurDossier || err instanceof ErreurConfig)) throw err;
     console.error(err.message);
@@ -185,6 +216,6 @@ if (projet) {
 // autre chose → message (bin/ecoute.js).
 const url = await ecouter(server, { port, ouvrir, convient: (cle) => cle === (projet ? projet.cle : null) });
 veille?.demarrer();
-console.log(`Waferscape : ${url}${opt('--demo') ? ' (démo)' : ''}`);
+console.log(`Waferscape${texte(':', ' :')} ${url}${opt('--demo') ? texte(' (demo)', ' (démo)') : ''}`);
 bilan.forEach((ligne) => console.log(ligne));
 ouvrir(url);

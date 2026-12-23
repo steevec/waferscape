@@ -9,6 +9,8 @@
 // entrer, une classe employée, une adresse, une table citée, une clé étrangère) : c'est lui qui règle la cadence des impulsions. Une carte déduite du code, pas
 // une mesure d'exécution : un appel écrit une fois dans une boucle compte pour un.
 
+import { ciblesDePaquet } from './paquets.js';
+
 export const NATURES = ['include', 'import', 'http', 'call', 'sql', 'fk'];
 // Poids d'une nature quand le plafond de liens oblige à choisir.
 export const POIDS = { include: 6, import: 5, http: 4, call: 3, sql: 2, fk: 1 };
@@ -16,6 +18,9 @@ export const POIDS = { include: 6, import: 5, http: 4, call: 3, sql: 2, fk: 1 };
 // Racines d'où le serveur web sert ses fichiers : une adresse « /js/app.js » y est cherchée.
 const RACINES_WEB = ['', 'public/', 'static/', 'www/', 'web/', 'webroot/', 'htdocs/', 'assets/', 'resources/'];
 const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.css', '.scss', '.less', '.py', '.php', '.html', '.htm'];
+const STYLES = ['.scss', '.sass', '.less', '.css', '.styl', '.pcss'];
+// En TypeScript ESM (NodeNext), un import nomme le fichier produit : « ./util.js » désigne util.ts.
+const SOURCES_TS = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
 // Tronçon de route qui reçoit une valeur : {id}, :id, <int:id>, (?P<id>…).
 const PARAMETRE = /^\{.*\}$|^:|^<.*>$|^\(.*\)$/;
 
@@ -31,13 +36,12 @@ function normaliser(rel) {
 
 const dossierDe = (chemin) => chemin.slice(0, chemin.lastIndexOf('/') + 1);
 const segments = (u) => u.split(/[?#]/)[0].replace(/^\/+|\/+$/g, '').split('/').filter(Boolean).map((s) => s.toLowerCase());
-// « depuis:a,b » : autant de références que de noms importés ; « import paquet » en vaut une.
-const NOMS_PY = (spec) => Math.max(1, (spec.split(':')[1] || '').split(',').filter((n) => n.trim()).length);
 const dernier = (s) => s.slice(s.lastIndexOf('\\') + 1);
 
 // recs : fichiers classés, portant n (numéro d'élément), chemin, langue, couche (layer), module et relevé (e).
+// initsPy : chemins de tous les « __init__.py », vides compris (ceux-là ne sont pas dans recs).
 // tables : tables gardées, portant n, nom, fks. Rend { liens: [{ from, to, kind, refs }], coupes }.
-export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
+export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier: new Map(), parNom: new Map() }, initsPy = [], maxLinks }) {
   const parChemin = new Map(), insensibles = new Map(), parBase = new Map(), parNom = new Map(), parFqn = new Map(), parDef = new Map(), parTable = new Map();
   for (const r of recs) {
     parChemin.set(r.chemin, r);
@@ -56,7 +60,7 @@ export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
       for (const d of r.e.def || []) if (!parDef.has(d)) parDef.set(d, r);
     }
   }
-  for (const t of tables) parTable.set(t.nom, t);
+  for (const t of tables) parTable.set(t.nom.toLowerCase(), t);
 
   // Cherche un fichier du projet : tel quel, sans casse, avec chaque extension, puis son index. Le même
   // import est cherché par des centaines de fichiers : chaque cible n'est résolue qu'une fois
@@ -75,37 +79,141 @@ export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
     return r;
   };
 
-  const resoudreJs = (spec, dossier) => {
-    if (spec.startsWith('.')) return chercher(normaliser(dossier + spec));
-    if (spec.startsWith('/')) return chercher(spec.slice(1));
-    for (const [prefixe, cibles] of aliasTs) {
-      if (!spec.startsWith(prefixe)) continue;
-      for (const c of cibles) { const t = chercher(normaliser(c + spec.slice(prefixe.length))); if (t) return t; }
-      return null;
+  // Un import de code : le fichier nommé s'il existe, sinon la source TypeScript qui le produit.
+  const chercherImport = (cible) => {
+    if (!cible) return null;
+    const ext = cible.match(/\.[cm]?jsx?$/i)?.[0];
+    if (ext && !exact(cible)) {
+      const base = cible.slice(0, -ext.length);
+      for (const x of SOURCES_TS[ext.toLowerCase()] || []) { const r = exact(base + x); if (r) return r; }
     }
+    return chercher(cible);
+  };
+
+  // Les chemins qu'un nom ni relatif ni absolu peut désigner : alias, puis paquets du dépôt.
+  const ciblesAlias = (spec, dossier) => {
+    const essais = [];
+    // Le tsconfig le plus proche du fichier l'emporte ; hors de toute portée, ceux qui restent sont essayés.
+    const possibles = aliasTs.filter(([prefixe]) => spec.startsWith(prefixe));
+    let proche = null;
+    for (const a of possibles) {
+      if (dossier.startsWith(a[2] || '') && (!proche || (a[2] || '').length > (proche[2] || '').length)) proche = a;
+    }
+    for (const [prefixe, cibles] of proche ? [proche] : possibles.filter((a) => a[0] === possibles[0][0])) {
+      for (const c of cibles) essais.push(c + spec.slice(prefixe.length));
+    }
+    // « $lib » : l'alias que SvelteKit écrit dans .svelte-kit/, généré et ignoré — src/lib de l'application.
+    if (!possibles.some((a) => a[0].startsWith('$lib')) && (spec === '$lib' || spec.startsWith('$lib/'))) {
+      const i = ('/' + dossier).lastIndexOf('/src/');
+      return [...essais, (i < 0 ? '' : dossier.slice(0, i)) + 'src/lib' + spec.slice(4)];
+    }
+    // Un paquet voisin du dépôt, ou un « #… » déclaré par le package.json le plus proche.
+    return essais.concat(ciblesDePaquet(spec, dossier, paquets));
+  };
+
+  const resoudreJs = (spec, dossier) => {
+    if (spec.startsWith('.')) return chercherImport(normaliser(dossier + spec));
+    if (spec.startsWith('/')) return chercherImport(spec.slice(1));
+    for (const c of ciblesAlias(spec, dossier)) { const t = chercherImport(normaliser(c)); if (t) return t; }
     return null;
   };
 
-  // « package.module » depuis la racine puis chaque dossier ancêtre ; « .module:nom » depuis le dossier du fichier.
+  // Une feuille nommée par une autre : le chemin tel quel ou avec une extension de style (celle du
+  // fichier qui importe d'abord), le partiel « _nom » de Sass, puis l'index du dossier.
+  const feuille = (c) => { const r = c && exact(c); return r && r.langue === 'css' ? r : null; };
+  const chercherStyle = (cible, ext) => {
+    if (!cible) return null;
+    const d = dossierDe(cible), nom = cible.slice(d.length);
+    if (STYLES.some((x) => nom.toLowerCase().endsWith(x))) return feuille(cible) || feuille(d + '_' + nom);
+    const exts = STYLES.includes(ext) ? [ext, ...STYLES] : STYLES;
+    for (const x of exts) { const r = feuille(cible + x) || feuille(d + '_' + nom + x); if (r) return r; }
+    for (const x of exts) { const r = feuille(cible + '/_index' + x) || feuille(cible + '/index' + x); if (r) return r; }
+    return null;
+  };
+  // « @import », « @use » : depuis le dossier du fichier, sinon alias et paquets du dépôt. Une adresse
+  // distante, un module « sass:… » ou un paquet externe ne mènent nulle part.
+  const resoudreStyle = (spec, chemin) => {
+    if (/^(?:[a-z][\w+.-]*:|\/\/)|[#@]\{/i.test(spec)) return null;
+    let s = spec.split(/[?#]/)[0];
+    if (s.startsWith('~') && !s.startsWith('~/')) s = s.slice(1); // « ~paquet » : notation de webpack.
+    const dossier = dossierDe(chemin), ext = chemin.slice(chemin.lastIndexOf('.')).toLowerCase();
+    const essais = s.startsWith('/') ? RACINES_WEB.map((r) => r + s.slice(1)) : [dossier + s, ...(s.startsWith('.') ? [] : ciblesAlias(s, dossier))];
+    for (const c of essais) { const t = chercherStyle(normaliser(c), ext); if (t) return t; }
+    return null;
+  };
+
+  // Disposition « src/ » de Python : src/ (à tout niveau, pour un monorepo) et lib/ (à la racine) sont
+  // des racines d'import quand ils portent un paquet sans en être un. Seuls ces paquets de premier
+  // niveau s'y cherchent : un module standard ou externe ne rejoint pas un homonyme plus profond.
+  const inits = new Set(initsPy), racinesPy = new Map();
+  for (const f of initsPy) {
+    const m = f.match(/^((?:.*\/)?src\/|lib\/)([^/]+)\/__init__\.py$/);
+    if (!m || inits.has(m[1] + '__init__.py')) continue;
+    if (!racinesPy.has(m[2])) racinesPy.set(m[2], []);
+    racinesPy.get(m[2]).push(m[1]);
+  }
+  // Plusieurs racines portent ce paquet : celle du projet le plus proche qui contient le fichier, sinon aucune.
+  const racinePy = (paquet, dossier) => {
+    const racines = racinesPy.get(paquet) || [];
+    if (racines.length < 2) return racines[0];
+    let choix, long = -1;
+    for (const r of racines) {
+      const projet = r.slice(0, -4); // « src/ » et « lib/ » : quatre caractères.
+      if (dossier.startsWith(projet) && projet.length > long) { choix = r; long = projet.length; }
+    }
+    return choix;
+  };
+
+  // Évite de chercher chaque nom importé sous chaque ancêtre où le module est absent.
+  // Un sous-paquet peut être le seul membre visible d'un dossier sans __init__.py.
+  const basesPy = new Set();
+  for (const r of recs) if (r.langue === 'py') {
+    const chemin = r.chemin.toLowerCase();
+    basesPy.add(chemin.slice(0, -3));
+    const dossier = dossierDe(chemin).slice(0, -1);
+    basesPy.add(dossier);
+    if (chemin.endsWith('/__init__.py')) basesPy.add(dossierDe(dossier).slice(0, -1));
+  }
+
+  // « from c import x, y » : chaque sous-module reçoit sa référence, les autres noms
+  // comptent ensemble pour c. Un sous-paquet vide ne doit rien reporter sur son parent.
   const memoPy = new Map();
+  const modulePy = (c, noms = '') => {
+    if (!basesPy.has(c.toLowerCase())) return [];
+    const cle = c + ':' + noms;
+    const cache = memoPy.get(cle);
+    if (cache) return cache;
+    const prefixe = c ? c + '/' : '';
+    const parent = exact(c + '.py') || exact(prefixe + '__init__.py');
+    const cibles = [];
+    let restants = noms ? 0 : 1; // « import c » vaut une référence.
+    if (noms) for (const nom of noms.split(',')) {
+      const n = nom.trim();
+      if (!n) continue;
+      const base = prefixe + n, init = base + '/__init__.py';
+      const membre = exact(base + '.py') || exact(init);
+      if (membre) cibles.push([membre, 1]);
+      else if (!inits.has(init)) restants++;
+    }
+    if (parent && restants) cibles.push([parent, restants]);
+    memoPy.set(cle, cibles);
+    return cibles;
+  };
+
+  // « package.module » depuis la racine puis chaque dossier ancêtre, enfin les racines sources ;
+  // « .module:nom » depuis le dossier du fichier.
   const resoudrePy = (spec, dossier) => {
     const [nom, noms] = spec.split(':'), parts = dossier.split('/').filter(Boolean), relatif = nom.startsWith('.');
     const niveaux = relatif ? nom.match(/^\.+/)[0].length - 1 : 0;
-    if (niveaux > parts.length) return null;
+    if (niveaux > parts.length) return [];
     const base = (relatif ? nom.replace(/^\.+/, '') : nom).replace(/\./g, '/');
     for (let i = 0; i <= (relatif ? 0 : parts.length); i++) {
       const c = [...parts.slice(0, parts.length - niveaux - i), base].filter(Boolean).join('/');
-      const cle = c + ':' + (noms || '');
-      let t = memoPy.get(cle);
-      if (t === undefined) {
-        // Le fichier du module, son paquet (__init__.py), puis un de ses membres (« from c import x » : x.py).
-        t = exact(c + '.py') || exact(c + '/__init__.py') || null;
-        for (const n of (noms || '').split(',')) { const u = exact(c + '/' + n.trim() + '.py'); if (u) { t = u; break; } }
-        memoPy.set(cle, t);
-      }
-      if (t) return t;
+      const t = modulePy(c, noms);
+      if (t.length) return t;
     }
-    return null;
+    const source = relatif ? undefined : racinePy(base.split('/')[0], dossier);
+    return source ? modulePy(source + base, noms) : [];
   };
 
   // include : [littéral, niveaux au-dessus du dossier du fichier, depuis la racine du projet].
@@ -163,12 +271,19 @@ export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
     if (!l) paires.set(cle, { de: a, vers: b, kind, refs: poids });
     else { l.refs += poids; if (NATURES.indexOf(kind) < NATURES.indexOf(l.kind)) l.kind = kind; }
   };
-  const sql = (r, nom) => ajouter(r, parTable.get(nom), 'sql');
+  const table = (nom) => parTable.get(nom.toLowerCase());
 
   for (const r of recs) {
     const e = r.e, dossier = dossierDe(r.chemin);
     // Une page charge ses scripts et ses feuilles de style, en PHP comme en HTML statique.
-    if (r.langue === 'php' || r.langue === 'html') for (const s of [...(e.scripts || []), ...(e.styles || [])]) ajouter(r, resoudreWeb(s, dossier), 'include');
+    if (r.langue === 'php' || r.langue === 'html') {
+      for (const s of [...(e.scripts || []), ...(e.styles || [])]) ajouter(r, resoudreWeb(s, dossier), 'include');
+      const js = r.langue === 'php' ? e.jsEnLigne : e;
+      for (const s of js?.imports || []) {
+        const cible = s.startsWith('/') ? resoudreWeb(s, dossier) : resoudreJs(s, dossier);
+        ajouter(r, cible, 'import', js.noms?.[s] || 1);
+      }
+    }
     if (r.langue === 'php') {
       for (const inc of e.includes || []) ajouter(r, resoudreInclude(inc, dossier), 'include');
       // Une classe employée : son alias d'importation, sinon son nom depuis l'espace de noms courant.
@@ -180,10 +295,16 @@ export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
       }
       for (const n of e.appels || []) ajouter(r, parDef.get(n), 'call');
     } else if (r.langue === 'py') {
-      for (const s of e.imports || []) ajouter(r, resoudrePy(s, dossier), 'import', NOMS_PY(s));
-    } else if (r.langue !== 'html' && r.langue !== 'css' && r.langue !== 'sql') {
+      for (const s of e.imports || []) {
+        for (const [cible, poids] of resoudrePy(s, dossier)) ajouter(r, cible, 'import', poids);
+      }
+    } else if (r.langue === 'css') {
+      for (const s of e.imports || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');
+    } else if (r.langue !== 'html' && r.langue !== 'sql') {
       for (const s of e.imports || []) ajouter(r, resoudreJs(s, dossier), 'import', e.noms?.[s] || 1);
     }
+    // Les blocs <style> d'un composant .vue ou .svelte.
+    for (const s of e.feuilles || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');
     // Une adresse n'est une requête que depuis un écran : vers une route déclarée, sinon vers un fichier servi.
     if (r.layer === 'interface' || r.layer === 'front') {
       for (const u of (e.urls || []).concat(e.liens || [])) {
@@ -191,9 +312,9 @@ export function construireLiens({ recs, tables, aliasTs, maxLinks }) {
         if (cible && cible.layer !== 'front') ajouter(r, cible, 'http');
       }
     }
-    for (const c of e.citations || []) sql(r, c[0]);
+    for (const c of e.citations || []) ajouter(r, table(c[0]), 'sql');
   }
-  for (const t of tables) for (const [de, vers] of t.fks || []) ajouter(parTable.get(de), parTable.get(vers), 'fk');
+  for (const t of tables) for (const [de, vers] of t.fks || []) ajouter(table(de), table(vers), 'fk');
 
   let liens = [...paires.values()], coupes = 0;
   if (liens.length > maxLinks) {

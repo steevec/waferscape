@@ -1,3 +1,5 @@
+import { texte } from '../viewer/langue.js';
+
 // Mise en écoute du serveur local, utilisée par bin/waferscape.js.
 // Un démarrage impossible dit la vérité au lieu de terminer sur une pile d'appels :
 //   - port tenu par le même projet (même clé, ou deux démos)  → on rouvre sa page (code 0) ;
@@ -28,7 +30,7 @@ export function interroger(port, delai = 1500) {
   return new Promise((resolve) => {
     let fini = false;
     const clore = (rep) => { if (!fini) { fini = true; clearTimeout(expiration); resolve(rep); } };
-    const requete = http.get({ host: '127.0.0.1', port, path: '/api/model' }, (res) => {
+    const requete = http.get({ host: '127.0.0.1', port, path: '/api/model', headers: { 'x-waferscape-sonde': '1' } }, (res) => {
       let morceaux = [], taille = 0;
       res.on('data', (morceau) => {
         taille += morceau.length;
@@ -49,12 +51,19 @@ export function estWaferscape(port, delai) {
   return interroger(port, delai).then((rep) => rep.waferscape);
 }
 
+function relancer(port) {
+  return port < 65535
+    ? texte(`Try again with --port ${port + 1}.`, `Relance avec --port ${port + 1}.`)
+    : texte('Try another port.', 'Relance avec un autre port.');
+}
+
 function refus(err, port) {
-  const relance = port < 65535 ? `Relance avec --port ${port + 1}.` : 'Relance avec un autre port.';
-  if (err.code !== 'EACCES') return [`Waferscape n'a pas pu écouter le port ${port} : ${err.message}`, 2];
+  const relance = relancer(port);
+  const prefixe = texte(`Waferscape could not listen on port ${port}: `, `Waferscape n'a pas pu écouter le port ${port} : `);
+  if (err.code !== 'EACCES') return [`${prefixe}${err.message}`, 2];
   return [process.platform === 'win32'
-    ? `Waferscape n'a pas pu écouter le port ${port} : Windows le réserve à ses services.\nPlages réservées : netsh interface ipv4 show excludedportrange protocol=tcp\n${relance}`
-    : `Waferscape n'a pas pu écouter le port ${port} : permission refusée (les ports sous 1024 demandent des droits).\n${relance}`, 2];
+    ? `${prefixe}${texte('Windows reserves this port for its services.\nReserved ranges:', 'Windows le réserve à ses services.\nPlages réservées :')} netsh interface ipv4 show excludedportrange protocol=tcp\n${relance}`
+    : `${prefixe}${texte('permission denied (ports below 1024 require privileges).', 'permission refusée (les ports sous 1024 demandent des droits).')}\n${relance}`, 2];
 }
 
 // Écoute sur 127.0.0.1 et rend l'adresse servie. Un échec affiche sa cause et termine le processus.
@@ -65,14 +74,14 @@ export function ecouter(server, { port, ouvrir, convient, sortir = (code) => pro
       const servi = err.code === 'EADDRINUSE' ? await interroger(port) : null;
       if (servi?.waferscape && (!convient || convient(servi.cle))) {
         const url = `http://127.0.0.1:${port}/`;
-        console.log(`Waferscape tourne déjà : ${url}`);
+        console.log(texte(`Waferscape is already running: ${url}`, `Waferscape tourne déjà : ${url}`));
         ouvrir(url);
         return setTimeout(() => sortir(0), 500);
       }
-      const relance = port < 65535 ? `Relance avec --port ${port + 1}.` : 'Relance avec un autre port.';
+      const relance = relancer(port);
       const [message, code] = servi?.waferscape
-        ? [`Le port ${port} est tenu par un Waferscape qui sert un autre projet. ${relance}`, 1]
-        : err.code === 'EADDRINUSE' ? [`Le port ${port} est occupé par un autre programme. ${relance}`, 1] : refus(err, port);
+        ? [texte(`Port ${port} is in use by Waferscape serving another project. ${relance}`, `Le port ${port} est tenu par un Waferscape qui sert un autre projet. ${relance}`), 1]
+        : err.code === 'EADDRINUSE' ? [texte(`Port ${port} is in use by another program. ${relance}`, `Le port ${port} est occupé par un autre programme. ${relance}`), 1] : refus(err, port);
       console.error(message);
       sortir(code);
     });

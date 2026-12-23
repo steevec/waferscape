@@ -12,16 +12,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { lister, extraire } from './scan.js';
-import { lireConfig, correspond } from './config.js';
+import { lireConfig, correspond, ErreurLocalisee } from './config.js';
 import { construireModele } from './model.js';
 
-export class ErreurDossier extends Error {
-  constructor(message) { super(message); this.name = 'ErreurDossier'; }
-}
+export class ErreurDossier extends ErreurLocalisee {}
 
 const DOSSIER_CACHE = '.waferscape-cache';
 const FICHIER_CACHE = 'extraits.json';
-const VERSION_DE = ['scan.js', 'sql.js'];
+const VERSION_DE = ['scan.js', 'sql.js', 'orm.js'];
 
 let version;
 // Numéro de version du format de cache : empreinte du code qui relève les fichiers.
@@ -61,7 +59,7 @@ export function analyser(dossier, { cache = true } = {}) {
   const racine = path.resolve(dossier);
   let estDossier = false;
   try { estDossier = fs.statSync(racine).isDirectory(); } catch { /* n'existe pas */ }
-  if (!estDossier) throw new ErreurDossier(`« ${dossier} » n'est pas un dossier.`);
+  if (!estDossier) throw new ErreurDossier(`“${dossier}” is not a folder.`, `« ${dossier} » n'est pas un dossier.`);
   const config = lireConfig(racine);
   const { fichiers, comptes } = lister(racine, (c) => config.exclus.some((re) => correspond(c, re)), { gitignore: config.gitignore });
 
@@ -75,7 +73,7 @@ export function analyser(dossier, { cache = true } = {}) {
     let texte;
     try { texte = fs.readFileSync(path.join(racine, f.chemin), 'utf8'); } catch { illisibles++; continue; }
     lus++;
-    const e = extraire(f.langue, texte);
+    const e = extraire(f.langue, texte, f.chemin);
     // Un fichier vide ou binaire n'a pas de relevé : il n'entre pas dans la ville et reste hors du cache.
     if (e) { extraits.set(f.chemin, e); frais[f.chemin] = { taille: f.taille, mtime: f.mtimeMs, e }; }
   }

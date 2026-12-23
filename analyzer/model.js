@@ -12,9 +12,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { langue } from '../viewer/langue.js';
 import { COUCHES, correspond, nombre } from './config.js';
 import { classer, moduleDe, MODULE_RACINE, BIBLI_FRONT } from './classer.js';
 import { construireLiens } from './liens.js';
+import { lirePaquets } from './paquets.js';
+import { EXTENSIONS } from './scan.js';
 
 export const FORMAT = 'waferscape/0';
 
@@ -43,24 +46,86 @@ function priorProjet(racine) {
   return noms.some((n) => BIBLI_FRONT.has(n.startsWith('@') ? n.split('/').slice(0, 2).join('/') : n)) ? 'front' : 'server';
 }
 
-// Alias d'importation de tsconfig.json ou jsconfig.json (« paths ») : [préfixe, [dossiers de départ]].
-// À défaut, « @/ » et « ~/ » désignent src/.
-function aliasTypescript(racine) {
-  const alias = [];
-  for (const fichier of ['tsconfig.json', 'jsconfig.json']) {
-    let doc;
-    try {
-      const texte = fs.readFileSync(path.join(racine, fichier), 'utf8').replace(/^\uFEFF/, '').replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/,(\s*[}\]])/g, '$1');
-      doc = JSON.parse(texte);
-    } catch { continue; }
-    const options = doc.compilerOptions || {}, base = typeof options.baseUrl === 'string' ? options.baseUrl.replace(/\\/g, '/').replace(/\/+$/, '') : '';
-    for (const [motif, cibles] of Object.entries(options.paths || {})) {
-      const i = motif.indexOf('*');
-      if (Array.isArray(cibles)) alias.push([i < 0 ? motif : motif.slice(0, i + 1), cibles.filter((c) => typeof c === 'string').map((c) => [base, c.indexOf('*') < 0 ? c : c.slice(0, c.indexOf('*'))].filter(Boolean).join('/').replace(/\\/g, '/'))]);
-    }
-    if (alias.length) return alias;
+// JSON avec commentaires et virgules finales, comme le lit TypeScript. Les chaînes sont reconnues
+// d'abord : « "@/*" » suivi de « "**/*.ts" » ne fait pas un commentaire.
+function lireJsonc(chemin) {
+  const texte = fs.readFileSync(chemin, 'utf8').replace(/^\uFEFF/, '')
+    .replace(/("(?:\\.|[^"\\])*")|\/\/.*|\/\*[\s\S]*?\*\//g, (tout, chaine) => chaine || ' ')
+    .replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, (tout, chaine) => chaine || '');
+  return JSON.parse(texte);
+}
+
+// « paths » et « baseUrl » d'un tsconfig et de ceux qu'il étend (chemins relatifs seulement, sans
+// sortir du projet ; le fichier qui étend l'emporte). Chaque valeur garde le dossier, relatif à la
+// racine, du fichier qui la déclare : c'est de là qu'elle se lit.
+function optionsChemins(racine, fichier, profondeur = 0) {
+  let doc;
+  try { doc = lireJsonc(path.join(racine, fichier)); } catch { return {}; }
+  const dossier = path.posix.dirname(fichier), trouve = {};
+  for (const parent of [doc?.extends ?? []].flat()) {
+    if (profondeur >= 5 || typeof parent !== 'string' || !/^\.\.?[\\/]/.test(parent)) continue;
+    let cible = path.posix.join(dossier, parent.replace(/\\/g, '/'));
+    if (cible === '..' || cible.startsWith('../')) continue;
+    if (!cible.endsWith('.json')) cible += '.json';
+    Object.assign(trouve, optionsChemins(racine, cible, profondeur + 1));
   }
-  return [['@/', ['src/', '']], ['~/', ['src/', '']]];
+  const { baseUrl, paths } = doc?.compilerOptions || {};
+  if (typeof baseUrl === 'string') trouve.base = path.posix.join(dossier, baseUrl.replace(/\\/g, '/'));
+  if (paths && typeof paths === 'object') Object.assign(trouve, { paths, dossier });
+  return trouve;
+}
+
+// Un tsconfig et ceux que ses « references » désignent (Vite : tsconfig.app.json), sans sortir du
+// projet : chaque référence est un fichier .json ou un dossier qui contient un tsconfig.json.
+function avecReferences(racine, fichier, profondeur = 0, vus = new Set()) {
+  if (vus.has(fichier)) return vus;
+  let doc;
+  try { doc = lireJsonc(path.join(racine, fichier)); } catch { return vus; }
+  vus.add(fichier);
+  for (const ref of [doc?.references ?? []].flat()) {
+    const chemin = ref?.path;
+    if (profondeur >= 3 || typeof chemin !== 'string' || /^([a-z]:|[\\/])/i.test(chemin)) continue;
+    let cible = path.posix.join(path.posix.dirname(fichier), chemin.replace(/\\/g, '/'));
+    if (cible === '..' || cible.startsWith('../')) continue;
+    if (!cible.endsWith('.json')) cible = path.posix.join(cible, 'tsconfig.json');
+    avecReferences(racine, cible, profondeur + 1, vus);
+  }
+  return vus;
+}
+
+// Alias d'importation de tsconfig.json (et de ses références) ou jsconfig.json (« paths ») :
+// [préfixe, [dossiers de départ], portée]. La portée est le dossier du tsconfig référencé : deux
+// paquets peuvent donner au même préfixe un sens différent. « @/ » et « ~/ » désignent src/ tant que
+// rien ne les déclare (Vite et Nuxt les posent souvent dans leur propre configuration).
+function aliasTypescript(racine) {
+  let alias = [];
+  for (const principal of ['tsconfig.json', 'jsconfig.json']) {
+    const parCle = new Map();
+    for (const fichier of avecReferences(racine, principal)) {
+      const { paths = {}, base, dossier } = optionsChemins(racine, fichier);
+      const portee = fichier.slice(0, fichier.lastIndexOf('/') + 1);
+      for (const [motif, cibles] of Object.entries(paths)) {
+        const i = motif.indexOf('*');
+        if (!Array.isArray(cibles)) continue;
+        const prefixe = i < 0 ? motif : motif.slice(0, i);
+        const cle = JSON.stringify([portee, prefixe]);
+        if (!parCle.has(cle)) parCle.set(cle, [prefixe, [], portee]);
+        const departs = parCle.get(cle)[1];
+        for (const c of cibles) {
+          if (typeof c !== 'string') continue;
+          let depart = path.posix.join(base ?? dossier, (c.indexOf('*') < 0 ? c : c.slice(0, c.indexOf('*'))).replace(/\\/g, '/'));
+          if (depart === '.' || depart === './') depart = '';
+          if (!departs.includes(depart)) departs.push(depart);
+        }
+      }
+    }
+    if (parCle.size) { alias = [...parCle.values()]; break; }
+  }
+  for (const prefixe of ['@/', '~/']) {
+    if (!alias.some(([p, , portee]) => !portee && p && prefixe.startsWith(p))) alias.push([prefixe, ['src/', ''], '']);
+  }
+  // Le préfixe le plus long l’emporte, comme chez TypeScript (« * » ne doit pas masquer « @/* »).
+  return alias.sort((a, b) => b[0].length - a[0].length);
 }
 
 // Complexité de 0 à 1 : décisions d'un fichier (branchements ; balises d'une page, règles d'une
@@ -86,10 +151,49 @@ function traits(r) {
   }
 }
 
+// La première page réutilise le modèle du terminal, parfois dans une autre langue.
+// Garder les traductions hors du JSON et les libérer avec le bilan.
+const traductions = new WeakMap();
+export function analysePour(analysis, cible) {
+  const messages = traductions.get(analysis)?.[cible];
+  return messages ? { ...analysis, ...messages } : analysis;
+}
+
+function messagesDe(cible, { fichiers, coupes, plafond, ignorees, compteurs, limites, vide }) {
+  const notes = [];
+  const dire = (n, un, plusieurs) => `${nombre(n, cible)} ${(cible === 'fr' ? n > 1 : n !== 1) ? plusieurs : un}`;
+  if (cible === 'fr') {
+    if (coupes) notes.push(`${dire(coupes, 'lien non dessiné', 'liens non dessinés')} (plafond de ${nombre(plafond, cible)}). Lever le plafond : "maxLinks" dans .waferscape.json.`);
+    if (ignorees) notes.push(`${dire(ignorees, 'table lue une seule fois non dessinée', 'tables lues une seule fois non dessinées')}.`);
+    if (compteurs.limite) notes.push(`Parcours arrêté à ${dire(fichiers, 'fichier', 'fichiers')} : ${dire(compteurs.limite, 'fichier ou dossier de plus non lu', 'fichiers ou dossiers de plus non lus')}.`);
+    if (compteurs.gitignore) notes.push(`${dire(compteurs.gitignore, 'fichier ignoré', 'fichiers ignorés')} par le .gitignore du projet.`);
+    if (compteurs.gros) notes.push(`${dire(compteurs.gros, 'fichier de plus de 2 Mo ignoré', 'fichiers de plus de 2 Mo ignorés')}.`);
+    if (compteurs.compres) notes.push(`${dire(compteurs.compres, 'fichier compressé (*.min.js, bundle) ignoré', 'fichiers compressés (*.min.js, bundles) ignorés')}.`);
+    if (limites.illisibles) notes.push(`${dire(limites.illisibles, 'fichier illisible', 'fichiers illisibles')}.`);
+    if (limites.cacheBloque) notes.push('Cache non écrit : le dossier .waferscape-cache n\'est pas inscriptible, chaque lancement relira tout.');
+  } else {
+    if (coupes) notes.push(`${dire(coupes, 'link omitted', 'links omitted')} (limit: ${nombre(plafond, cible)}). Raise "maxLinks" in .waferscape.json to show more.`);
+    if (ignorees) notes.push(`${dire(ignorees, 'table read only once omitted', 'tables read only once omitted')}.`);
+    if (compteurs.limite) notes.push(`Scan stopped at ${dire(fichiers, 'file', 'files')}: ${dire(compteurs.limite, 'additional file or folder skipped', 'additional files or folders skipped')}.`);
+    if (compteurs.gitignore) notes.push(`${dire(compteurs.gitignore, 'file ignored', 'files ignored')} by the project’s .gitignore.`);
+    if (compteurs.gros) notes.push(`${dire(compteurs.gros, 'file over 2 MB skipped', 'files over 2 MB skipped')}.`);
+    if (compteurs.compres) notes.push(`${dire(compteurs.compres, 'minified or bundled file skipped', 'minified or bundled files skipped')}.`);
+    if (limites.illisibles) notes.push(`${dire(limites.illisibles, 'unreadable file', 'unreadable files')}.`);
+    if (limites.cacheBloque) notes.push('Cannot write to .waferscape-cache. Every run will read all files again.');
+  }
+  const messages = notes.length ? { limits: notes } : {};
+  if (vide) {
+    const extensions = Object.keys(EXTENSIONS).map((x) => '.' + x).join(', ');
+    messages.empty = cible === 'fr'
+      ? `Rien à dessiner : aucun fichier à lire dans ce dossier. Waferscape n'ouvre que les fichiers ${extensions}.`
+      : `Nothing to draw: no supported files in this folder. Waferscape reads only ${extensions}.`;
+  }
+  return messages;
+}
+
 // fichiers : ceux de lister() ; extraits : Map chemin -> relevé (un fichier sans relevé est vide ou
 // binaire) ; config : celui de lireConfig(). Rend le modèle complet, `project.key` et `analysis` compris.
 export function construireModele({ racine, fichiers, extraits, config, compteurs = {}, meta = {}, limites = {} }) {
-  const notes = [];
 
   // 1. La place de chaque fichier : devinette de classer.js, puis règles de .waferscape.json
   //    (appliquées dans l'ordre ; le premier réglage d'un champ emporté).
@@ -132,11 +236,16 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   }
   if (entree) { entree.layer = 'interface'; entree.kind = 'entry'; recs.splice(recs.indexOf(entree), 1); recs.unshift(entree); }
 
-  // 3. Les tables : créées par un fichier SQL ou une migration, ou citées assez pour exister.
+  // 3. Tables déclarées en SQL ou par un ORM, ou citées assez pour exister.
+  const django = new Map();
+  for (const r of recs) if (r.kind !== 'test') {
+    for (const [alias, nom] of r.e.django || []) django.set(alias, nom.toLowerCase());
+  }
   const tables = new Map();
   const table = (nom, r) => {
-    let t = tables.get(nom);
-    if (!t) tables.set(nom, t = { nom, fichier: r.chemin, colonnes: 0, cles: 0, fks: [], lecteurs: new Set(), ecritures: 0, jointes: 0, creee: false, parModule: {} });
+    const cle = nom.toLowerCase();
+    let t = tables.get(cle);
+    if (!t) tables.set(cle, t = { nom, fichier: r.chemin, colonnes: 0, cles: 0, fks: [], lecteurs: new Set(), ecritures: 0, jointes: 0, creee: false, parModule: {} });
     t.parModule[r.module] = (t.parModule[r.module] || 0) + 1;
     return t;
   };
@@ -144,17 +253,23 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
     // Un fichier de test crée ou cite des tables pour ses exemples : il ne fait exister aucune
     // (sans cette règle, les jeux d'essai de Waferscape lui dessinaient une table « produits »).
     if (r.kind === 'test') continue;
-    for (const [nom, colonnes, cles] of r.e.tables || []) Object.assign(table(nom, r), { creee: true, fichier: r.chemin, colonnes, cles });
+    for (const [nom, colonnes, cles] of r.e.tables || []) Object.assign(table(nom, r), { nom, creee: true, fichier: r.chemin, colonnes, cles });
     for (const [nom, lue, ecrite, jointe] of r.e.citations || []) {
+      // DROP seul reste une citation pour les liens, sans entrer dans le bilan des lectures.
+      if (!lue && !ecrite && !jointe) continue;
       if (!/^[a-z_]\w*$/i.test(nom) || MOTS_SQL.has(nom.toLowerCase())) continue;
       const t = table(nom, r);
       if (lue) t.lecteurs.add(r.chemin);
       t.ecritures += ecrite; t.jointes += jointe;
     }
-    for (const [de, vers] of r.e.fks || []) table(de, r).fks.push([de, vers]);
+    for (const [i, [de, vers]] of (r.e.fks || []).entries()) {
+      // Les références SQL d'un fichier Python visent déjà le nom physique.
+      const cible = i >= r.e.debutFkDjango ? django.get(vers) || vers : vers;
+      table(de, r).fks.push([de, cible]);
+    }
   }
   const gardees = [...tables.values()].filter((t) => t.creee || t.ecritures || t.jointes || t.lecteurs.size >= 2);
-  const ignorees = tables.size - gardees.size;
+  const ignorees = tables.size - gardees.length;
   const nomsModules = new Map(recs.map((r) => [r.module.toLowerCase(), r.module]));
   for (const t of gardees) {
     let module = nomsModules.get(t.nom.split('_')[0].toLowerCase()) || '';
@@ -169,23 +284,17 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   const nomDe = (c) => c.slice(c.lastIndexOf('/') + 1);
   const elements = recs.map((r) => ({ id: 'e' + r.n, name: nomDe(r.chemin), path: r.chemin, layer: r.layer, module: r.module, kind: r.kind, lines: r.e.lignes || 0, complexity: arrondi(complexite(r)), features: traits(r) }));
   for (const t of gardees) elements.push({ id: 'e' + t.n, name: t.nom, path: t.fichier, layer: 'database', module: t.module, kind: 'table', lines: t.colonnes, complexity: Math.max(0.05, arrondi(Math.min(1, t.colonnes / 32))), features: { columns: t.colonnes, foreignKeys: new Set(t.fks.map((p) => p.join('>'))).size, rows: 0 } });
-  const { liens, coupes } = construireLiens({ recs, tables: gardees, aliasTs: aliasTypescript(racine), maxLinks: config.maxLinks });
+  const { liens, coupes } = construireLiens({ recs, tables: gardees, aliasTs: aliasTypescript(racine), paquets: lirePaquets(racine, recs.map((r) => r.chemin)), initsPy: fichiers.map((f) => f.chemin).filter((c) => /(^|\/)__init__\.py$/.test(c)), maxLinks: config.maxLinks });
 
   // 5. Ce que la ville ne montre pas.
-  if (coupes) notes.push(`${nombre(coupes)} liens non dessinés (plafond de ${nombre(config.maxLinks)}). Lever le plafond : "maxLinks" dans .waferscape.json.`);
-  if (ignorees) notes.push(`${nombre(ignorees)} tables lues une seule fois non dessinées.`);
-  if (compteurs.limite) notes.push(`Parcours arrêté à ${nombre(recs.length)} fichiers : ${nombre(compteurs.limite)} fichiers ou dossiers de plus non lus.`);
-  if (compteurs.gitignore) notes.push(`${nombre(compteurs.gitignore)} fichiers ignorés par le .gitignore du projet.`);
-  if (compteurs.gros) notes.push(`${nombre(compteurs.gros)} fichiers de plus de 2 Mo ignorés.`);
-  if (compteurs.compres) notes.push(`${nombre(compteurs.compres)} fichiers compressés (*.min.js, bundles) ignorés.`);
-  if (limites.illisibles) notes.push(`${nombre(limites.illisibles)} fichiers illisibles.`);
-  if (limites.cacheBloque) notes.push('Cache non écrit : le dossier .waferscape-cache n\'est pas inscriptible, chaque lancement relira tout.');
-
   const comptes = new Map();
   for (const el of elements) comptes.set(el.module, (comptes.get(el.module) || 0) + 1);
   const modules = [...comptes.keys()].sort((a, b) => comptes.get(b) - comptes.get(a) || (a < b ? -1 : 1));
   const analysis = { files: recs.length, tables: gardees.length, links: liens.length };
-  if (notes.length) analysis.limits = notes;
+  const stats = { fichiers: recs.length, coupes, plafond: config.maxLinks, ignorees, compteurs, limites, vide: !elements.length };
+  const messages = { fr: messagesDe('fr', stats), en: messagesDe('en', stats) };
+  traductions.set(analysis, messages);
+  Object.assign(analysis, messages[langue]);
   for (const [cle, valeur] of Object.entries(meta)) if (valeur !== undefined && valeur !== null) analysis[cle] = valeur;
   return {
     format: FORMAT,

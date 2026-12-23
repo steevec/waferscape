@@ -2,6 +2,7 @@
 // Chaque contrôle fabrique un petit projet dans un dossier temporaire : rien ne dépend du projet
 // waferscape lui-même ni d'un projet réel.
 
+import './francais.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -13,6 +14,7 @@ import { extraire, lister, EXTENSIONS } from '../analyzer/scan.js';
 import { releverSql, nomTable } from '../analyzer/sql.js';
 import { analyser } from '../analyzer/analyze.js';
 import { construireModele } from '../analyzer/model.js';
+import { motif, correspond } from '../analyzer/config.js';
 import { layoutRadial } from '../viewer/layout.js';
 
 const racine = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -288,6 +290,34 @@ const ouvrir = async () => { await api.get('/api/x'); };
   assert.equal(v.branchements, 1);
 });
 
+test('Svelte : un événement par attribut, y compris les raccourcis de Svelte 5', () => {
+  for (const attr of ['onclick={f}', 'onclick={() => n++}', '{onclick}', 'onclick="{f}"', 'on:click={f}']) {
+    assert.equal(extraire('svelte', `<button ${attr}>`).evenements, 1, attr);
+  }
+  const s = extraire('svelte', `<button onclick={() => n++}
+    onpointerdown = {f} {ontouchstart} ondragover={f} onkeyup={f} on:click={onclick} />`);
+  assert.equal(s.evenements, 6);
+  assert.equal(extraire('vue', '<button onclick={f} {onclick} />').evenements, 0);
+});
+
+test('Svelte : ignorer les propriétés ordinaires, les valeurs et le texte', () => {
+  const s = extraire('svelte', `<Bouton data-onclick={f} data-onclick="f" once={f} once="oui"
+    action = {onclick} title="touche {onclick}">{onclick} ou {onkeyup}</Bouton>`);
+  assert.equal(s.evenements, 0);
+});
+
+test('Composant : « src » d un <script>, d un <style> ou d un <template>', () => {
+  const v = extraire('vue', `<!-- <script src="./vieux.ts"></script> -->
+<template src="./t.html"></template>
+<script src="./b.ts" lang="ts"></script>
+<style scoped src='./c.scss' />
+`);
+  assert.deepEqual(v.imports, ['./b.ts', './t.html']);
+  assert.deepEqual(v.feuilles, ['./c.scss']);
+  const s = extraire('svelte', '<svelte:head><script src="https://exemple.test/a.js"></script></svelte:head>\n<img data-src="./x.png">');
+  assert.equal(s.imports, undefined);
+});
+
 test('Fichiers illisibles ou vides', () => {
   assert.equal(extraire('js', ''), null);
   assert.equal(extraire('js', 'a\0b'), null);
@@ -306,6 +336,29 @@ test('Parcours : tiers, exclusions, compressés, ordre déterministe', () => {
   assert.deepEqual(fichiers.map((f) => f.chemin), ['a.php', 'src/z.js']);
   assert.deepEqual(comptes, { tiers: 4, exclus: 2, compres: 1, gros: 1, limite: 0, gitignore: 0 });
   assert.ok(EXTENSIONS.vue && EXTENSIONS.svelte && EXTENSIONS.py && EXTENSIONS.sql);
+});
+
+test('.waferscape.json : « **/ », « / » ou « ./ » en tête et « / » final comme dans un .gitignore', () => {
+  const porte = (m, chemin) => correspond(chemin, motif(m));
+  for (const [m, chemin] of [
+    ['**/fixtures/**', 'fixtures/a.js'], ['**/fixtures/**', 'x/fixtures/a.js'], ['**/gen/a.js', 'gen/a.js'], ['a/**/b.js', 'a/b.js'],
+    ['generated/', 'generated/'], ['generated/', 'src/generated/'], ['generated/', 'src/generated/a.js'],
+    ['/generated', 'generated/'], ['/generated', 'generated/a.js'], ['./generated/**', 'generated/a.js'],
+    ['app/Api', 'app/Api/a.php'], ['/a.js', 'a.js'], ['gen', 'src/gen/'], ['*.pb.go', 'x/y.pb.go'],
+    ['app\\Api/**', 'app/Api/a.php'], ['.\\app\\Api', 'app/Api/a.php'], ['\\generated', 'generated/a.js'], ['gen\\', 'src/gen/a.js'],
+  ]) assert.ok(porte(m, chemin), `${m} doit porter sur ${chemin}`);
+  for (const [m, chemin] of [
+    ['generated/', 'generated'], ['generated/', 'src/generated'], ['/generated', 'src/generated/'], ['/a.js', 'src/a.js'],
+    ['**/gen/a.js', 'regen/a.js'], ['/generated/', 'generated'], ['legacy/*.php', 'legacy/x/a.php'], ['gen', 'gen/a.js'],
+    ['\\a.js', 'src/a.js'], ['gen\\', 'gen'],
+  ]) assert.ok(!porte(m, chemin), `${m} ne doit pas porter sur ${chemin}`);
+  for (const m of ['/', './', '.']) assert.throws(() => motif(m), /ne désigne aucun chemin/);
+
+  const d = projet({ 'generated/a.js': 'a', 'src/generated/b.js': 'a', 'src/c.js': 'a', 'lib/generated.js': 'a' });
+  const chemins = (m) => lister(d, (c) => correspond(c, motif(m))).fichiers.map((f) => f.chemin);
+  assert.deepEqual(chemins('generated/'), ['lib/generated.js', 'src/c.js']);
+  assert.deepEqual(chemins('/generated'), ['lib/generated.js', 'src/c.js', 'src/generated/b.js']);
+  fs.rmSync(d, { recursive: true, force: true });
 });
 
 const git = (d, ...args) => execFileSync('git', ['-C', d, ...args], { stdio: 'ignore', windowsHide: true });
@@ -338,4 +391,57 @@ test('Parcours : dans un dépôt git, ce que le .gitignore écarte n’est pas r
   assert.equal(analyser(d, { cache: false }).analysis.files, 10);
   ecrire(d, { '.waferscape.json': '{"gitignore": "non"}' });
   assert.throws(() => analyser(d), /« gitignore » doit être true ou false/);
+});
+
+// Un fichier mal formé ou très chargé ne doit pas figer le démarrage : le temps d'analyse reste
+// proportionnel à sa taille. Chaque cas prenait de 8 s à plusieurs minutes quand il croissait au carré ;
+// le délai est large pour ne rien devoir à la vitesse de la machine.
+test('analyse : linéaire sur les fichiers mal formés ou très chargés', () => {
+  const repete = (s, tete = '') => tete + s.repeat(Math.ceil(400000 / s.length));
+  const cas = [
+    ...['export {a} ', 'export a ', 'import a ', 'import {', 'function f(){ ', 'function f(', 'function f():', 'class A { ', 'class A ', 'class A {\na<'].map((u) => ['js', u, repete(u)]),
+    ['js', 'blancs après function', 'function' + ' '.repeat(400000) + 'x'],
+    ['js', 'lignes vides en classe', repete('\n', 'class A {\n') + '}'],
+    ...['class A{ ', 'class A ', 'function a(){ ', '->group(', 'abstract '].map((u) => ['php', u, repete(u, '<?php\n')]),
+    ['php', 'classes équilibrées', repete('class A{function m(){}}\n', '<?php\n')],
+    ...['<a ', '<div ', '<a-', '<script ', '<div></p>'].map((u) => ['html', u, repete(u)]),
+    ['vue', '<script>', repete('<script>')],
+    ['vue', '<!--', repete('<!--', '<a>')],
+    ['vue', '<template ', repete('<template ')],
+    ['vue', 'src sans guillemet fermant', '<script ' + repete(' src="') + '></script>'],
+    ['py', 'from a import (', repete('from a import (\n')],
+    ['py', 'modèles sans corps', repete('class X(models.Model):\n')],
+    ['php', 'créations sans corps', repete("Schema::create('x', ", '<?php\n')],
+    ['prisma', 'modèles non fermés', repete('model X {\n')],
+    ['prisma', 'relations non fermées', repete('@relation(', 'model X { parent X ') + '}'],
+  ];
+  for (const [langue, nom, texte] of cas) {
+    const debut = performance.now();
+    extraire(langue, texte);
+    const ms = performance.now() - debut;
+    assert.ok(ms < 5000, `${langue} « ${nom} » : ${Math.round(ms)} ms`);
+  }
+});
+
+test('analyse : un en-tête de classe très long et une méthode sur la ligne de l\'accolade comptent', () => {
+  const generiques = Array.from({ length: 200 }, (_, i) => `T${i}`).join(',\n  ');
+  const ts = extraire('ts', `class A<\n  ${generiques}\n> { m() {} }\nclass B { constructor() {} x = () => 1 }\n`);
+  assert.equal(ts.classes, 2);
+  assert.equal(ts.methodes, 2);
+});
+
+test('Python : tests comptés dans les classes et en « async def », pas les méthodes applicatives', () => {
+  const tests = (src) => extraire('py', src).tests;
+  assert.equal(tests(`class TestA(unittest.TestCase):
+    def test_un(self):
+        def test_interne(): pass
+    @patch('x')
+    def test_deux(self): pass
+    async def test_trois(self): pass
+`), 3);
+  assert.equal(tests('async def test_x():\n    pass\ndef test_y():\n    pass\n'), 2);
+  assert.equal(tests('class PanierTests(\n    SimpleTestCase,\n):\n    def test_a(self): pass\n    def test_b(self): pass\n'), 2);
+  // Ni « test_connection » d'une classe ordinaire, ni « test_func » d'une vue Django ne font un fichier de tests.
+  assert.equal(tests('class Base:\n    def test_connection(self): pass\nclass Vue(UserPassesTestMixin, View):\n    def test_func(self): return True\n'), 0);
+  assert.equal(tests('class TestVide:\n    pass\n'), 1);
 });

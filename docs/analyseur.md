@@ -39,13 +39,15 @@ Un fichier modifié, ajout ou retiré apparaît dès que tu recharges.
 | JavaScript et TypeScript | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.vue`, `.svelte` |
 | Python | `.py` |
 | SQL | `.sql` |
+| Prisma | `schema.prisma` |
 | HTML | `.html`, `.htm` |
 | CSS | `.css`, `.scss`, `.less`, `.sass`, `.styl`, `.pcss` |
 
 Tout autre fichier n’est pas ouvert.
 Quelques fichiers de réglage sont lus à part, pour un seul renseignement chacun :
 `.waferscape.json` (réglages de l’analyse), `package.json`, `composer.json` et `pyproject.toml`
-(nom du projet), `tsconfig.json` et `jsconfig.json` (alias d’importation).
+(nom du projet), les `package.json` des dossiers de code (paquets du dépôt), `tsconfig.json` et
+`jsconfig.json` (alias d’importation).
 
 Ne sont jamais parcourus :
 
@@ -86,7 +88,7 @@ Chaque fichier devient un bâtiment avec une **couche** (son anneau), un **genre
 | `front` | ce qui tourne dans le navigateur | `page`, `component`, `style`, `functions`, `test` |
 | `server` | ce qui tourne sur le serveur | `routes`, `class`, `functions`, `test` |
 | `data` | l’accès aux données | `model` |
-| `database` | les tables, et les fichiers `.sql` (schémas, migrations) | `table`, `model` |
+| `database` | les tables, les fichiers `.sql` et les schémas Prisma | `table`, `model` |
 
 Hauteur et emprise suivent le nombre de lignes.
 Le nombre d’annexes (ailettes, panneaux, antennes) suit la **complexité** : de 0 à 1, en échelle
@@ -168,13 +170,38 @@ qui rangent).
 Une table devient un bâtiment sur le disque central, dans l’anneau `database`.
 Sa hauteur suit son nombre de colonnes.
 
-Une table existe si un fichier du projet la **crée** (`CREATE TABLE`, dans un `.sql` ou une migration),
+Une table existe si un fichier du projet la **déclare** (`CREATE TABLE` ou déclaration ORM),
 l’**écrit**, la **joint**, ou si **deux fichiers au moins** la lisent.
 Un fichier de test ne fait exister aucune table : il en cite pour ses exemples.
-Une table lue par un seul fichier n’est pas dessinée ; le bilan le dit.
+Si un seul fichier la lit et qu’aucun autre critère n’est rempli, le bilan la compte parmi les tables écartées.
+
+Les noms de tables sont comparés sans tenir compte de la casse. Le nom affiché reprend la graphie
+de la dernière déclaration dans l’ordre des chemins ou, à défaut, la première rencontrée.
+`DROP TABLE` conserve un lien vers une table dessinée sans compter comme lecture ni écriture.
+`TRUNCATE` compte comme une écriture.
 
 Son secteur : celui du module de même nom que son préfixe (`user` pour `user_profile`), sinon celui qui
 la cite le plus, sinon `racine`.
+
+### Déclarations ORM
+
+Le fichier qui déclare une table lui est relié même sans requête SQL. Trois formes sont reconnues.
+
+- **Laravel** — `Schema::create('ventes', function (Blueprint $table) { … })`.
+  L’analyseur compte les appels de colonne, dont `id()` et les deux colonnes de `timestamps()`.
+  Il suit `foreign('…')->references('…')->on('clients')` et `foreignId('client_id')->constrained()`.
+  Sans cible explicite, il estime le pluriel anglais régulier (`clients`).
+- **Django** — une classe qui hérite directement de `models.Model` donne une table, sauf si
+  `Meta.abstract = True`. Le nom vient de `Meta.db_table` ou du dossier de l’application et de la
+  classe en minuscules (`app/models.py`, classe `Client` → `app_client`). À la racine, le préfixe
+  par défaut est `app`. Les champs `models.*Field` déclarés comptent, sauf `ManyToManyField`.
+  `ForeignKey` et `OneToOneField` suivent aussi les références de la forme `'application.Classe'`.
+- **Prisma** — chaque `model` de `schema.prisma` donne une table, renommée par `@@map`.
+  Les champs sont lus ligne par ligne. Un champ de type modèle ne compte pas comme colonne.
+  La clé part du côté qui indique `@relation(fields: …)`.
+
+L’analyse reste statique. Elle ne rejoue pas les migrations, ne déduit pas les colonnes héritées
+ou implicites de Django et ne suit pas les appels de l’application aux modèles.
 
 ## Les liens
 
@@ -184,7 +211,7 @@ Six natures :
 | Nature | Ce qui le crée |
 |---|---|
 | `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP |
-| `import` | un import JS/TS ; un import Python ; une classe PHP employée (`use`, espace de noms) |
+| `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un `@import`, `@use` ou `@forward` d’une feuille de style |
 | `http` | une adresse demandée par un écran (un lien, un `fetch`, une adresse en clair) qui mène à une route déclarée ou à un fichier servi |
 | `call` | une fonction PHP définie dans le projet et appelée ailleurs |
 | `sql` | un fichier qui cite une table dessinée |
@@ -195,9 +222,30 @@ gagne, dans l’ordre du tableau.
 
 Les adresses sont résolues **sans toucher au disque** : le chemin tel quel, puis sans tenir compte de la
 casse, puis avec chaque extension, puis son `index`.
-Sont compris : `./x` et `../x`, les alias de `tsconfig.json` (par défaut `@/` et `~/` pour `src/`), les
-racines web (`public/`, `static/`, `www/`, `web/`, `webroot/`, `htdocs/`, `assets/`, `resources/`), et
-pour Python le fichier du module, son paquet (`__init__.py`), puis un de ses membres.
+Sont compris : `./x` et `../x`, les alias de `tsconfig.json` ou `jsconfig.json` (`paths`, y compris ceux des
+configurations étendues ou désignées par `references` ; un paquet référencé garde les siens), `@/` et `~/`
+pour `src/` quand rien ne les déclare, `$lib` pour le `src/lib/` d’une application SvelteKit, les
+racines web (`public/`, `static/`, `www/`, `web/`, `webroot/`, `htdocs/`, `assets/`, `resources/`).
+
+En Python, `from pkg import a, b` ajoute une référence par nom résolu. Chaque nom pointe vers son
+sous-module (`pkg/a.py`) ou son sous-paquet (`pkg/a/__init__.py`). Les autres noms comptent pour
+`pkg.py` ou `pkg/__init__.py`. Un `__init__.py` vide est absent de la ville et ne reçoit aucun lien.
+
+**Composants** : dans un `.vue` ou un `.svelte`, le `src` d’un `<script>`, d’un `<style>` ou d’un
+`<template>` hors commentaire relie le composant au fichier à part. Une adresse distante reste sans lien.
+
+**Feuilles de style** : `@import` (CSS, SCSS, Sass, Less), `@use` et `@forward`, y compris dans les blocs
+`<style>` des `.vue` et `.svelte`. L’adresse est cherchée depuis le dossier du fichier, avec les extensions de
+style, les partiels `_nom` de Sass et l’index du dossier, puis parmi les alias et les paquets du dépôt.
+Une adresse distante, un module `sass:…` et un paquet externe restent sans lien ; les dossiers de
+recherche déclarés à l’outil de compilation (`loadPaths`, `includePaths`) ne sont pas lus.
+
+**Monorepos** : un import qui nomme un autre paquet du dépôt (`@acme/core`, `@acme/core/outils`) mène à
+son fichier, d’après le `name` de chaque `package.json` puis son `exports` (ou `source`, `main`, `module`,
+`types`), sinon `src/index` ou `index`. Une entrée qui nomme une sortie de compilation (`dist/`, `lib/`…)
+est cherchée dans `src/`. Les imports `#…` suivent le champ `imports` du `package.json` le plus proche.
+`workspaces` et `pnpm-workspace.yaml` ne sont pas lus. Un nom qu’aucun `package.json` du projet ne porte
+reste un paquet externe, sans lien.
 
 ### Le plafond de 2 000 liens
 
@@ -240,7 +288,17 @@ Un fichier facultatif à la racine du projet analysé :
 
 Un **motif de chemin** accepte `*` (tout sauf `/`), `**` (tout) et `?` (un caractère).
 Il ne tient pas compte de la casse.
-Un motif sans `/` porte sur le nom du fichier (`*.pb.go`).
+`\` vaut `/` (chemin copié sous Windows) ; en JSON, il s’écrit doublé (`app\\Api`).
+Un motif sans `/` porte sur le nom du fichier ou du dossier (`*.pb.go`). Comme dans un `.gitignore` :
+
+| Écriture | Sens |
+|---|---|
+| `**/fixtures/**` | `**/` vaut zéro dossier ou plus : `fixtures/` est pris aussi à la racine |
+| `/generated`, `./generated` | à la racine du projet seulement |
+| `generated/` | un dossier de ce nom, à tout niveau, avec son contenu ; jamais un fichier |
+| `app/Api` | chemin écrit en toutes lettres : le fichier, ou le dossier avec son contenu |
+
+Un motif qui ne désigne aucun chemin (`/`, `./`) est refusé.
 
 Les **règles** s’appliquent dans l’ordre ; le premier réglage d’un champ l’emporte.
 `layer` : `interface`, `front`, `server`, `data`, `database`.
@@ -288,7 +346,7 @@ Jamais le code.
   changé.
 - Le cache n’est jamais une raison d’échouer : absent, illisible, périmé ou non inscriptible, on analyse
   sans lui. Si le dossier n’est pas inscriptible, le bilan le dit.
-- Un changement dans `analyzer/scan.js` ou `analyzer/sql.js` le vide de lui-même.
+- Un changement dans `analyzer/scan.js`, `analyzer/sql.js` ou `analyzer/orm.js` le vide de lui-même.
 - Les fichiers vides ou binaires restent hors du cache, donc relus à chaque analyse.
 
 Le dossier porte son propre `.gitignore` (`*`), posé à sa création comme le fait `.pytest_cache` : git ne
@@ -351,7 +409,7 @@ Elle rend le modèle au format `waferscape/0`, celui que la visionneuse consomme
 | `modules` | les secteurs, du plus fourni au moins fourni |
 | `elements` | un bâtiment par fichier et par table : `id`, `name`, `path`, `layer`, `module`, `kind`, `lines`, `complexity`, `features` |
 | `links` | un lien par paire : `from`, `to`, `kind`, `refs` (références relevées dans le code pour la paire, dans les deux sens — une fonction appelée, une table citée, chaque nom qu’un import fait entrer : elles règlent la cadence des impulsions) |
-| `analysis` | `files`, `tables`, `links`, `limits` (facultatif), `cache` (`reused`, `read`), `ms` |
+| `analysis` | `files`, `tables`, `links`, `limits` (facultatif : ce que la ville ne montre pas), `empty` (facultatif : pourquoi la ville est vide), `cache` (`reused`, `read`), `ms` |
 
 Le pipeline tient en huit fichiers de `analyzer/` :
 
@@ -360,10 +418,11 @@ Le pipeline tient en huit fichiers de `analyzer/` :
 | `scan.js` | parcourt le dossier, masque chaînes et commentaires, relève par motifs |
 | `git.js` | ce que le `.gitignore` du projet laisse voir |
 | `sql.js` | tables créées, citées, clés étrangères |
+| `orm.js` | déclarations de tables et relations Laravel, Django et Prisma |
 | `config.js` | lit et contrôle `.waferscape.json` |
 | `classer.js` | couche, genre et module de chaque fichier |
 | `model.js` | le modèle complet, tables comprises |
 | `liens.js` | les liens entre éléments et le plafond |
 | `analyze.js` | enchaîne le tout et tient le cache |
 
-`bin/waferscape.js` appelle `analyser` et sert le modèle sur `/api/model`.
+`bin/waferscape.js` appelle `analyser` et sert le modèle sur `/api/model`. La première page reçoit le modèle construit au lancement, chaque rechargement relance l’analyse.

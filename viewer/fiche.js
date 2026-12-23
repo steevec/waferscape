@@ -1,3 +1,5 @@
+import { langue, texte, pourcentage } from './langue.js';
+
 // Ce que dit la fiche d'un élément sélectionné : noms affichés, lignes de description, liens.
 // Sans DOM ni three.js : tout se calcule et se teste hors navigateur (scripts/fiche.test.js).
 // La visionneuse (main.js) ne fait que poser ces résultats dans des nœuds de texte : le nom et le
@@ -5,38 +7,38 @@
 
 // Le genre, par la lumière qu'il porte. Libellés communs à toutes les langues de l'analyseur (PHP,
 // JS/TS, Python, SQL, HTML, CSS) : le genre dit le rôle du fichier, jamais sa langue.
-export const NOMS = { entry: 'Interface (cœur)', page: 'Page / vue', component: 'Composant', style: 'Feuille de style', class: 'Classe', functions: 'Fonctions', routes: 'Routes / API', test: 'Tests', model: 'Accès aux données', table: 'Table de base' };
-export const COUCHES = { interface: 'Interface', front: 'Front', server: 'Serveur', data: 'Données', database: 'Base de données' };
+export const NOMS = { entry: texte('Interface (core)', 'Interface (cœur)'), page: texte('Page / view', 'Page / vue'), component: texte('Component', 'Composant'), style: texte('Stylesheet', 'Feuille de style'), class: texte('Class', 'Classe'), functions: texte('Functions', 'Fonctions'), routes: 'Routes / API', test: 'Tests', model: texte('Data access', 'Accès aux données'), table: texte('Database table', 'Table de base') };
+export const COUCHES = { interface: 'Interface', front: texte('Front end', 'Front'), server: texte('Server', 'Serveur'), data: texte('Data', 'Données'), database: texte('Database', 'Base de données') };
 
 // Clés de `features` (analyzer/model.js, traits ; demo/generate-demo.js). Une clé inconnue ne s'affiche pas.
-const NOMS_TRAIT = {
-  pages: 'pages', scripts: 'scripts', styles: 'feuilles de style', fetch: 'appels réseau', events: 'événements', dom: 'opérations DOM',
-  externalCalls: 'appels externes', sql: 'requêtes SQL', methods: 'méthodes', routes: 'routes', tables: 'tables citées', functions: 'fonctions', tests: 'tests',
-  columns: 'colonnes', foreignKeys: 'clés étrangères', rows: 'lignes de données',
+export const NOMS_TRAIT = {
+  pages: 'pages', scripts: 'scripts', styles: texte('stylesheets', 'feuilles de style'), fetch: texte('network calls', 'appels réseau'), events: texte('events', 'événements'), dom: texte('DOM operations', 'opérations DOM'),
+  externalCalls: texte('external calls', 'appels externes'), sql: texte('SQL queries', 'requêtes SQL'), methods: texte('methods', 'méthodes'), routes: 'routes', tables: texte('referenced tables', 'tables citées'), functions: texte('functions', 'fonctions'), tests: 'tests',
+  columns: texte('columns', 'colonnes'), foreignKeys: texte('foreign keys', 'clés étrangères'), rows: texte('data rows', 'lignes de données'),
 };
 
 // Genre d'un lien, dit par l'élément sélectionné : ce qu'il fait (lien sortant), ce qu'on lui fait (entrant).
 export const NOMS_LIEN = {
-  include: ['Inclut', 'Inclus dans'], import: ['Importe', 'Importé par'], http: ['Appelle (HTTP)', 'Appelé par (HTTP)'],
-  call: ['Appelle', 'Appelé par'], sql: ['Interroge (SQL)', 'Interrogé par (SQL)'], fk: ['Référence (clé étrangère)', 'Référencé par (clé étrangère)'],
+  include: [texte('Includes', 'Inclut'), texte('Included in', 'Inclus dans')], import: [texte('Imports', 'Importe'), texte('Imported by', 'Importé par')], http: [texte('Calls (HTTP)', 'Appelle (HTTP)'), texte('Called by (HTTP)', 'Appelé par (HTTP)')],
+  call: [texte('Calls', 'Appelle'), texte('Called by', 'Appelé par')], sql: [texte('Queries (SQL)', 'Interroge (SQL)'), texte('Queried by (SQL)', 'Interrogé par (SQL)')], fk: [texte('References (foreign key)', 'Référence (clé étrangère)'), texte('Referenced by (foreign key)', 'Référencé par (clé étrangère)')],
 };
 
 const nomDe = (e) => e?.name || e?.id || e?.kind || '';
-const nombre = (v) => v.toLocaleString('fr-FR');
+const nombre = (v) => v.toLocaleString(langue);
 
 // Lignes de description de l'élément : [libellé, valeur]. Une valeur absente ne donne pas de ligne ;
 // une couche ou un genre inconnu s'affiche tel quel.
 export function lignesDe(e) {
   const lignes = [];
-  if (e.layer) lignes.push(['Couche', COUCHES[e.layer] || e.layer]);
-  lignes.push(['Genre', NOMS[e.kind] || e.kind]);
+  if (e.layer) lignes.push([texte('Layer', 'Couche'), COUCHES[e.layer] || e.layer]);
+  lignes.push([texte('Kind', 'Genre'), NOMS[e.kind] || e.kind]);
   // Le cœur (module « * ») est à tout le monde : la ligne ne le distinguerait de rien.
   if (e.module && e.module !== '*') lignes.push(['Module', e.module]);
-  if (e.moduleOrigine) lignes.push(['Module d’origine', e.moduleOrigine]);
+  if (e.moduleOrigine) lignes.push([texte('Original module', 'Module d’origine'), e.moduleOrigine]);
   // Bâtiment regroupé (regroupement.js) : lignes additionnées, complexité de son fichier le plus complexe.
-  if (Array.isArray(e.membres)) lignes.push(['Regroupe', `${nombre(e.membres.length)} ${e.kind === 'table' ? 'tables' : 'fichiers'}`]);
-  if (Number.isFinite(e.lines)) lignes.push([e.kind === 'table' ? 'Colonnes' : 'Lignes', nombre(e.lines)]);
-  if (Number.isFinite(e.complexity)) lignes.push([Array.isArray(e.membres) ? 'Complexité (la plus forte)' : 'Complexité', Math.round(e.complexity * 100) + ' %']);
+  if (Array.isArray(e.membres)) lignes.push([texte('Contains', 'Regroupe'), `${nombre(e.membres.length)} ${e.kind === 'table' ? 'tables' : texte('files', 'fichiers')}`]);
+  if (Number.isFinite(e.lines)) lignes.push([e.kind === 'table' ? texte('Columns', 'Colonnes') : texte('Lines', 'Lignes'), nombre(e.lines)]);
+  if (Number.isFinite(e.complexity)) lignes.push([Array.isArray(e.membres) ? texte('Peak complexity', 'Complexité (la plus forte)') : texte('Complexity', 'Complexité'), pourcentage(e.complexity)]);
   return lignes;
 }
 
@@ -47,7 +49,7 @@ export function lignesDe(e) {
 // s'il tombe au-delà des `max` listés, il prend la tête de la liste pour rester visible.
 export function membresDe(e, max = 200, cherche = null) {
   const membres = Array.isArray(e?.membres) ? e.membres : [];
-  const unite = e?.kind === 'table' ? 'colonnes' : 'lignes';
+  const unite = e?.kind === 'table' ? texte('columns', 'colonnes') : texte('lines', 'lignes');
   let choisis = membres.slice(0, max);
   const rang = cherche == null ? -1 : membres.findIndex((m) => m.id === cherche);
   if (rang >= max && max > 0) choisis = [membres[rang], ...choisis.slice(0, max - 1)];
@@ -91,7 +93,7 @@ export function liensDe(model, id) {
     if (l.to === id && presents.has(l.from)) ajouter('entrant', l.kind, l.from, n);
   }
   const parId = new Map((model.elements || []).map((e) => [e.id, e]));
-  const parNom = (a, b) => nomDe(parId.get(a.autre)).localeCompare(nomDe(parId.get(b.autre)), 'fr') || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0);
+  const parNom = (a, b) => nomDe(parId.get(a.autre)).localeCompare(nomDe(parId.get(b.autre)), langue) || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0);
   const tri = (sens) => [...groupes.values()].filter((g) => g.sens === sens).sort(parNom);
   return { sortants: tri('sortant'), entrants: tri('entrant') };
 }

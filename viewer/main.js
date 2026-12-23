@@ -3,6 +3,7 @@
 // Rendu par WebGPURenderer (three 0.188 a retiré GTAOPass et tout le post-traitement d'occlusion
 // WebGL ; décision de Steeve du 21/12/2026) : WebGPU quand le navigateur l'offre, sinon WebGL 2.
 // Les autres modules importent 'three' : les deux points d'entrée partagent three.core.js, donc les mêmes classes.
+import { langue, texte, pourcentage } from './langue.js';
 import * as THREE from 'three/webgpu';
 import { pass, mrt, output, normalView, attribute, mix, vec3, vec4, float, materialColor, materialEmissive } from 'three/tsl';
 import { ao as occlusion } from 'three/addons/tsl/display/GTAONode.js';
@@ -31,10 +32,21 @@ class DemarrageImpossible extends Error {
 }
 // Sans WebGL 2 (bureau distant, vieux portable), three.js lève une erreur opaque : on la nomme.
 const sonde = document.createElement('canvas');
-if (!sonde.getContext('webgl2')) throw new DemarrageImpossible('WAFERSCAPE : WebGL 2 indisponible dans ce navigateur');
+if (!sonde.getContext('webgl2')) throw new DemarrageImpossible(texte('WAFERSCAPE: WebGL 2 is unavailable in this browser', 'WAFERSCAPE : WebGL 2 indisponible dans ce navigateur'));
 
 const renderer = new THREE.WebGPURenderer({ antialias: true });
 await renderer.init();
+// Périphérique perdu (veille, pilote mis à jour, carte saturée) : sans message, la ville resterait figée
+// ou noire. Même point d'entrée en WebGPU et en repli WebGL 2. Le gestionnaire de three est gardé : il
+// journalise et cesse de dessiner. three ignore la raison « destroyed » : device.destroy() ne simule rien.
+let perdu = false;
+const noterPerte = renderer.onDeviceLost.bind(renderer);
+renderer.onDeviceLost = (info) => {
+  noterPerte(info);
+  perdu = true;
+  renderer.setAnimationLoop(null);
+  window.__waferscapePerte(`${info.api} : ${info.message}${info.reason ? ` (${info.reason})` : ''}`);
+};
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping;
@@ -62,13 +74,13 @@ scene.environmentIntensity = Number(params.get('env') || 0.42);
 const M = createMaterials(renderer);
 // Page ouverte hors de bin/waferscape.js, ou analyse refusée par lui (dossier disparu, .waferscape.json
 // cassé) : la cause du serveur est montrée au lieu d'un « fetch » muet.
-const reponseModele = await fetch('/api/model');
+const reponseModele = await fetch('/api/model', { headers: { 'Accept-Language': langue } });
 if (!reponseModele.ok) {
   // Un 404 vient d'un autre serveur (son corps, « not found », ne parle pas de ce projet) ; son serveur à lui
   // ne répond jamais 404 ici. « erreur interne du serveur » ne dit rien non plus à qui lit l'écran.
   const cause = (reponseModele.status === 404 ? '' : await reponseModele.text()).trim();
-  const nommee = cause && cause !== 'erreur interne du serveur';
-  throw new DemarrageImpossible(nommee ? cause.replace(/^analyse impossible : /, 'Le projet n’a pas pu être analysé : ') : `Le serveur n’a pas donné de modèle (/api/model, réponse ${reponseModele.status}). Ouvre la page par son serveur : npm run demo, ou node bin/waferscape.js <dossier>.`);
+  const nommee = cause && cause !== texte('Internal server error', 'erreur interne du serveur');
+  throw new DemarrageImpossible(nommee ? cause.replace(/^analyse impossible : /, 'Le projet n’a pas pu être analysé : ') : texte(`No model returned by /api/model (HTTP ${reponseModele.status}). Start the server with npm run demo or node bin/waferscape.js <folder> and open its URL.`, `Le serveur n’a pas donné de modèle (/api/model, réponse ${reponseModele.status}). Ouvre la page par son serveur : npm run demo, ou node bin/waferscape.js <dossier>.`));
 }
 // Gros projet : plusieurs fichiers par bâtiment et au plus 30 secteurs (regroupement.js).
 const model = regrouper(await reponseModele.json());
@@ -76,11 +88,26 @@ const model = regrouper(await reponseModele.json());
 if (model.arretSeul) new EventSource('/api/flux');
 M.parts = await loadParts(params.get('modeles') === '0' ? [] : model.models);
 const rg = model.regroupement;
-document.getElementById('projet').textContent = (model.project?.name || 'Projet sans nom')
-  + (rg ? ` · ${rg.elements.toLocaleString('fr-FR')} éléments regroupés en ${rg.batiments.toLocaleString('fr-FR')} bâtiments` : '');
+document.getElementById('projet').textContent = (model.project?.name || texte('Unnamed project', 'Projet sans nom'))
+  + (rg ? ` · ${rg.elements.toLocaleString(langue)} ${texte('items grouped into', 'éléments regroupés en')} ${rg.batiments.toLocaleString(langue)} ${texte('buildings', 'bâtiments')}` : '');
+// Ce que la ville ne montre pas (textes du serveur, posés en textContent) : au centre quand elle est vide,
+// sinon dans un bloc replié. La démonstration n'a ni l'un ni l'autre.
+const { empty, limits = [] } = model.analysis || {};
+if (empty || limits.length) {
+  const bloc = document.getElementById(empty ? 'vide' : 'limites');
+  const liste = document.createElement('ul');
+  liste.append(...limits.map((texte) => { const li = document.createElement('li'); li.textContent = texte; return li; }));
+  if (empty) {
+    const message = document.createElement('p'), suite = document.createElement('p');
+    message.textContent = empty;
+    suite.textContent = texte('Add code or choose another folder, then reload the page.', 'Ajoute du code ou vise un autre dossier, puis recharge la page.');
+    bloc.append(message, ...(limits.length ? [liste] : []), suite);
+  } else bloc.append(liste);
+  bloc.hidden = false;
+}
 const { city, pickables, radius, flux, rotors, layout, etiquettes, annexes } = buildCity(model, M);
 // Ce que la disposition n'a pas pu placer ne disparaît pas en silence.
-if (layout.ignores.length) console.warn(`Waferscape : ${layout.ignores.length} élément(s) non placé(s) — ${layout.ignores.join(' ; ')}`);
+if (layout.ignores.length) console.warn(`Waferscape : ${layout.ignores.length} ${texte('unplaced item(s)', 'élément(s) non placé(s)')} — ${layout.ignores.join(' ; ')}`);
 scene.add(city);
 // Ombre de contact sur le fond du studio, sans masquer le dessous du disque.
 const sol = new THREE.Mesh(new THREE.PlaneGeometry(radius * 8, radius * 8),
@@ -96,11 +123,11 @@ scene.add(sol);
 // l'exécution (décision de Steeve du 16/12/2026, option A). Leur COULEUR reste tirée au sort selon un
 // profil par nature de lien : elle dit le genre d'opération typique, pas l'opération réelle.
 const OPERATIONS = {
-  lecture: { coul: '#3fa9ff', nom: 'Lecture (SELECT, GET)', v: 7, t: 0.17 },
-  ecriture: { coul: '#ffb347', nom: 'Écriture (INSERT, UPDATE, POST)', v: 4.5, t: 0.24 },
-  suppression: { coul: '#ff3d5a', nom: 'Suppression (DELETE)', v: 9, t: 0.2 },
-  appel: { coul: '#b18cff', nom: 'Appel de méthode', v: 6, t: 0.17 },
-  rendu: { coul: '#41f0ff', nom: 'Chargement / rendu', v: 8, t: 0.15 },
+  lecture: { coul: '#3fa9ff', nom: texte('Read (SELECT, GET)', 'Lecture (SELECT, GET)'), v: 7, t: 0.17 },
+  ecriture: { coul: '#ffb347', nom: texte('Write (INSERT, UPDATE, POST)', 'Écriture (INSERT, UPDATE, POST)'), v: 4.5, t: 0.24 },
+  suppression: { coul: '#ff3d5a', nom: texte('Delete (DELETE)', 'Suppression (DELETE)'), v: 9, t: 0.2 },
+  appel: { coul: '#b18cff', nom: texte('Method call', 'Appel de méthode'), v: 6, t: 0.17 },
+  rendu: { coul: '#41f0ff', nom: texte('Loading / rendering', 'Chargement / rendu'), v: 8, t: 0.15 },
 };
 const PROFIL = { sql: [['lecture', 0.62], ['ecriture', 0.3], ['suppression', 0.08]], http: [['lecture', 0.55], ['ecriture', 0.38], ['suppression', 0.07]], call: [['appel', 0.85], ['lecture', 0.15]], import: [['rendu', 1]], include: [['rendu', 1]], fk: [['lecture', 0.8], ['suppression', 0.2]] };
 const PAR_BUS = 4, _alea = (() => { let s = 99; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
@@ -183,8 +210,8 @@ for (const [k, n] of Object.entries(NOMS)) {
   if (l) l.noms.push(n); else lumieres.push({ coul: ACCENT[k], noms: [n] });
 }
 document.getElementById('symboles').innerHTML = lumieres.map(({ coul, noms }) => `<div><i style="background:${coul};color:${coul}"></i>${noms.join(' · ')}</div>`).join('')
-  + '<div style="margin-top:8px;font-weight:600">Liens entre modules (8 barres max.)</div><div><i style="background:#39bcff"></i>Entrants</div><div><i style="background:#ff9c34"></i>Sortants</div>'
-  + '<div style="margin-top:8px;font-weight:600">Impulsions</div><div style="opacity:.8;max-width:240px">Cadence : nombre de références relevées dans le code, pas une mesure d’exécution. Couleur : opération typique de ce genre de lien.</div>' + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
+  + `<div style="margin-top:8px;font-weight:600">${texte('Links between modules (up to 8 bars)', 'Liens entre modules (8 barres max.)')}</div><div><i style="background:#39bcff"></i>${texte('Incoming', 'Entrants')}</div><div><i style="background:#ff9c34"></i>${texte('Outgoing', 'Sortants')}</div>`
+  + `<div style="margin-top:8px;font-weight:600">${texte('Pulses', 'Impulsions')}</div><div style="opacity:.8;max-width:240px">${texte('Frequency reflects code references, not runtime activity. Color indicates a typical operation for this link type.', 'Cadence : nombre de références relevées dans le code, pas une mesure d’exécution. Couleur : opération typique de ce genre de lien.')}</div>` + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
 
 // Survol : nom et genre de l'élément sous le curseur.
 // L'infobulle se place côté curseur + 14 px, passe de l'autre côté du curseur si elle sortirait
@@ -211,8 +238,8 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   if (!e) { masquerInfo(); return; }
   // Construite nœud par nœud : le nom vient du projet analysé et ne doit jamais être lu comme du HTML.
   const nom = document.createElement('b'); nom.textContent = e.name || e.id || e.kind;
-  const aide = document.createElement('small'); aide.textContent = 'Clic : sa fiche';
-  info.replaceChildren(nom, `${e.membres ? e.membres.length + (e.kind === 'table' ? ' tables · ' : ' fichiers · ') : ''}${NOMS[e.kind] || e.kind} · ${e.lines} ${e.kind === 'table' ? 'colonnes' : 'lignes'} · complexité ${Math.round(e.complexity * 100)} %`);
+  const aide = document.createElement('small'); aide.textContent = texte('Click for details', 'Clic : sa fiche');
+  info.replaceChildren(nom, `${e.membres ? e.membres.length + (e.kind === 'table' ? ' tables · ' : texte(' files · ', ' fichiers · ')) : ''}${NOMS[e.kind] || e.kind} · ${e.lines} ${e.kind === 'table' ? texte('columns', 'colonnes') : texte('lines', 'lignes')} · ${texte('complexity', 'complexité')} ${pourcentage(e.complexity)}`);
   const { detail } = profile(e);
   info.append(document.createElement('br'), detail || aide);
   if (detail) info.append(document.createElement('br'), aide);
@@ -224,6 +251,7 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
 // Le masquage se fait donc aussi à la sortie du canevas (légende, bord de la fenêtre).
 renderer.domElement.addEventListener('pointerleave', masquerInfo);
 document.getElementById('legende').addEventListener('pointerenter', masquerInfo);
+document.getElementById('limites').addEventListener('pointerenter', masquerInfo);
 
 // Sélection : un clic (gauche, sans glisser) sur un bâtiment le met en surbrillance et ouvre sa
 // fiche. Échap ou un clic à vide referment. Le clic droit reste au déplacement de la vue.
@@ -292,12 +320,12 @@ const noeud = (balise, ...enfants) => {
 const bouton = (action, ...enfants) => { const b = noeud('button', ...enfants); b.type = 'button'; b.className = b.dataset.action = action; return b; };
 function listeLiens(titre, liste, parId) {
   const h3 = noeud('h3', titre, liste.length ? noeud('span', String(liste.length)) : '');
-  if (!liste.length) return noeud('section', h3, noeud('p', { className: 'aucun' }, 'Aucun lien dessiné.'));
+  if (!liste.length) return noeud('section', h3, noeud('p', { className: 'aucun' }, texte('No links shown.', 'Aucun lien dessiné.')));
   const ul = document.createElement('ul');
   for (const g of liste) {
     const autre = parId.get(g.autre);
     const pastille = document.createElement('i'); pastille.style.background = pastille.style.color = LINK_COLOR[g.kind] || '#ffffff';
-    const b = bouton('lien', pastille, noeud('b', autre.name || autre.id), noeud('small', `${(NOMS_LIEN[g.kind] || [g.kind, g.kind])[g.sens === 'entrant' ? 1 : 0]}${g.n > 1 ? ' × ' + g.n.toLocaleString('fr-FR') : ''}`));
+    const b = bouton('lien', pastille, noeud('b', autre.name || autre.id), noeud('small', `${(NOMS_LIEN[g.kind] || [g.kind, g.kind])[g.sens === 'entrant' ? 1 : 0]}${g.n > 1 ? ' × ' + g.n.toLocaleString(langue) : ''}`));
     b.dataset.id = g.autre; b.title = autre.path || '';
     ul.append(noeud('li', b));
   }
@@ -309,14 +337,14 @@ function listeMembres(e, cherche) {
   const { liste, reste } = membresDe(e, 200, cherche);
   if (!liste.length) return null;
   const ul = noeud('ul', {}, liste.map((m) => noeud('li', { className: m.cherche ? 'membre cherche' : 'membre', title: m.chemin }, noeud('b', m.nom), m.detail ? noeud('small', m.detail) : null)));
-  return noeud('section', noeud('h3', 'Contenu', noeud('span', e.membres.length.toLocaleString('fr-FR'))), ul,
-    reste ? noeud('p', { className: 'aucun' }, `… et ${reste.toLocaleString('fr-FR')} de plus.`) : null);
+  return noeud('section', noeud('h3', texte('Contents', 'Contenu'), noeud('span', e.membres.length.toLocaleString(langue))), ul,
+    reste ? noeud('p', { className: 'aucun' }, texte(`… and ${reste.toLocaleString(langue)} more.`, `… et ${reste.toLocaleString(langue)} de plus.`)) : null);
 }
 function remplirFiche(e, liens, parId, cherche) {
-  const fermer = bouton('fermer', '×'); fermer.title = 'Fermer (Échap)'; fermer.setAttribute('aria-label', 'Fermer la fiche');
+  const fermer = bouton('fermer', '×'); fermer.title = texte('Close (Esc)', 'Fermer (Échap)'); fermer.setAttribute('aria-label', texte('Close details', 'Fermer la fiche'));
   const dl = document.createElement('dl');
   for (const [libelle, valeur] of lignesDe(e)) dl.append(noeud('dt', libelle), noeud('dd', valeur));
-  const voir = bouton('voir', 'Voir sur le wafer'); voir.title = 'Cadre le bâtiment dans la vue';
+  const voir = bouton('voir', texte('View on wafer', 'Voir sur le wafer')); voir.title = texte('Center the building in view', 'Cadre le bâtiment dans la vue');
   // replaceChildren écrirait « null » pour une partie absente (chemin vide, aucun contenu) : filtrée.
   fiche.replaceChildren(...[
     noeud('header', noeud('h2', e.name || e.id || e.kind), fermer),
@@ -325,8 +353,8 @@ function remplirFiche(e, liens, parId, cherche) {
     noeud('p', { className: 'traits' }, traitsDe(e).map((t) => noeud('span', t))),
     voir,
     listeMembres(e, cherche),
-    listeLiens('Il utilise', liens.sortants, parId),
-    listeLiens('Utilisé par', liens.entrants, parId),
+    listeLiens(texte('Uses', 'Il utilise'), liens.sortants, parId),
+    listeLiens(texte('Used by', 'Utilisé par'), liens.entrants, parId),
   ].filter(Boolean));
 }
 
@@ -410,11 +438,11 @@ function afficherResultats() {
     const b = noeud('button', { type: 'button', id: 'resultat-' + i, title: r.chemin }, noeud('b', r.nom),
       noeud('small', [NOMS[r.genre] || r.genre, r.module && r.module !== '*' ? r.module : ''].filter(Boolean).join(' · ')),
       // Le chemin départage deux fichiers de même nom ; « dans » dit sur quel bâtiment regroupé on atterrit.
-      r.chemin || r.dans ? noeud('small', { className: 'chemin' }, [r.chemin, r.dans ? 'dans « ' + r.dans + ' »' : ''].filter(Boolean).join(' · ')) : null);
+      r.chemin || r.dans ? noeud('small', { className: 'chemin' }, [r.chemin, r.dans ? texte(`in “${r.dans}”`, `dans « ${r.dans} »`) : ''].filter(Boolean).join(' · ')) : null);
     b.setAttribute('role', 'option'); b.dataset.n = i;
     return noeud('li', b);
   }));
-  const bilan = !total ? 'Aucun fichier ni table de ce nom.' : total > resultats.length ? `${resultats.length} premiers sur ${total.toLocaleString('fr-FR')}` : `${total.toLocaleString('fr-FR')} résultat${total > 1 ? 's' : ''}`;
+  const bilan = !total ? texte('No matching file or table.', 'Aucun fichier ni table de ce nom.') : total > resultats.length ? texte(`First ${resultats.length} of ${total.toLocaleString(langue)}`, `${resultats.length} premiers sur ${total.toLocaleString(langue)}`) : `${total.toLocaleString(langue)} ${texte('result', 'résultat')}${total > 1 ? 's' : ''}`;
   listeResultats.replaceChildren(...[resultats.length ? ul : null, noeud('p', { className: 'bilan' }, bilan)].filter(Boolean));
   listeResultats.hidden = false; champ.setAttribute('aria-expanded', 'true');
   actif = -1; if (resultats.length) marquerActif(0);
@@ -479,7 +507,8 @@ for (const id of maillages.keys()) surligner(id, false);
 sun.shadow.needsUpdate = true;
 
 let images = 0, avant = performance.now();
-renderer.setAnimationLoop(() => {
+// Perte survenue pendant la construction : la boucle ne part pas, le message reste à l'écran.
+if (!perdu) renderer.setAnimationLoop(() => {
   const maintenant = performance.now(), dt = Math.min(0.1, (maintenant - avant) / 1000); avant = maintenant;
   controls.update();
   animerImpulsions(dt);
@@ -489,6 +518,8 @@ renderer.setAnimationLoop(() => {
   etiquettes.mettreAJour(camera);
   labels.render(scene, camera);
   if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, regroupement: model.regroupement || null, modeles: [...M.parts.keys()], annexes, camera,
+  // Coût de la dernière image, toutes passes comprises, sous WebGPU comme sous WebGL 2 (lu par scripts/mesure-rendu.js).
+  get rendu() { const r = renderer.info.render; return { moteur: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2', appels: r.drawCalls, triangles: r.triangles }; },
   // Ouverture et cadrage par identifiant (la recherche par nom fait de même depuis son champ).
   selection: { get id() { return selection?.id ?? null; }, ouvrir: (id) => { const e = parId.get(id); if (e) selectionner(e); return !!e; }, fermer: () => deselectionner(), cadrer: (id) => { const e = parId.get(id); if (e) cadrer(e); } } }; }
 });

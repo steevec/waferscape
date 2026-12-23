@@ -14,9 +14,10 @@
 // Les appels et les triangles sont stables d'une session à l'autre ; les millisecondes
 // bougent de 20 à 30 % selon la charge du poste : ne comparer que des mesures prises
 // dans la même session.
-// Depuis le passage au rendu WebGPU (21/12/2026), les appels et les triangles lisent 0 : ce
-// compteur n'intercepte que WebGL 2 (il ne compte que si le navigateur retombe sur WebGL 2).
-// Les millisecondes par image restent justes.
+// Appels et triangles viennent de renderer.info, exposé par la visionneuse
+// (window.__waferscape.rendu) : toutes les passes d'une image, sous WebGPU comme sous WebGL 2.
+// Sur un état antérieur au 22/12/2026, qui ne l'expose pas, ils valent null.
+// WEBGL=1 masque WebGPU pour mesurer le repli WebGL 2 ; le champ moteur dit lequel a servi.
 //
 // Playwright n'est pas une dépendance du dépôt : il est chargé depuis l'installation de Nexa.
 import { createRequire } from 'node:module';
@@ -39,16 +40,12 @@ const port = 4391 + Number(graine);
 const serveur = spawn(process.execPath, [path.join(racine, 'bin/waferscape.js'), '--demo', '--seed', graine, '--port', String(port), '--no-open'], { windowsHide: true, stdio: 'pipe' });
 await new Promise((ok) => serveur.stdout.on('data', (d) => { if (String(d).includes('http')) ok(); }));
 
-// Compteur d'appels de dessin et de triangles, remis à zéro à chaque image.
-const compteur = () => {
-  const p = WebGL2RenderingContext.prototype, st = (window.__cpt = { appels: 0, tri: 0, images: [] });
-  const tri = (mode, n) => (mode === 4 ? n / 3 : 0);
-  for (const [nom, idx, inst] of [['drawElements', 1, -1], ['drawArrays', 2, -1], ['drawElementsInstanced', 1, 4], ['drawArraysInstanced', 2, 3]]) {
-    const f = p[nom];
-    p[nom] = function (...a) { st.appels++; st.tri += tri(a[0], a[idx]) * (inst >= 0 ? a[inst] : 1); return f.apply(this, a); };
-  }
+// Relevé à chaque image, après le rendu : three remet renderer.info à zéro au début de la suivante.
+const compteur = (webgl) => {
+  if (webgl) Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined });
+  const st = (window.__cpt = { images: [] });
   const raf = window.requestAnimationFrame;
-  window.requestAnimationFrame = (cb) => raf((t) => { st.images.push({ t, appels: st.appels, tri: st.tri }); st.appels = 0; st.tri = 0; cb(t); });
+  window.requestAnimationFrame = (cb) => raf((t) => { cb(t); st.images.push({ t, ...window.__waferscape?.rendu }); });
 };
 
 const navigateur = await chromium.launch({ headless: true, channel: 'chrome', args: process.env.SANS_VSYNC ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [] });
@@ -60,7 +57,7 @@ try {
     const erreurs = [];
     page.on('console', (m) => { if (['warning', 'error'].includes(m.type())) erreurs.push(m.text()); });
     page.on('pageerror', (e) => erreurs.push(String(e)));
-    await page.addInitScript(compteur);
+    await page.addInitScript(compteur, !!process.env.WEBGL);
     const t0 = Date.now();
     await page.goto(`http://localhost:${port}/${q}`);
     await page.waitForFunction(() => window.__waferscape?.pret, null, { timeout: 180000 });
@@ -71,7 +68,8 @@ try {
     const m = await page.evaluate(() => {
       const im = window.__cpt.images, d = im.slice(1).map((x, i) => x.t - im[i].t).sort((a, b) => a - b);
       const med = (a) => a[Math.floor(a.length / 2)];
-      return { images: im.length, msImage: med(d), appels: med(im.map((x) => x.appels).sort((a, b) => a - b)), triangles: med(im.map((x) => x.tri).sort((a, b) => a - b)), modeles: window.__waferscape.modeles };
+      const medDe = (c) => med(im.map((x) => x[c]).sort((a, b) => a - b)) ?? null;
+      return { images: im.length, moteur: window.__waferscape.rendu?.moteur ?? null, msImage: med(d), appels: medDe('appels'), triangles: medDe('triangles'), modeles: window.__waferscape.modeles };
     });
     await page.screenshot({ path: path.join(sortie, `vue-${nom}-g${graine}.png`) });
     resultats[nom] = { chargeMs: charge, ...m, erreurs };

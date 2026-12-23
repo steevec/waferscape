@@ -1,3 +1,5 @@
+import { texte } from './langue.js';
+
 // Disposition radiale : l'interface au centre, puis un anneau par couche (front, serveur, données,
 // base). Chaque module du projet occupe un secteur angulaire qui traverse tous les anneaux : son
 // front, son serveur et ses tables restent alignés sur le même rayon. Dans un anneau où un module n'a
@@ -16,7 +18,7 @@ export function completer(e) {
   const brut = e.features && typeof e.features === 'object' ? Object.entries(e.features) : [];
   const traits = Object.fromEntries(brut.filter(([, v]) => Number.isFinite(v) && v >= 0));
   const nombre = (v, def) => (Number.isFinite(v) && v >= 0 ? v : def);
-  const c = { ...e, features: traits, id: e.id ?? '', lines: nombre(e.lines, 0), complexity: nombre(e.complexity, 0.5), module: e.module || 'sans module', layer: e.layer || 'sans couche' };
+  const c = { ...e, features: traits, id: e.id ?? '', lines: nombre(e.lines, 0), complexity: nombre(e.complexity, 0.5), module: e.module || texte('no module', 'sans module'), layer: e.layer || texte('no layer', 'sans couche') };
   return ['features', 'id', 'lines', 'complexity', 'module', 'layer'].every((k) => c[k] === e[k]) ? e : c;
 }
 
@@ -36,7 +38,7 @@ export function layoutRadial(model) {
   const elements = [], ignores = [];
   (Array.isArray(model.elements) ? model.elements : []).forEach((e, i) => {
     const c = completer(e);
-    if (c) elements.push(c); else ignores.push(`l'entrée n°${i + 1} n'est pas un élément`);
+    if (c) elements.push(c); else ignores.push(texte(`Entry ${i + 1} is not an element`, `l'entrée n°${i + 1} n'est pas un élément`));
   });
   // Cœur : la première interface ; les suivantes ont leur anneau, juste autour du cœur.
   const core = elements.find((e) => e.layer === 'interface');
@@ -209,6 +211,6 @@ export function layoutRadial(model) {
   // Filet : tout élément que la disposition n'a pas placé (ni en bâtiment, ni en cœur) est nommé,
   // pour que la visionneuse le dise au lieu de le perdre en silence.
   const poses = new Set(placed.map((p) => p.e)); if (core) poses.add(core);
-  for (const e of elements) if (!poses.has(e)) ignores.push(e.name || e.id || e.kind || 'élément sans nom');
+  for (const e of elements) if (!poses.has(e)) ignores.push(e.name || e.id || e.kind || texte('unnamed element', 'élément sans nom'));
   return { R0, ROAD, AVENUE, rings, sectors, placed, ignores, Rmax, core };
 }
