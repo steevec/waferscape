@@ -15,7 +15,7 @@ Waferscape turns a codebase into a 3D city etched on a silicon wafer:
 ![Overview](docs/captures/prototype-1-ensemble.png)
 ![Close-up](docs/captures/prototype-1-proche.png)
 
-*These screenshots show optional 3D models installed locally. The npm package generates buildings procedurally and does not include those models.*
+*These screenshots show the demo project as the npm package draws it: every building is generated procedurally, with no 3D model to install.*
 
 The viewer follows your browser language and the CLI follows your system locale. Both use French for French locales and English otherwise.
 

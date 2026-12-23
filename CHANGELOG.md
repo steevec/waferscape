@@ -4,8 +4,8 @@
 
 ### City
 
-- 27 more building shapes, and dedicated architectures for six code structures.
-- A monumental processor at the core; the largest element of each kind becomes a landmark with its own animated design.
+- Many more building shapes, drawn from motherboard parts: processors with gold pins, heatsinks, aluminium capacitors, blue memory banks; dedicated architectures for six code structures.
+- A stepped core with lit windows, four white bridges and a glass crystal; lighter ramparts and roads, a restrained blue and amber palette.
 - Denser districts, more relief in the overview, closed rings on small projects, and more readable large projects.
 
 ### Viewer

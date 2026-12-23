@@ -8,13 +8,12 @@
 //   - le nombre de modules (aérations, panneaux, tuyaux, antennes) suit la complexité.
 // Le tirage est déterministe (graine = identifiant) : un même code redonne toujours le même bâtiment.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ACCENT, niveauDe } from './materials.js';
 import { profile, seconde } from './variants.js';
 import { completer } from './layout.js';
 import { Builder, seeded } from './primitives.js';
 import { choisirSilhouette, gardePiece } from './silhouettes.js';
-import { TITANS } from './titans.js';
-import { processeur } from './processeur.js';
 import { TYPES, annexesDe, developper, placeCour } from './annexes.js';
 
 export { Builder, seeded } from './primitives.js';
@@ -84,8 +83,11 @@ function bladeStack(b, M, e, s, r) {
     b.box(M.gunmetal(), s * 0.8, hj * 0.78, ep * 1.06, 0, 0.22 + hj * 0.1, z, 0, 0.02);
     const fentes = Math.round(4 + c * 8);
     for (let i = 0; i < fentes; i++) b.slab(M.dark(), s * 0.7, 0.05, ep * 1.1, 0, 0.22 + hj * (0.14 + (0.7 * i) / fentes), z);
-    b.slab(M.light(a, 0.9), s * 0.06, hj * 0.7, ep * 1.12, s * 0.45, 0.22 + hj * 0.12, z);
-    b.slab(M.light(a, 0.6), s * 0.8, 0.04, ep * 0.4, 0, 0.22 + hj, z);
+    // Chant avant : un peigne de contacts dorés, une lampe ambrée au-dessus ; un filet de la couleur du genre.
+    b.slab(M.deep(), 0.05, hj * 0.62, ep * 0.7, s * 0.475, 0.22 + hj * 0.12, z);
+    for (let q = 0; q < 10; q++) b.slab(M.light('#ffb75a', 0.3), 0.06, hj * 0.028, ep * 0.5, s * 0.485, 0.22 + hj * (0.16 + q * 0.055), z);
+    b.slab(M.light('#ffb75a', 0.9), 0.06, hj * 0.08, ep * 0.4, s * 0.48, 0.22 + hj * 0.82, z);
+    b.slab(M.light(a, 0.6), s * 0.8, 0.04, ep * 0.18, 0, 0.22 + hj, z);
     for (let q = 0; q < 3; q++) b.slab(M.chrome(), 0.12, 0.12, ep * 0.5, -s * 0.3 + q * s * 0.2, 0.22 + hj, z);
     // L'annexe de toit (pylône d'appels externes) se pose sur la première carte.
     if (j === 0) roofModules(b, M, r, 0, s * 0.96, ep, { y: 0.22 + hj, z }, a);
@@ -315,24 +317,16 @@ export function substrate(b, M, x, y, z, t, r, k = 1) {
 // rapport de la démo) : 40 unités cachées pour peu de gain. D'où 6.
 const R_DEMO = 17.5, HAUTEUR_MAX = 6;
 
-// Pièce animée : posée à part dans le groupe, tournée à chaque image par main.js autour de son axe `ax`.
-// Carte d'ombre figée au premier rendu (main.js) : une pièce qui tourne n'y projette rien.
-function monterRotor(groupe, g, e, ax, v, x, y, z) {
-  const obj = g.build(e); obj.position.set(x, y, z);
-  obj.traverse((m) => { if (m.isMesh) m.castShadow = false; });
-  groupe.add(obj);
-  return { obj, ax, v };
-}
-
 export function buildCore(M, e, R) {
   e = completer(e); // appels directs (hors disposition) : un élément incomplet reste constructible
   const b = new Builder(), r = seeded(e.id), a = ACCENT.entry, c = e.complexity;
   const H = Math.min(HAUTEUR_MAX, Math.max(1, R / R_DEMO)), sol = 0.8 * H; // sol = dessus du tambour
-  const n = 2 + Math.round(c * 1.5);
+  const n = 3 + Math.round(c);
   const pts = [[0, sol]], anneaux = [];
   for (let k = 0; k < n; k++) {
     const ri = R * (0.24 + (0.74 * k) / n), ro = R * (0.24 + (0.74 * (k + 1)) / n) - R * 0.04;
-    const hk = (5.2 - k * (3.1 / Math.max(1, n - 1))) * H;
+    // Un cratère : le cristal est au creux, la deuxième couronne fait le rebord, les autres descendent.
+    const hk = (k ? 5.2 - (k - 1) * (2.6 / Math.max(1, n - 2)) : 3.4) * H;
     pts.push([ri, sol], [ri, hk - 0.3], [ri + 0.2, hk], [ro - 0.08, hk], [ro, hk - 0.12], [ro, sol]);
     anneaux.push([ri, ro, hk, k]);
   }
@@ -370,7 +364,9 @@ export function buildCore(M, e, R) {
         const sz = Math.min(L * 0.6, 0.5 + r() * 0.6);
         b.box(M.ceramic(a, 3), sz, (0.18 + r() * 0.4) * H, sz * 0.7, c2 * rm, hk, s2 * rm, t2, 0.05);
       }
-      if (i % 4 === 0) b.slab(M.light(a, 0.7), 0.05, 0.22, 0.32, ct * (ro + 0.01), Math.max(sol + 0.05, hk - 0.6), st * (ro + 0.01), t);
+      // Paroi de la couronne : montants gris et fenêtres ambrées, une bleue de loin en loin.
+      b.slab(M.dark(), 0.1, Math.max(0.2, hk - sol - 0.25), 0.22, ct * (ro + 0.02), sol, st * (ro + 0.02), t);
+      if (i % 3) b.slab(M.light(i % 7 ? '#ff9a3c' : '#2b9dff', 0.8), 0.05, 0.42 * H, (per / nSeg) * 0.5, c2 * (ro + 0.02), hk - 0.85 * H, s2 * (ro + 0.02), t2);
     }
   }
   // Mini-turbines sur la couronne extérieure, à des angles irréguliers.
@@ -384,33 +380,70 @@ export function buildCore(M, e, R) {
   }
   // Paroi extérieure : fentes groupées par trois.
   for (let i = 0; i < 60; i++) { if (i % 5 > 2) continue; const t = (i / 60) * Math.PI * 2; b.slab(M.light(a, 0.8), 0.05, 0.3, 0.45, Math.cos(t) * (R * 1.052), 0.06, -Math.sin(t) * (R * 1.052), t); }
-  // Centre : puits, flèche, dôme ; le gyroscope tourne (pièces animées à part).
-  b.cyl(M.deep(), R * 0.23, R * 0.23, 0.1, 0, sol, 0, 48);
-  b.cyl(M.metal(), R * 0.06, R * 0.11, 0.6 * H, 0, sol + 0.1, 0, 24);
-  // Cristal : coque de verre à facettes, noyau incandescent à facettes plus petit.
-  const centre = 5.2 * H + R * 0.13;
-  b.add(M.glass(), new THREE.IcosahedronGeometry(R * 0.12, 1), 0, centre, 0, 0.3, 0.2, 0);
-  b.add(M.light('#57cfff', 1.5), new THREE.IcosahedronGeometry(R * 0.06, 1), 0, centre, 0);
-  for (let i = 0; i < 9; i++) {
-    const fil = M.light(i % 3 ? '#159fff' : '#ffae4c', 0.75);
-    b.add(fil, new THREE.TorusGeometry(R * 0.195, 0.035, 6, 80), 0, centre, 0, i * 0.43, i * 0.73, 0);
+  // Centre : une couronne blanche et son cristal, bleu en haut, ambré au pied.
+  const haute = anneaux[0][2], Rd = R * 0.25, [bord, , rebord] = anneaux[1];
+  b.ring(M.light('#2b9dff', 1.5), bord + 0.1, 0.17, 0, rebord + 0.05, 0, 120);
+  b.lathe(M.gunmetal(), [[0, sol], [R * 0.25, sol], [R * 0.25, haute], [0, haute]], 0, 0, 0, 64);
+  b.lathe(M.ceramic(a, 1), [[Rd * 0.94, haute], [R * 0.31, haute], [R * 0.31, haute + 0.45 * H], [R * 0.29, haute + 0.65 * H], [Rd * 0.94, haute + 0.65 * H]], 0, 0, 0, 72);
+  b.ring(M.light('#2b9dff', 1.2), R * 0.312, 0.09, 0, haute + 0.2 * H, 0, 96);
+  cristal(b, M, Rd * 1.08, haute + 0.55 * H, r);
+  // Quatre ponts blancs descendent du rebord jusqu'au pied : deux rails et un canal bleu.
+  for (let i = 0; i < 4; i++) {
+    const t = Math.PI / 4 + (i * Math.PI) / 2, ct = Math.cos(t), st = -Math.sin(t), larg = R * 0.17;
+    const x0 = bord + R * 0.05, y0 = rebord + 0.35 * H, x1 = R * 1.02, y1 = 2.6 * H, pente = Math.atan2(y1 - y0, x1 - x0), L = Math.hypot(x1 - x0, y1 - y0);
+    const travee = (mat, h, w, dz, dy) => b.add(mat, new RoundedBoxGeometry(L, h, w, 2, Math.min(0.1, h * 0.3)),
+      ct * (x0 + x1) / 2 + Math.sin(t) * dz, (y0 + y1) / 2 + dy, st * (x0 + x1) / 2 + Math.cos(t) * dz, 0, t, pente);
+    travee(M.ceramic(), 0.5 * H, larg, 0, 0);
+    for (const sg of [1, -1]) travee(M.ceramic(), 0.45 * H, larg * 0.24, sg * larg * 0.4, 0.35 * H);
+    travee(M.light('#3aa8ff', 1.3), 0.06, larg * 0.3, 0, 0.28 * H);
+    // Culée au bord du cœur, ouverte d'une fente ambrée.
+    b.box(M.ceramic(), R * 0.13, y1 + 0.3 * H, larg * 1.5, ct * R * 1.03, 0, st * R * 1.03, t, 0.12);
+    b.slab(M.light('#ff922b', 1.1), 0.08, 0.3 * H, larg * 0.8, ct * R * 1.096, 1.0 * H, st * R * 1.096, t);
+    b.slab(M.deep(), R * 0.07, 0.04, larg * 0.9, ct * R * 1.03, y1 + 0.3 * H, st * R * 1.03, t);
   }
-  b.ring(M.light(a, 1.0), R * 0.2, 0.05, 0, sol + 0.15, 0, 64);
-  b.cyl(M.ceramic(a, 2), 0.25, 0.35, 0.4 * H, 0, sol + 0.1 + R * 0.21, 0, 16);
-  b.cyl(M.metal(), 0.05, 0.12, (2.2 + c * 2) * H, 0, sol + 0.5 + R * 0.21, 0, 10);
-  b.sphere(M.light(a, 1.5), 0.12, 0, sol + 0.5 + (2.2 + c * 2) * H + R * 0.21, 0);
-  const tournants = [];
-  processeur(b, M, a, R, sol, centre, (ax, v, y) => { const g = new Builder(); tournants.push({ g, ax, v, y }); return g; });
-  const groupe = b.build(e);
-  const rotors = tournants.map(({ g, ax, v, y }) => monterRotor(groupe, g, e, ax, v, 0, y, 0));
-  for (const [rad, ax, v] of [[R * 0.15, 'x', 0.6], [R * 0.12, 'z', -0.9], [R * 0.17, 'y', 0.25]]) {
-    const g = new Builder();
-    g.add(M.metal(), new THREE.TorusGeometry(rad, 0.06, 8, 64), 0, 0, 0, Math.PI / 2, 0, 0);
-    g.add(M.light(a, 0.7), new THREE.TorusGeometry(rad, 0.02, 6, 64), 0, 0.07, 0, Math.PI / 2, 0, 0);
-    rotors.push(monterRotor(groupe, g, e, ax, v, 0, centre, 0));
+  return b.build(e);
+}
+
+// Cristal du cœur : une enveloppe de verre à facettes, plus large à mi-hauteur, et dedans un noyau blanc
+// d'où partent des filaments, bleus vers le haut, ambrés vers le bas. Le verre reste transparent : un
+// volume lumineux plein ferait une boule unie, sans profondeur.
+function cristal(b, M, R, y, r) {
+  const pans = 9, profil = [[0.62, 0], [1, 0.42], [0.93, 0.86], [0.5, 1.2], [0, 1.34]];
+  const noeud = (i, k, f = 1) => {
+    const t = ((i + (k % 2) * 0.5) / pans) * Math.PI * 2, [rayon, h] = profil[k];
+    return new THREE.Vector3(Math.cos(t) * rayon * R * f, h * R, Math.sin(t) * rayon * R * f);
+  };
+  const facettes = [], arete = (u, v, p, mat) => {
+    const g = new THREE.CylinderGeometry(p, p, u.distanceTo(v), 5), m = u.clone().add(v).multiplyScalar(0.5);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.clone().sub(u).normalize()));
+    b.add(mat, g, m.x, y + m.y, m.z);
+  };
+  const teinte = (h) => M.light(h > 0.95 ? '#3f8cff' : h > 0.6 ? '#8fbcff' : h > 0.3 ? '#ffd9a8' : '#ff9a3c', 1.1);
+  const centre = new THREE.Vector3(0, R * 0.52, 0);
+  for (let k = 0; k < profil.length; k++) for (let i = 0; i < pans; i++) {
+    const u = noeud(i, k);
+    if (k < profil.length - 1) {
+      // Deux triangles par maille, décalés d'un demi-pan d'un étage à l'autre.
+      const v = noeud(i + 1, k), w = noeud(k % 2 ? i + 1 : i, k + 1), z = noeud(k % 2 ? i : i - 1, k + 1);
+      facettes.push(u, w, v, u, z, w);
+      arete(u, v, R * 0.012, M.light('#bcd8ff', 0.5));
+      arete(u, w, R * 0.012, M.light('#bcd8ff', 0.5));
+      if (k < profil.length - 2) arete(u, z, R * 0.012, M.light('#bcd8ff', 0.5));
+    }
+    // Un filament brisé du noyau vers le sommet de la facette.
+    if (k === profil.length - 1 && i) continue;
+    const bout = noeud(i, k, 0.94), coude = centre.clone().lerp(bout, 0.5).add(new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(R * 0.28));
+    arete(centre, coude, R * 0.018, teinte((centre.y / R + profil[k][1]) / 2));
+    arete(coude, bout, R * 0.011, teinte(profil[k][1]));
   }
-  groupe.userData.rotors = rotors;
-  return groupe;
+  const g = new THREE.BufferGeometry().setFromPoints(facettes);
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(facettes.length * 2), 2));
+  g.computeVertexNormals();
+  b.add(M.glass(), g, 0, y, 0);
+  b.add(M.light('#e6efff', 1.6), new THREE.IcosahedronGeometry(R * 0.15, 1), 0, y + centre.y, 0);
+  // Flèche bleue au-dessus du noyau, foyer ambré au pied.
+  b.add(M.light('#4f97ff', 1), new THREE.ConeGeometry(R * 0.16, R * 0.5, 6), 0, y + R * 0.92, 0);
+  b.ring(M.light('#ffae5c', 1.3), R * 0.5, R * 0.035, 0, y + R * 0.05, 0, 48);
 }
 
 const PAR_GENRE = { class: tower, routes: domeStation, functions: rack, model: chip, test: turbine, table: tank, page: pavilion, component: pavilion, style: pavilion };
@@ -552,13 +585,10 @@ export function choisirPiece(parts, e) {
 
 // varier : une partie des bâtiments laisse sa pièce 3D pour une silhouette (gardePiece, silhouettes.js),
 // pour qu'un quartier ne répète pas la même pièce. La ville le demande ; un appel direct garde la pièce.
-// titan : le bâtiment prend l'architecture monumentale de son genre (titans.js) ; ses pièces animées
-// sont rendues dans groupe.userData.rotors.
-export function buildElement(M, e, size, cote = 1, varier = false, titan = false) {
+export function buildElement(M, e, size, cote = 1, varier = false) {
   e = completer(e); // appels directs (hors disposition) : un élément incomplet reste constructible
   const b = new Builder(), r = seeded(e.id), ra = seeded(e.id + ':annexes');
-  const monument = titan ? TITANS[e.kind]?.[0] : null;
-  const part = monument || (varier && !gardePiece(e)) ? undefined : choisirPiece(M.parts, e);
+  const part = varier && !gardePiece(e) ? undefined : choisirPiece(M.parts, e);
   // 7 au plus dans la cour, 4 au plus sur le toit.
   const demande = annexesDe(e);
   const cour = developper(demande.filter((a) => a.lieu === 'cour')).slice(0, 7);
@@ -569,7 +599,7 @@ export function buildElement(M, e, size, cote = 1, varier = false, titan = false
   // milieu de la puce, sur chaque page qui appelle le réseau, et une climatiseuse y allait aussi une
   // fois sur deux (vérification du 17/12/2026). Ça tient toujours : une page réclame 3 capteurs et 4
   // annexes de toit au plus, pour 7 places en cour.
-  if (!monument && ((!part && e.kind === 'component') || e.kind === 'page')) {
+  if ((!part && e.kind === 'component') || e.kind === 'page') {
     for (const a of toit) if (cour.length < 7) cour.push(a);
     toit.length = 0;
   }
@@ -632,7 +662,7 @@ export function buildElement(M, e, size, cote = 1, varier = false, titan = false
   // de toit descendent dans la cour.
   const niveau = niveauDe(e.complexity);
   const Me = { ...M, ceramic: (t) => M.ceramic(t, t ? niveau : 1), toit: [...toit], sens: cote, poses: [] };
-  const dessiner = monument || choisirSilhouette(e), tournants = [];
+  const dessiner = choisirSilhouette(e);
   let taille = size;
   if (cour.length) {
     reserver();
@@ -646,9 +676,8 @@ export function buildElement(M, e, size, cote = 1, varier = false, titan = false
     const outils = {
       toit: (n, w, d, pose) => roofModules(b, Me, r, n, w, d, pose, ACCENT[e.kind] || '#ffffff'),
       contacts: (y) => contacts(b, Me, e, taille * 1.1, cote, y),
-      rotor: (ax, v, x, y, z) => { const g = new Builder(); tournants.push({ g, ax, v, x: cx + x, y: H + y, z }); return g; },
     };
-    if (monument) monument(b, Me, e, taille, outils); else dessiner(b, Me, e, taille, r, outils);
+    dessiner(b, Me, e, taille, r, outils);
   } else (PAR_GENRE[e.kind] || tower)(b, Me, e, taille, r);
   // Ce que les toits du bâtiment ont reçu (roofModules), puis ce qui n'a pas tenu et descend dans la cour.
   for (const p of Me.poses) attentes.push(p);
@@ -656,6 +685,5 @@ export function buildElement(M, e, size, cote = 1, varier = false, titan = false
   for (const a of cour) poserCour(a);
   const group = b.build(e);
   if (attentes.length) group.userData.annexes = attentes;
-  if (tournants.length) group.userData.rotors = tournants.map(({ g, ax, v, x, y, z }) => monterRotor(group, g, e, ax, v, x, y, z));
   return group;
 }

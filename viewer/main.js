@@ -21,7 +21,6 @@ import { ecrireEtat, lireEtat, repereDe, trouver } from './etat.js';
 import { buildCity, garderBus } from './city.js';
 import { cadrageDepart, cadrageProche } from './layout.js';
 import { REPERES } from './silhouettes.js';
-import { TITANS } from './titans.js';
 import { loadParts } from './parts.js';
 import { profile } from './variants.js';
 
@@ -57,7 +56,7 @@ renderer.onDeviceLost = (info) => {
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 0.78;
+renderer.toneMappingExposure = 0.98;
 renderer.shadowMap.enabled = params.get('ombres') !== '0';
 renderer.shadowMap.type = THREE.PCFShadowMap;
 host.appendChild(renderer.domElement);
@@ -69,7 +68,7 @@ host.appendChild(labels.domElement);
 const scene = new THREE.Scene();
 // Fond : dégradé sombre, un peu plus clair derrière la ville, pour que ses bords se détachent.
 // screenUV compte de haut en bas : 0 en haut de l'image.
-const FOND_CLAIR = new THREE.Color('#3a4654'), FOND_SOMBRE = new THREE.Color('#12171d');
+const FOND_CLAIR = new THREE.Color('#62676d'), FOND_SOMBRE = new THREE.Color('#24272b');
 scene.backgroundNode = mix(vec3(...FOND_CLAIR.toArray()), vec3(...FOND_SOMBRE.toArray()),
   screenUV.sub(vec2(0.5, 0.36)).mul(vec2(1, 1.25)).length().smoothstep(0.05, 0.78));
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -79,7 +78,7 @@ try {
   const hdr = await new HDRLoader().loadAsync('./viewer/textures/studio.hdr');
   scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose();
 } catch { scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; }
-scene.environmentIntensity = Number(params.get('env') || 0.3);
+scene.environmentIntensity = Number(params.get('env') || 0.42);
 
 const M = createMaterials(renderer);
 // Page ouverte hors de bin/waferscape.js, ou analyse refusée par lui (dossier disparu, .waferscape.json
@@ -116,7 +115,7 @@ if (empty || limits.length) {
   } else bloc.append(liste);
   bloc.hidden = false;
 }
-const { city, pickables, radius, flux, bus, rotors, layout, etiquettes, annexes } = buildCity(model, M);
+const { city, pickables, radius, flux, bus, layout, etiquettes, annexes } = buildCity(model, M);
 // Ce que la disposition n'a pas pu placer ne disparaît pas en silence.
 if (layout.ignores.length) console.warn(`Waferscape : ${layout.ignores.length} ${texte('unplaced item(s)', 'élément(s) non placé(s)')} — ${layout.ignores.join(' ; ')}`);
 scene.add(city);
@@ -129,7 +128,7 @@ sol.receiveShadow = true;
 scene.add(sol);
 // Halo bleuté posé sous le disque : il décolle la ville du fond. Dessiné avant l'ombre, qui le creuse.
 const matiereHalo = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
-matiereHalo.colorNode = vec3(...new THREE.Color('#3f7ba6').toArray());
+matiereHalo.colorNode = vec3(...new THREE.Color('#6d7a86').toArray());
 matiereHalo.opacityNode = positionLocal.xy.length().div(radius).smoothstep(0.95, 1.7).oneMinus().pow(2).mul(0.2);
 const halo = new THREE.Mesh(new THREE.PlaneGeometry(radius * 4, radius * 4), matiereHalo);
 halo.rotation.x = -Math.PI / 2; halo.position.y = -3.3; halo.renderOrder = -1;
@@ -144,7 +143,7 @@ const OPERATIONS = {
   lecture: { coul: '#3fa9ff', nom: texte('Read (SELECT, GET)', 'Lecture (SELECT, GET)'), v: 7, t: 0.17 },
   ecriture: { coul: '#ffb347', nom: texte('Write (INSERT, UPDATE, POST)', 'Écriture (INSERT, UPDATE, POST)'), v: 4.5, t: 0.24 },
   suppression: { coul: '#ff3d5a', nom: texte('Delete (DELETE)', 'Suppression (DELETE)'), v: 9, t: 0.2 },
-  appel: { coul: '#b18cff', nom: texte('Method call', 'Appel de méthode'), v: 6, t: 0.17 },
+  appel: { coul: '#8fb4ff', nom: texte('Method call', 'Appel de méthode'), v: 6, t: 0.17 },
   rendu: { coul: '#41f0ff', nom: texte('Loading / rendering', 'Chargement / rendu'), v: 8, t: 0.15 },
 };
 const PROFIL = { sql: [['lecture', 0.62], ['ecriture', 0.3], ['suppression', 0.08]], http: [['lecture', 0.55], ['ecriture', 0.38], ['suppression', 0.07]], call: [['appel', 0.85], ['lecture', 0.15]], import: [['rendu', 1]], include: [['rendu', 1]], fk: [['lecture', 0.8], ['suppression', 0.2]] };
@@ -176,17 +175,17 @@ function animerImpulsions(dt) {
 }
 
 // Lumière : ciel doux + soleil rasant chaud, ombres sur toute l'emprise du wafer.
-scene.add(new THREE.HemisphereLight('#dfe9ff', '#1c2026', 0.22));
-const sun = new THREE.DirectionalLight('#fff4e6', 3.0);
+scene.add(new THREE.HemisphereLight('#dfe9ff', '#30343a', 0.4));
+const sun = new THREE.DirectionalLight('#fffaf4', 3.2);
 sun.position.set(radius * 0.95, radius * 0.85, radius * 0.35);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -radius * 1.1, right: radius * 1.1, top: radius * 1.1, bottom: -radius * 1.1, near: 1, far: radius * 4 });
 sun.shadow.radius = LOW ? 1 : 3; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 scene.add(sun);
-const coeur = new THREE.PointLight('#bfe6ff', 14, 30, 1.6); coeur.position.set(0, 3, 0); scene.add(coeur);
+const coeur = new THREE.PointLight('#cfe4ff', 60, 34, 1.6); coeur.position.set(0, 9, 0); scene.add(coeur);
 // Brume du lointain : la teinte moyenne du fond, pour que la ville s'y fonde au plus loin du zoom.
-scene.fog = new THREE.Fog('#1b2530', radius * 3.2, radius * 6);
+scene.fog = new THREE.Fog('#33373c', radius * 3.2, radius * 6);
 
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.5, radius * 12);
 // Inscrire la tranche entière et le sommet des bâtiments dans le champ, même sur écran vertical (layout.js).
@@ -226,17 +225,16 @@ if (!LOW) {
   image = vec4(image.rgb.mul(mix(float(1), ao.getTextureNode().r, 1.1)), image.a);
 }
 // Seuil haut : seules les lumières émissives (bien au-delà du blanc de la céramique) diffusent un halo.
-if (params.get('bloom') !== '0') image = image.add(lueur(image, 0.27, 0.12, 2.45));
+if (params.get('bloom') !== '0') image = image.add(lueur(image, 0.5, 0.3, 2.2));
 // Étalonnage : AgX seul rend une image douce, aux couleurs de genre délavées. Après lui, on resserre
 // les ombres et on ravive les teintes ; un grain d'un niveau évite les paliers dans le dégradé du fond.
 pipeline.outputColorTransform = false;
 const rendue = renderOutput(image, renderer.toneMapping, renderer.outputColorSpace);
-const etalonnee = saturation(rendue.rgb.clamp(0, 1).pow(1.18), 1.45).clamp(0, 1);
+const etalonnee = saturation(rendue.rgb.clamp(0, 1).pow(1.1), 1.2).clamp(0, 1);
 pipeline.outputNode = vec4(etalonnee.add(interleavedGradientNoise(screenCoordinate.xy).sub(0.5).div(255)), 1);
 
 // Légende : la lumière dit le genre (noms dans fiche.js, partagés avec la fiche). Seuls les genres
 // présents y figurent, avec leur nombre ; un clic isole les bâtiments de ce genre (filtrer).
-const titans = new Set(layout.placed.filter((p) => p.titan).map((p) => p.e.id)), genresTitans = new Set(layout.placed.filter((p) => p.titan).map((p) => p.e.kind));
 const effectifs = new Map();
 for (const e of model.elements) effectifs.set(e.kind, (effectifs.get(e.kind) || 0) + (e.membres?.length || 1));
 const legende = document.getElementById('legende'), genres = document.getElementById('genres');
@@ -250,7 +248,6 @@ for (const [genre, nom] of Object.entries(NOMS)) {
     const [, seuil, , description] = REPERES[genre];
     b.title = description + ' ≥ ' + seuil + (model.elements.some((e) => e.kind === genre && e.membres) ? texte(' (average per file)', ' (moyenne par fichier)') : '');
   }
-  if (genresTitans.has(genre)) b.title += (b.title ? '\n' : '') + TITANS[genre][1] + texte(' · largest of its kind', ' · le plus gros de son genre');
   b.append(trait, libelle, nombre); genres.append(b);
 }
 const aideLegende = document.createElement('p'); aideLegende.className = 'aide';
@@ -290,7 +287,7 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   const nom = document.createElement('b'); nom.textContent = e.name || e.id || e.kind;
   const aide = document.createElement('small'); aide.textContent = texte('Click for details', 'Clic : sa fiche');
   info.replaceChildren(nom, `${e.membres ? e.membres.length + (e.kind === 'table' ? ' tables · ' : texte(' files · ', ' fichiers · ')) : ''}${NOMS[e.kind] || e.kind} · ${Number.isFinite(e.lines) ? tailleDe(e.lines, e.kind) : e.lines} · ${texte('complexity', 'complexité')} ${pourcentage(e.complexity)}`);
-  const detail = titans.has(e.id) ? TITANS[e.kind][1] + texte(' · largest of its kind', ' · le plus gros de son genre') : profile(e).detail;
+  const detail = profile(e).detail;
   info.append(document.createElement('br'), detail || aide);
   if (detail) info.append(document.createElement('br'), aide);
   // Affichée d'abord : sa taille ne se mesure qu'une fois rendue.
@@ -712,7 +709,6 @@ if (!perdu) renderer.setAnimationLoop(() => {
   const maintenant = performance.now(), dt = Math.min(0.1, (maintenant - avant) / 1000); avant = maintenant;
   controls.update();
   animerImpulsions(dt);
-  for (const ro of rotors) ro.obj.rotation[ro.ax] += ro.v * dt;
   coeur.intensity = 13 + Math.sin(performance.now() / 700) * 3;
   pipeline.render();
   etiquettes.mettreAJour(camera);

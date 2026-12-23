@@ -58,11 +58,10 @@ function conflits(L) {
   return { paires, sortis };
 }
 
-test('la démo densifie aussi ses quartiers les plus vides, titans compris', () => {
+test('la démo densifie aussi ses quartiers les plus vides', () => {
   const L = layoutRadial(generateDemo());
   assert.deepEqual(conflits(L), { paires: 0, sortis: [] });
-  // 76 sans les titans ; leurs parcelles agrandies (layout.js, 23/12/2026) portent le disque à 83.
-  assert.ok(L.Rmax < 84, `rayon ${L.Rmax}`);
+  assert.ok(L.Rmax < 77, `rayon ${L.Rmax}`);
   let bati = 0, surface = 0;
   for (const g of L.rings) for (const s of g.secteurs) {
     const aire = (g.Rb ** 2 - g.Ra ** 2) * (s.t1 - s.t0) / 2;
@@ -73,7 +72,7 @@ test('la démo densifie aussi ses quartiers les plus vides, titans compris', () 
     surface += aire;
   }
   // Avant l'agrandissement : 25,8 % des secteurs et 3,4 % du moins occupé.
-  assert.ok(bati / surface > 0.4, `part bâtie ${bati / surface}`);
+  assert.ok(bati / surface > 0.38, `part bâtie ${bati / surface}`);
 });
 
 test('aucun bâtiment ne recouvre son voisin, de 8 à 160 modules', () => {

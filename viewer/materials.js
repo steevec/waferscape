@@ -5,14 +5,16 @@
 import * as THREE from 'three';
 
 // Couleur de lumière par genre d'élément : on reconnaît le genre à sa lumière, pas à sa coque.
+// Du bleu à l'ambre seulement, comme sur l'image de référence : ni violet, ni rose, ni vert vif. Jusqu'au
+// 23/12/2026, dix teintes couvraient tout le cercle et la ville virait au néon.
 export const ACCENT = {
-  entry: '#6cc8ff', page: '#2a8cff', component: '#14e0e6', style: '#ff4fc3',
-  class: '#7a4dff', functions: '#c44dff', routes: '#ff5a26', test: '#2fff86',
-  model: '#ffe23d', table: '#ff9d1f',
+  entry: '#6cc8ff', page: '#1f7dff', component: '#22c4ee', style: '#b9d6ff',
+  class: '#4a78ff', functions: '#ffdca6', routes: '#ff6a35', test: '#46d8c0',
+  model: '#ffc64a', table: '#ff951f',
 };
-export const LINK_COLOR = { include: '#ffcf8a', import: '#41d9ff', http: '#41d9ff', call: '#9d7bff', sql: '#ffb347', fk: '#ffb347' };
+export const LINK_COLOR = { include: '#ffcf8a', import: '#41d9ff', http: '#41d9ff', call: '#8fb4ff', sql: '#ffb347', fk: '#ffb347' };
 
-const CERAMIC = new THREE.Color('#c4c9d0');
+const CERAMIC = new THREE.Color('#f3f5f7');
 
 // Textures de coque par niveau de complexité (0 = lisse, 3 = très chargé). Chaque niveau dessine
 // en une passe deux cartes alignées :
@@ -145,26 +147,26 @@ export function createMaterials(renderer) {
   const cache = new Map();
   const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };
   return {
-    // Céramique légèrement teintée par la couleur du genre (16 %) : la ville reste
+    // Céramique légèrement teintée par la couleur du genre (5 %) : la ville reste
     // claire, le genre se devine à la coque et se confirme à la lumière.
     // Les voyants de la coque (niveaux 2 et 3) prennent la couleur du genre.
     ceramic: (tint, niveau = 1) => once('cer' + (tint || '') + niveau, () => {
       const t = tex[niveau], m = new THREE.MeshStandardMaterial({
-        color: tint ? CERAMIC.clone().lerp(new THREE.Color(tint), 0.16) : CERAMIC, roughness: pbr.ceramique.rug(0.4 - niveau * 0.03), roughnessMap: pbr.ceramique.roughnessMap, metalness: 0.18, bumpMap: t.relief, bumpScale: 2.4 + niveau * 0.5,
+        color: tint ? CERAMIC.clone().lerp(new THREE.Color(tint), 0.05) : CERAMIC, roughness: pbr.ceramique.rug(0.4 - niveau * 0.03), roughnessMap: pbr.ceramique.roughnessMap, metalness: 0.04, bumpMap: t.relief, bumpScale: 2.4 + niveau * 0.5,
       });
       if (tint && t.lueur && niveau >= 2) { m.emissiveMap = t.lueur; m.emissive = new THREE.Color(tint); m.emissiveIntensity = niveau === 3 ? 5 : 3.5; }
       return m;
     }),
-    // Rempart : la même céramique, en gris ardoise. Claire, cette couronne attirait l'œil avant les bâtiments.
-    rempart: () => once('rempart', () => new THREE.MeshStandardMaterial({ color: '#4b535e', roughness: pbr.ceramique.rug(0.42), roughnessMap: pbr.ceramique.roughnessMap, metalness: 0.35, bumpMap: tex[1].relief, bumpScale: 2.9 })),
+    // Rempart : la même céramique blanche, à peine plus sombre que les coques (image de référence).
+    rempart: () => once('rempart', () => new THREE.MeshStandardMaterial({ color: '#eceef1', roughness: pbr.ceramique.rug(0.42), roughnessMap: pbr.ceramique.roughnessMap, metalness: 0.04, bumpMap: tex[1].relief, bumpScale: 2.9 })),
     // Plateau des quartiers : céramique gravée d'un circuit, pistes légèrement rétroéclairées.
     circuit: () => once('circuit', () => new THREE.MeshStandardMaterial({ color: '#3a4049', roughness: 0.42, metalness: 0.65, bumpMap: circuit.relief, bumpScale: 2.6, emissiveMap: circuit.lueur, emissive: new THREE.Color('#4fb8ff'), emissiveIntensity: 1.3 })),
     // Métal sombre du substrat (plaques intermédiaires, socles).
-    gunmetal: () => once('gunmetal', () => new THREE.MeshStandardMaterial({ ...cartesDe(pbr.brosse), color: '#30353c', roughness: pbr.brosse.rug(0.38), metalness: 0.75 })),
+    gunmetal: () => once('gunmetal', () => new THREE.MeshStandardMaterial({ ...cartesDe(pbr.brosse), color: '#565d66', roughness: pbr.brosse.rug(0.42), metalness: 0.5 })),
     chrome: () => once('chrome', () => new THREE.MeshStandardMaterial({ ...cartesDe(pbr.poli), color: '#e4e8ec', roughness: pbr.poli.rug(0.16), metalness: 1 })),
     smooth: () => once('smooth', () => new THREE.MeshStandardMaterial({ color: '#f2f3f5', roughness: 0.32, metalness: 0.02 })),
     dark: () => once('dark', () => new THREE.MeshStandardMaterial({ color: '#8e959e', roughness: 0.62, metalness: 0.1 })),
-    deep: () => once('deep', () => new THREE.MeshStandardMaterial({ color: '#4a5059', roughness: 0.7, metalness: 0.2 })),
+    deep: () => once('deep', () => new THREE.MeshStandardMaterial({ color: '#3f454d', roughness: 0.7, metalness: 0.2 })),
     metal: () => once('metal', () => new THREE.MeshStandardMaterial({ ...cartesDe(pbr.brosse), color: '#cfd4da', roughness: pbr.brosse.rug(0.28), metalness: 0.85 })),
     // Verre translucide simple, sans transmission : toute matière à transmission oblige three à redessiner
     // la scène entière dans un tampon à chaque image. Mesuré le 16/12/2026 (démo, 1920×1080, RTX 5060 Ti) :

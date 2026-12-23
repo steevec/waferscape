@@ -23,18 +23,23 @@ function sectorPlate(Ra, Rb, t0, t1, marge, h) {
 
 // Composants passifs, sans voyant ni cible de sélection. Une géométrie par matière
 // et par sorte suffit pour tout le disque. Chaque pièce tient dans un rayon de 1,6.
+const SORTES = 5;
 function composants(M, ville, poses) {
-  const kits = [new Builder(), new Builder(), new Builder()];
-  const [condensateurs, puce, radiateur] = kits;
+  const kits = Array.from({ length: SORTES }, () => new Builder());
+  const [condensateurs, puce, radiateur, memoire, blocs] = kits;
   for (const z of [-0.66, 0.66]) {
-    condensateurs.cyl(M.gunmetal(), 0.59, 0.59, 1.55, 0, 0, z, 16);
-    condensateurs.cyl(M.metal(), 0.52, 0.52, 0.12, 0, 1.55, z, 16);
+    condensateurs.cyl(M.gunmetal(), 0.63, 0.63, 0.22, 0, 0, z, 20);
+    condensateurs.cyl(M.metal(), 0.58, 0.58, 1.33, 0, 0.22, z, 20);
+    condensateurs.cyl(M.metal(), 0.5, 0.5, 0.12, 0, 1.55, z, 20);
     condensateurs.slab(M.gunmetal(), 0.76, 0.02, 0.08, 0, 1.67, z);
   }
   puce.box(M.dark(), 2.2, 0.68, 1.6, 0, 0, 0);
   for (const z of [-0.95, 0.95]) for (let i = -2; i <= 2; i++) puce.slab(M.metal(), 0.18, 0.16, 0.42, i * 0.45, 0, z);
   radiateur.slab(M.gunmetal(), 2.3, 0.25, 2, 0, 0, 0);
   for (let i = -3; i <= 3; i++) radiateur.slab(M.metal(), 2.2, 0.86, 0.14, 0, 0.25, i * 0.3);
+  memoire.slab(M.gunmetal(), 2.4, 0.2, 2, 0, 0, 0);
+  for (let i = -2; i <= 2; i++) { memoire.slab(M.dark(), 2, 0.5, 0.3, 0, 0.2, i * 0.38); memoire.slab(M.light('#2fa2ff', 0.55), 1.6, 0.03, 0.17, 0, 0.7, i * 0.38); }
+  for (let i = -1; i <= 1; i++) for (const z of [-0.5, 0.5]) { blocs.box(M.dark(), 0.66, 0.85, 0.86, i * 0.76, 0, z); blocs.slab(M.light('#ffb75a', 0.7), 0.3, 0.07, 0.02, i * 0.76, 0.16, z * 1.88); }
   kits.forEach((kit, i) => {
     if (!poses[i].length) return;
     for (const piece of kit.build(null).children) {
@@ -83,24 +88,36 @@ export function buildCity(model, M) {
 
   // Le wafer : disque biseauté, méplat d'orientation, couronne de broches comme une carte-mère.
   ground.lathe(M.gunmetal(), [[0, -1.4], [Rw, -1.4], [Rw, 0], [0, 0]], 0, 0, 0, 180);
-  // Rempart : couronne de segments ardoise, chacun percé d'une fente lumineuse (bleue ou ambrée) et
-  // d'une grille, couronnés d'un chemin de ronde ; c'est le bord de la carte.
-  const nSeg = Math.max(12, Math.round((2 * Math.PI * Rw) / 16)), rRem = Rw + 0.9;
-  ground.lathe(M.gunmetal(), [[0, -3.2], [Rw, -3.2], [rRem + 1.1, -2.6], [rRem + 1.1, -1.0], [0, -1.0]], 0, 0, 0, 200);
-  ground.ring(M.metal(), rRem + 1.08, 0.11, 0, -2.45, 0, 200);
-  for (let i = 0; i < nSeg; i++) {
-    const t = ((i + 0.5) / nSeg) * Math.PI * 2, ct = Math.cos(t), st = -Math.sin(t), lg = ((2 * Math.PI * rRem) / nSeg) * 0.95, haut = i % 3 === 0 ? 2.2 : 1.7;
-    ground.box(M.rempart(), 1.9, haut + 1.0, lg, ct * rRem, -1.0, st * rRem, t, 0.12);
-    ground.add(M.rempart(), sectorPlate(Rw - 2.6, rRem + 0.9, t - Math.PI / nSeg, t + Math.PI / nSeg, 0.32, haut + 0.06));
-    const coul = i % 3 ? '#279fff' : '#ff942e';
-    for (const side of [-1, 1]) {
-      const u = side * lg * 0.36;
-      ground.slab(M.dark(), 0.45, 0.04, 0.32, ct * rRem - st * u, haut + 0.18, st * rRem + ct * u, t);
+  // Rempart : couronne épaisse de blocs blancs, inégaux en longueur, en hauteur et en avancée, percés
+  // de fentes bleues ou ambrées ; des travées de grille sombre les séparent. C'est le bord de la carte.
+  const rRem = Rw + 0.9, bord = rRem + 1.9, tirage = seeded('rempart');
+  ground.lathe(M.gunmetal(), [[0, -3.2], [Rw, -3.2], [bord + 0.3, -2.6], [bord + 0.3, -1.0], [0, -1.0]], 0, 0, 0, 200);
+  ground.ring(M.metal(), bord + 0.28, 0.11, 0, -2.45, 0, 200);
+  const longueurs = [];
+  for (let reste = 2 * Math.PI * rRem; reste > 0;) { const l = 8 + tirage() * 12; longueurs.push(l); reste -= l; }
+  const tour = longueurs.reduce((x, l) => x + l, 0);
+  let t0 = 0;
+  longueurs.forEach((l, i) => {
+    const t1 = t0 + (l / tour) * Math.PI * 2, t = (t0 + t1) / 2, ct = Math.cos(t), st = -Math.sin(t), lg = (t1 - t0) * rRem;
+    const haut = 1.5 + tirage() * 1.1, avance = 2.2 + tirage() * 1.6, joint = 0.12 / rRem;
+    const poser = (mat, w, h, d, r, y, u) => ground.slab(mat, w, h, d, ct * r - Math.sin(t) * -u, y, st * r + Math.cos(t) * u, t);
+    if (i % 4 === 3) { // travée technique, plus basse
+      ground.add(M.gunmetal(), sectorPlate(Rw - 2, bord - 0.5, t0, t1, 0, 2), 0, -1, 0);
+      for (let q = 0; q < 6; q++) poser(M.dark(), 0.16, 0.12, lg * 0.8, Rw - 1.5 + q * 0.7, 1.1, 0);
+      poser(M.light('#ff942e', 1.1), 0.08, 0.3, lg * 0.6, bord - 0.45, 0.1, 0);
+    } else {
+      // Muraille, puis dalle de couverture qui déborde vers la ville.
+      ground.add(M.rempart(), sectorPlate(Rw - 0.4, bord, t0 + joint, t1 - joint, 0, haut + 0.3), 0, -1, 0);
+      ground.add(M.deep(), sectorPlate(Rw - 0.2, bord - 0.2, t0, t1, 0, haut + 0.55), 0, -1, 0);
+      ground.add(M.rempart(), sectorPlate(Rw - avance, bord + 0.12, t0 + joint, t1 - joint, 0, 0.34), 0, haut - 0.46, 0);
+      for (const u of [-0.42, 0.42]) for (const r of [Rw - avance + 0.5, bord - 0.4]) ground.cyl(M.dark(), 0.17, 0.17, 0.06, ct * r + Math.sin(t) * lg * u, haut, st * r + Math.cos(t) * lg * u, 12);
+      if (i % 2) { poser(M.deep(), 1.1, 0.03, lg * 0.36, rRem + 0.3, haut, 0); for (let q = 0; q < 4; q++) poser(M.dark(), 0.12, 0.07, lg * 0.34, rRem - 0.05 + q * 0.24, haut, 0); }
+      poser(M.deep(), 0.12, 0.95, lg * 0.62, bord + 0.02, -0.6, 0);
+      for (let q = 0; q < 12; q++) poser(M.dark(), 0.1, 0.4, 0.08, bord + 0.07, -0.1, lg * 0.58 * ((q + 0.5) / 12 - 0.5));
+      poser(M.light(i % 4 === 1 ? '#ff942e' : '#279fff', 1.5), 0.08, 0.32, lg * 0.56, bord + 0.1, -0.48, 0);
     }
-    ground.box(M.deep(), 0.12, 0.6, lg * 0.6, ct * (rRem + 0.95), -0.55, st * (rRem + 0.95), t, 0.02);
-    ground.slab(M.light(coul, 1.6), 0.08, 0.42, lg * 0.5, ct * (rRem + 1.04), -0.46, st * (rRem + 1.04), t);
-    if (i % 2) for (let q = 0; q < 5; q++) ground.slab(M.dark(), 0.06, 0.05, lg * 0.3, ct * (rRem + 0.97), 0.2 + q * 0.18, st * (rRem + 0.97), t);
-  }
+    t0 = t1;
+  });
 
   // Peignes lumineux au bord de chaque secteur.
   for (const s of L.sectors) {
@@ -121,7 +138,7 @@ export function buildCity(model, M) {
   // Boulevards : un entre le cœur et le premier anneau, puis entre chaque couche.
   const routes = [L.R0 + L.ROAD / 2, ...L.rings.slice(0, -1).map((g) => g.Rb + L.ROAD / 2), L.Rmax + L.ROAD / 2];
   for (const r of routes) {
-    ground.lathe(M.ceramic(), [[r - 1.5, 0], [r - 1.5, 0.3], [r - 1.25, 0.45], [r - 0.32, 0.45], [r - 0.32, 0.18], [r + 0.32, 0.18], [r + 0.32, 0.45], [r + 1.25, 0.45], [r + 1.5, 0.3], [r + 1.5, 0]], 0, 0, 0, 220);
+    ground.lathe(M.ceramic(null, 0), [[r - 1.5, 0], [r - 1.5, 0.3], [r - 1.25, 0.45], [r - 0.32, 0.45], [r - 0.32, 0.18], [r + 0.32, 0.18], [r + 0.32, 0.45], [r + 1.25, 0.45], [r + 1.5, 0.3], [r + 1.5, 0]], 0, 0, 0, 220);
     ground.ring(M.light(r === routes[0] ? '#4fb8ff' : '#ffb347', r === routes[0] ? 1 : 0.5), r, 0.06, 0, 0.24, 0, 220);
     for (const bord of [-1, 1]) ground.ring(M.gunmetal(), r + bord * 1.15, 0.11, 0, 0.45, 0, 220);
   }
@@ -148,8 +165,8 @@ export function buildCity(model, M) {
   for (const { t, L0, L1 } of avenues) {
     const len = L1 - L0, mid = (L0 + L1) / 2, ct = Math.cos(t), st = -Math.sin(t), nx = Math.sin(t), nz = Math.cos(t);
     ground.box(M.gunmetal(), len, 0.3, 2.1, ct * mid, 0, st * mid, t, 0.06);
-    for (const sg of [1, -1]) ground.box(M.ceramic(), len, 0.75, 0.6, ct * mid + nx * sg * 0.75, 0, st * mid + nz * sg * 0.75, t, 0.14);
-    ground.slab(M.light('#189fff', 1.1), len, 0.09, 0.5, ct * mid, 0.65, st * mid, t);
+    for (const sg of [1, -1]) ground.box(M.ceramic(null, 0), len, 0.75, 0.72, ct * mid + nx * sg * 0.75, 0, st * mid + nz * sg * 0.75, t, 0.14);
+    ground.slab(M.light('#189fff', 1.1), len, 0.09, 0.3, ct * mid, 0.65, st * mid, t);
     for (const r of routes.filter((r) => r >= L0 - 1e-6 && r <= L1 + 1e-6)) for (const sg of [-1, 1]) {
       const x = ct * r + nx * sg, z = st * r + nz * sg;
       ground.box(M.gunmetal(), 3.2, 0.85, 1.3, x, 0, z, t);
@@ -168,14 +185,14 @@ export function buildCity(model, M) {
   // Le nombre de points croît comme la surface du wafer : au-delà du rayon de la démo (≈ 76), le pas
   // et la taille des composants grandissent avec le rayon pour garder un nombre de pièces à peu près
   // constant. Mesuré le 17/12/2026 sur kanboard (rayon 249) : 3,1 s de substrat avant, la démo 0,5 s.
-  const deco = new Builder(), poses = [[], [], []], echelle = Math.max(1, L.Rmax / 80), kDeco = Math.sqrt(echelle);
+  const deco = new Builder(), poses = Array.from({ length: SORTES }, () => []), echelle = Math.max(1, L.Rmax / 80), kDeco = Math.sqrt(echelle);
   for (const g of L.rings) for (const s of g.secteurs) {
     const ici = L.placed.filter((p) => p.e.layer === g.layer && p.e.module === s.module); if (!ici.length) continue;
     const r = seeded(g.layer + s.module);
     // Réserver d'abord les pièces moyennes, puis semer dans les interstices.
     const moyens = [];
     for (const moyen of [true, false]) {
-      const rayon = (moyen ? 1.6 : 0.8) * kDeco, pas = (moyen ? 4.2 : 1.65) * echelle;
+      const rayon = (moyen ? 1.6 : 0.8) * kDeco, pas = (moyen ? 3.7 : 1.45) * echelle;
       const rangs = Math.floor((g.Rb - g.Ra - 2 * rayon) / pas);
       for (let j = 0; j <= rangs; j++) {
         const rr = (g.Ra + g.Rb) / 2 + (j - rangs / 2) * pas;
@@ -200,25 +217,22 @@ export function buildCity(model, M) {
   composants(M, city, poses);
 
   // Cœur : l'interface.
-  const rotors = [];
-  if (L.core) { const c = buildCore(M, L.core, L.R0); city.add(c); pickables.push(...c.children.filter((o) => o.isMesh)); rotors.push(...(c.userData.rotors || [])); }
+  if (L.core) { const c = buildCore(M, L.core, L.R0); city.add(c); pickables.push(...c.children.filter((o) => o.isMesh)); }
   // Bâtiments, et leurs annexes (annexes.js) : chaque bâtiment laisse les siennes en attente, le poseur
   // les ramasse et n'en fait qu'un dessin par sorte et couleur.
   const pos = new Map(), poseur = creerPoseur(M);
   for (const p of L.placed) {
     // La caméra par défaut (main.js, direction 0,12 / 0,89) voit la face +x des bâtiments du devant et
     // la face −x de ceux du fond : la cour et les voyants passent du côté vu.
-    const g = buildElement(M, p.e, p.s, p.x * 0.134 + p.z * 0.991 >= 0 ? 1 : -1, true, p.titan);
+    const g = buildElement(M, p.e, p.s, p.x * 0.134 + p.z * 0.991 >= 0 ? 1 : -1, true);
     g.position.set(p.x, 0.46, p.z); g.rotation.y = p.theta;
     // Un bâtiment regroupé (regroupement.js) monte avec le nombre de fichiers qu'il porte : ×1,4 à 4,
     // plafonné à ×1,8 dès 16 — un gros module se voit de loin. Le plafond était ×3 : les disques et les
     // tours rondes devenaient des aiguilles qui masquaient leurs voisins (kanboard, 23/12/2026).
-    // Un titan garde ses proportions : sa parcelle dit déjà sa taille, et ses anneaux doivent rester ronds.
-    if (!p.titan && Array.isArray(p.e.membres) && p.e.membres.length > 1) g.scale.y = Math.min(1.8, 1 + Math.log2(p.e.membres.length) * 0.2);
+    if (Array.isArray(p.e.membres) && p.e.membres.length > 1) g.scale.y = Math.min(1.8, 1 + Math.log2(p.e.membres.length) * 0.2);
     g.updateMatrix();
     poseur.ajouter(g, p.e);
     city.add(g); pickables.push(...g.children.filter((o) => o.isMesh));
-    for (const ro of g.userData.rotors || []) { rotors.push(ro); pickables.push(...ro.obj.children); }
     pos.set(p.e.id, p);
   }
   const annexes = poseur.finir();
@@ -250,7 +264,7 @@ export function buildCity(model, M) {
   // Noms des modules au bord du wafer (voir etiquettesModules).
   const etiquettes = etiquettesModules(L);
   city.add(etiquettes.groupe);
-  return { city, pickables, layout: L, radius: Rw, flux, bus, rotors, etiquettes, annexes };
+  return { city, pickables, layout: L, radius: Rw, flux, bus, etiquettes, annexes };
 }
 
 // Au-delà de ce nombre de bus, leurs tubes ont moins de pans : à 2 000 bus en tubes pleins, la carte

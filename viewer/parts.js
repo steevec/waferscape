@@ -2,7 +2,6 @@ import { texte } from './langue.js';
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { ACCENT } from './materials.js';
 
 // Les pièces partagent géométries et matières. On garde les maillages à plat
 // pour que la sélection de la ville puisse viser directement chaque enfant.
@@ -25,7 +24,9 @@ export async function loadParts(kinds = []) {
         const mat = obj.material;
         mat.metalness = 0.38;
         mat.roughness = 0.48;
-        mat.emissive.set(ACCENT[kind.split('_')[0]]);
+        // Lueur neutre : teintée de la couleur du genre, elle virait l'alu au violet et le graphite au brun.
+        // Le genre se lit au liseré du socle.
+        mat.emissive.set('#ffffff');
         mat.emissiveMap = mat.map;
         mat.emissiveIntensity = 0.22;
         const mesh = new THREE.Mesh(geo, mat);
