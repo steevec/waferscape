@@ -9,7 +9,7 @@ import { buildElement } from '../viewer/kit.js';
 const TRIANGLES_MAX = 12000;
 function matieres() {
   const fait = {}, M = { parts: new Map() };
-  for (const nom of ['ceramic', 'gunmetal', 'circuit', 'deep', 'glass', 'metal', 'chrome', 'smooth', 'light', 'dark']) M[nom] = () => (fait[nom] ??= { nom });
+  for (const nom of ['ceramic', 'rempart', 'gunmetal', 'circuit', 'deep', 'glass', 'metal', 'chrome', 'smooth', 'light', 'dark']) M[nom] = () => (fait[nom] ??= { nom });
   return M;
 }
 const element = (kind, id, champs = {}) => ({ id, name: id, layer: 'server', module: 'm', kind, lines: 300, complexity: 0.4, features: {}, ...champs });

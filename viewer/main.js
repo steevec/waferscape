@@ -5,7 +5,7 @@
 // Les autres modules importent 'three' : les deux points d'entrée partagent three.core.js, donc les mêmes classes.
 import { langue, texte, pourcentage } from './langue.js';
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, normalView, attribute, mix, vec3, vec4, float, materialColor, materialEmissive } from 'three/tsl';
+import { pass, mrt, output, normalView, attribute, mix, vec2, vec3, vec4, float, materialColor, materialEmissive, screenUV, screenCoordinate, positionLocal, renderOutput, saturation, interleavedGradientNoise } from 'three/tsl';
 import { ao as occlusion } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom as lueur } from 'three/addons/tsl/display/BloomNode.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -63,16 +63,19 @@ Object.assign(labels.domElement.style, { position: 'fixed', inset: '0', pointerE
 host.appendChild(labels.domElement);
 
 const scene = new THREE.Scene();
-const FOND = new THREE.Color('#2b3037');
-scene.background = FOND;
+// Fond : dégradé sombre, un peu plus clair derrière la ville, pour que ses bords se détachent.
+// screenUV compte de haut en bas : 0 en haut de l'image.
+const FOND_CLAIR = new THREE.Color('#3a4654'), FOND_SOMBRE = new THREE.Color('#12171d');
+scene.backgroundNode = mix(vec3(...FOND_CLAIR.toArray()), vec3(...FOND_SOMBRE.toArray()),
+  screenUV.sub(vec2(0.5, 0.36)).mul(vec2(1, 1.25)).length().smoothstep(0.05, 0.78));
 const pmrem = new THREE.PMREMGenerator(renderer);
-// Reflets : HDRI de studio photographié (CC0, docs/CREDITS.md) ; le fond reste l'anthracite uni.
+// Reflets : HDRI de studio photographié (CC0, docs/CREDITS.md) ; ils n'apparaissent pas en fond.
 // Si le fichier manque, on retombe sur la pièce synthétique de three.js.
 try {
   const hdr = await new HDRLoader().loadAsync('/viewer/textures/studio.hdr');
   scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose();
 } catch { scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; }
-scene.environmentIntensity = Number(params.get('env') || 0.42);
+scene.environmentIntensity = Number(params.get('env') || 0.3);
 
 const M = createMaterials(renderer);
 // Page ouverte hors de bin/waferscape.js, ou analyse refusée par lui (dossier disparu, .waferscape.json
@@ -119,6 +122,13 @@ sol.rotation.x = -Math.PI / 2;
 sol.position.y = -3.25;
 sol.receiveShadow = true;
 scene.add(sol);
+// Halo bleuté posé sous le disque : il décolle la ville du fond. Dessiné avant l'ombre, qui le creuse.
+const matiereHalo = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+matiereHalo.colorNode = vec3(...new THREE.Color('#3f7ba6').toArray());
+matiereHalo.opacityNode = positionLocal.xy.length().div(radius).smoothstep(0.95, 1.7).oneMinus().pow(2).mul(0.2);
+const halo = new THREE.Mesh(new THREE.PlaneGeometry(radius * 4, radius * 4), matiereHalo);
+halo.rotation.x = -Math.PI / 2; halo.position.y = -3.3; halo.renderOrder = -1;
+scene.add(halo);
 
 // Impulsions : de petites lumières filent le long des bus, de l'appelant vers l'appelé.
 // Leur CADENCE suit `refs`, le nombre de références relevées dans le code pour ce lien (analyzer/liens.js),
@@ -161,7 +171,7 @@ function animerImpulsions(dt) {
 }
 
 // Lumière : ciel doux + soleil rasant chaud, ombres sur toute l'emprise du wafer.
-scene.add(new THREE.HemisphereLight('#dfe9ff', '#1c2026', 0.35));
+scene.add(new THREE.HemisphereLight('#dfe9ff', '#1c2026', 0.22));
 const sun = new THREE.DirectionalLight('#fff4e6', 3.0);
 sun.position.set(radius * 0.95, radius * 0.85, radius * 0.35);
 sun.castShadow = true;
@@ -170,7 +180,8 @@ Object.assign(sun.shadow.camera, { left: -radius * 1.1, right: radius * 1.1, top
 sun.shadow.radius = LOW ? 1 : 3; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 scene.add(sun);
 const coeur = new THREE.PointLight('#bfe6ff', 14, 30, 1.6); coeur.position.set(0, 3, 0); scene.add(coeur);
-scene.fog = new THREE.Fog(FOND, radius * 3.2, radius * 6);
+// Brume du lointain : la teinte moyenne du fond, pour que la ville s'y fonde au plus loin du zoom.
+scene.fog = new THREE.Fog('#1b2530', radius * 3.2, radius * 6);
 
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.5, radius * 12);
 // Inscrire la tranche entière dans le champ, même sur écran vertical.
@@ -202,7 +213,12 @@ if (!LOW) {
 }
 // Seuil haut : seules les lumières émissives (bien au-delà du blanc de la céramique) diffusent un halo.
 if (params.get('bloom') !== '0') image = image.add(lueur(image, 0.27, 0.12, 2.45));
-pipeline.outputNode = image;
+// Étalonnage : AgX seul rend une image douce, aux couleurs de genre délavées. Après lui, on resserre
+// les ombres et on ravive les teintes ; un grain d'un niveau évite les paliers dans le dégradé du fond.
+pipeline.outputColorTransform = false;
+const rendue = renderOutput(image, renderer.toneMapping, renderer.outputColorSpace);
+const etalonnee = saturation(rendue.rgb.clamp(0, 1).pow(1.18), 1.45).clamp(0, 1);
+pipeline.outputNode = vec4(etalonnee.add(interleavedGradientNoise(screenCoordinate.xy).sub(0.5).div(255)), 1);
 
 // Légende : la lumière dit le genre (noms dans fiche.js, partagés avec la fiche). Seuls les genres
 // présents y figurent, avec leur nombre ; un clic isole les bâtiments de ce genre (filtrer).

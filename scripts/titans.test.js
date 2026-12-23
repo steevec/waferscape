@@ -11,7 +11,7 @@ import { annexesDe, developper } from '../viewer/annexes.js';
 import { generateDemo } from '../demo/generate-demo.js';
 
 const fait = {}, M = { parts: new Map() };
-for (const nom of ['ceramic', 'gunmetal', 'circuit', 'deep', 'glass', 'metal', 'chrome', 'smooth', 'light', 'dark']) M[nom] = () => (fait[nom] ??= { nom });
+for (const nom of ['ceramic', 'rempart', 'gunmetal', 'circuit', 'deep', 'glass', 'metal', 'chrome', 'smooth', 'light', 'dark']) M[nom] = () => (fait[nom] ??= { nom });
 const element = (kind, champs = {}) => ({ id: kind + '-t', name: 't', layer: 'server', module: 'm', kind, lines: 900, complexity: 0.6, features: {}, ...champs });
 function mesurer(groupe) {
   let triangles = 0;

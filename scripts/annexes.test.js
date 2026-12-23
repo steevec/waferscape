@@ -24,7 +24,7 @@ globalThis.document = { createElement: () => ({ className: '', textContent: '', 
 globalThis.ResizeObserver = class { observe() {} };
 function matieres() {
   const fait = {}, M = { parts: new Map() };
-  for (const nom of ['ceramic', 'gunmetal', 'circuit', 'deep', 'glass', 'metal', 'chrome', 'smooth', 'light', 'dark']) M[nom] = () => (fait[nom] ??= { nom });
+  for (const nom of ['ceramic', 'rempart', 'gunmetal', 'circuit', 'deep', 'glass', 'metal', 'chrome', 'smooth', 'light', 'dark']) M[nom] = () => (fait[nom] ??= { nom });
   return M;
 }
 // Tout maillage d'un groupe a une géométrie finie (une taille NaN donne un bâtiment invisible).

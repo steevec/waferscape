@@ -155,6 +155,8 @@ export function createMaterials(renderer) {
       if (tint && t.lueur && niveau >= 2) { m.emissiveMap = t.lueur; m.emissive = new THREE.Color(tint); m.emissiveIntensity = niveau === 3 ? 5 : 3.5; }
       return m;
     }),
+    // Rempart : la même céramique, en gris ardoise. Claire, cette couronne attirait l'œil avant les bâtiments.
+    rempart: () => once('rempart', () => new THREE.MeshStandardMaterial({ color: '#4b535e', roughness: pbr.ceramique.rug(0.42), roughnessMap: pbr.ceramique.roughnessMap, metalness: 0.35, bumpMap: tex[1].relief, bumpScale: 2.9 })),
     // Plateau des quartiers : céramique gravée d'un circuit, pistes légèrement rétroéclairées.
     circuit: () => once('circuit', () => new THREE.MeshStandardMaterial({ color: '#3a4049', roughness: 0.42, metalness: 0.65, bumpMap: circuit.relief, bumpScale: 2.6, emissiveMap: circuit.lueur, emissive: new THREE.Color('#4fb8ff'), emissiveIntensity: 1.3 })),
     // Métal sombre du substrat (plaques intermédiaires, socles).

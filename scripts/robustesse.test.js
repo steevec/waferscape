@@ -42,7 +42,7 @@ globalThis.ResizeObserver = class { observe() {} };
 function matieres() {
   const matiere = {};
   const M = { parts: new Map() };
-  for (const nom of ['ceramic', 'gunmetal', 'circuit', 'deep', 'glass', 'metal', 'chrome', 'smooth', 'light', 'dark']) M[nom] = () => matiere;
+  for (const nom of ['ceramic', 'rempart', 'gunmetal', 'circuit', 'deep', 'glass', 'metal', 'chrome', 'smooth', 'light', 'dark']) M[nom] = () => matiere;
   return M;
 }
 // Tout maillage d'un groupe a une géométrie finie (une taille NaN donne un bâtiment invisible).
@@ -105,7 +105,7 @@ test('bâtiments : chaque genre se construit sans `features`, sans `lines` ni `c
 test('cœur : ses hauteurs suivent son rayon, sous plafond, sans changer la démo', () => {
   // Une matière distincte par nom : les maillages restent séparés, le premier est la coque (posée en premier).
   const M = { parts: new Map() };
-  for (const nom of ['ceramic', 'gunmetal', 'circuit', 'deep', 'glass', 'metal', 'chrome', 'smooth', 'light', 'dark']) M[nom] = () => ({ nom });
+  for (const nom of ['ceramic', 'rempart', 'gunmetal', 'circuit', 'deep', 'glass', 'metal', 'chrome', 'smooth', 'light', 'dark']) M[nom] = () => ({ nom });
   const couronne = (e, R) => {
     const g = buildCore(M, e, R);
     verifierGeometrie(g);
