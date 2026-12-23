@@ -612,6 +612,7 @@ export function buildElement(M, e, size, cote = 1, varier = false) {
   // de toit descendent dans la cour.
   const niveau = niveauDe(e.complexity);
   const Me = { ...M, ceramic: (t) => M.ceramic(t, t ? niveau : 1), toit: [...toit], sens: cote, poses: [] };
+  const dessiner = choisirSilhouette(e);
   let taille = size;
   if (cour.length) {
     reserver();
@@ -619,9 +620,8 @@ export function buildElement(M, e, size, cote = 1, varier = false) {
     b.origine(cx, H, 0);
     // Le constructeur pose son propre socle, plus large que sa taille ; la station de routes déborde
     // encore plus (ses douze plots).
-    taille = P / (e.kind === 'routes' ? 1.45 : 1.12);
+    taille = P / (e.kind === 'routes' && !dessiner ? 1.45 : 1.12);
   }
-  const dessiner = choisirSilhouette(e);
   if (dessiner) {
     dessiner(b, Me, e, taille, r, {
       toit: (n, w, d, pose) => roofModules(b, Me, r, n, w, d, pose, ACCENT[e.kind] || '#ffffff'),

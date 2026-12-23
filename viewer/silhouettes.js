@@ -581,26 +581,26 @@ function lotus(b, M, e, s, r, o) {
 }
 
 function arche(b, M, e, s, r, o) {
-  const y = embase(b, M, e, s, o), v = y + s * 0.51, n = nombre(e.features.routes, 8, 1, 8, 24);
-  const feu = M.light(couleur(e), 1.9);
-  for (const signe of [-1, 1]) b.cyl(M.ceramic(), s * 0.055, s * 0.14, s * 0.48, 0, y, signe * s * 0.36, 6);
-  for (const [mat, R, tube] of [[M.metal(), 0.4, 0.075], [feu, 0.32, 0.018], [feu, 0.13, 0.009]]) {
+  const y = embase(b, M, e, s, o), v = y + s * 0.74, n = nombre(e.features.routes, 8, 1, 8, 24);
+  const feu = M.light(couleur(e), 2.2);
+  for (const signe of [-1, 1]) b.cyl(M.ceramic(), s * 0.055, s * 0.14, s * 0.57, 0, y, signe * s * 0.4, 6);
+  for (const [mat, R, tube] of [[M.metal(), 0.46, 0.075], [feu, 0.38, 0.03], [feu, 0.13, 0.015]]) {
     b.add(mat, new THREE.TorusGeometry(R * s, tube * s, 8, 48), 0, v, 0, 0, Math.PI / 2);
   }
   for (let i = 0; i < n; i++) {
     const t = TAU * i / n;
-    b.add(M.ceramic(), new THREE.TorusGeometry(s * 0.41, s * 0.082, 6, 5, TAU * 0.8 / n), 0, v, 0, t, Math.PI / 2);
-    b.add(feu, new THREE.BoxGeometry(s * 0.03, s * 0.19, s * 0.012), 0, v + s * 0.225 * Math.cos(t), s * 0.225 * Math.sin(t), t);
+    b.add(M.ceramic(), new THREE.TorusGeometry(s * 0.47, s * 0.082, 6, 5, TAU * 0.8 / n), 0, v, 0, t, Math.PI / 2);
+    b.add(feu, new THREE.BoxGeometry(s * 0.05, s * 0.25, s * 0.024), 0, v + s * 0.255 * Math.cos(t), s * 0.255 * Math.sin(t), t);
   }
 }
 
 function silos(b, M, e, s, r, o) {
   const y = embase(b, M, e, s, o), n = nombre(e.features.tests, 20, 5, 4, 9);
   for (let i = 0; i <= n; i++) {
-    const t = TAU * i / n, R = i ? s * 0.116 : s * 0.18, h = s * (i ? 0.4 + (i % 3) * 0.18 : 1.12);
-    const x = i ? s * 0.35 * Math.cos(t) : 0, z = i ? s * 0.35 * Math.sin(t) : 0;
+    const t = TAU * i / n, R = i ? s * 0.095 : s * 0.15, h = s * (i ? 0.45 + (i % 3) * 0.22 : 1.35);
+    const x = i ? s * 0.39 * Math.cos(t) : 0, z = i ? s * 0.39 * Math.sin(t) : 0;
     prisme(b, M.gunmetal(), R, h * 0.6, x, y, z);
-    b.cyl(M.light(couleur(e), 1.2), R * 0.56, R * 0.56, h * 0.4, x, y + h * 0.6, z, 6);
+    b.cyl(M.light(couleur(e), 0.64), R * 0.56, R * 0.56, h * 0.4, x, y + h * 0.6, z, 6);
     for (const f of [0.55, 1]) prisme(b, M.ceramic(), R, s * 0.05, x, y + h * f, z);
     b.cyl(M.dark(), R * 0.72, R * 0.72, s * 0.01, x, y + h + s * 0.05, z, 6);
   }
