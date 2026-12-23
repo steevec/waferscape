@@ -182,9 +182,9 @@ const server = http.createServer((req, res) => {
   if (p === '/api/model') {
     // Un autre lancement qui demande seulement qui tient le port (bin/ecoute.js) : réponse immédiate, sans
     // analyse (elle dépasserait son délai sur un gros projet) et sans prendre le modèle gardé pour la page.
-    if (projet && req.headers['x-waferscape-sonde']) {
+    if (req.headers['x-waferscape-sonde']) {
       res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache' });
-      return res.end(JSON.stringify({ format: FORMAT, project: { key: projet.cle } }));
+      return res.end(JSON.stringify({ format: FORMAT, project: projet ? { key: projet.cle } : { seed } }));
     }
     let m;
     // Le projet a bougé depuis le lancement (dossier déplacé, .waferscape.json devenu invalide).
@@ -227,7 +227,7 @@ if (projet) {
 }
 // Un port occupé ne plante pas : le même projet déjà servi → on rouvre sa page ; un autre Waferscape ou
 // autre chose → message (bin/ecoute.js).
-const url = await ecouter(server, { port, ouvrir, convient: (cle) => cle === (projet ? projet.cle : null) });
+const url = await ecouter(server, { port, ouvrir, attendu: projet ? { cle: projet.cle } : { seed } });
 veille?.demarrer();
 console.log(`Waferscape${texte(':', ' :')} ${url}${opt('--demo') ? texte(' (demo)', ' (démo)') : ''}`);
 bilan.forEach((ligne) => console.log(ligne));

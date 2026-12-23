@@ -2,7 +2,7 @@ import { texte } from '../viewer/langue.js';
 
 // Mise en écoute du serveur local, utilisée par bin/waferscape.js.
 // Un démarrage impossible dit la vérité au lieu de terminer sur une pile d'appels :
-//   - port tenu par le même projet (même clé, ou deux démos)  → on rouvre sa page (code 0) ;
+//   - même projet ou démo de même graine → on rouvre sa page (code 0) ;
 //   - port tenu par un Waferscape qui sert un autre projet   → « sert un autre projet » (code 1), rien n'est ouvert ;
 //   - port tenu par un autre programme   → « occupé par un autre programme » (code 1), rien n'est ouvert ;
 //   - port refusé par le système         → message et parade (code 2).
@@ -18,14 +18,14 @@ const LIMITE = 1048576; // octets lus dans /api/model : le programme inconnu peu
 function identite(corps) {
   try {
     const m = JSON.parse(corps);
-    return { waferscape: String(m.format).startsWith('waferscape/'), cle: m.project?.key ?? null };
+    return { waferscape: String(m.format).startsWith('waferscape/'), cle: m.project?.key ?? null, seed: m.project?.seed };
   } catch {
     const projet = /"project"\s*:\s*\{[^}]*\}/.exec(corps)?.[0];
     return { waferscape: /"format"\s*:\s*"waferscape\//.test(corps), cle: projet ? /"key"\s*:\s*"([^"]*)"/.exec(projet)?.[1] ?? null : undefined };
   }
 }
 
-// interroger : rend { waferscape, cle } — sans réponse, ou réponse illisible, sous `delai` ms : ce n'en est pas un.
+// interroger : rend { waferscape, cle, seed } — la graine est absente sur les anciennes démos.
 export function interroger(port, delai = 1500) {
   return new Promise((resolve) => {
     let fini = false;
@@ -66,13 +66,29 @@ function refus(err, port) {
     : `${prefixe}${texte('permission denied (ports below 1024 require privileges).', 'permission refusée (les ports sous 1024 demandent des droits).')}\n${relance}`, 2];
 }
 
+function convient(servi, attendu) {
+  if (!attendu) return true;
+  if (attendu.seed === undefined) return servi.cle === attendu.cle;
+  // Une ancienne démo sans graine annoncée ne garantit pas la ville demandée.
+  return servi.cle === null && servi.seed === attendu.seed;
+}
+
+function conflit(port, servi, attendu, relance) {
+  if (servi.cle === null) {
+    if (attendu.seed !== undefined && servi.seed !== undefined) {
+      return texte(`Waferscape is serving the demo with a different seed on port ${port}. ${relance}`, `Waferscape sert la démo avec une autre graine sur le port ${port}. ${relance}`);
+    }
+    return texte(`Waferscape is serving the demo on port ${port}. ${relance}`, `Waferscape sert la démo sur le port ${port}. ${relance}`);
+  }
+  return texte(`Port ${port} is in use by Waferscape serving another project. ${relance}`, `Le port ${port} est tenu par un Waferscape qui sert un autre projet. ${relance}`);
+}
+
 // Écoute sur 127.0.0.1 et rend l'adresse servie. Un échec affiche sa cause et termine le processus.
-// `convient(cle)` dit si le Waferscape déjà en place sert ce qu'on vient chercher (absent : n'importe lequel).
-export function ecouter(server, { port, ouvrir, convient, sortir = (code) => process.exit(code) }) {
+export function ecouter(server, { port, ouvrir, attendu, sortir = (code) => process.exit(code) }) {
   return new Promise((resolve) => {
     server.on('error', async (err) => {
       const servi = err.code === 'EADDRINUSE' ? await interroger(port) : null;
-      if (servi?.waferscape && (!convient || convient(servi.cle))) {
+      if (servi?.waferscape && convient(servi, attendu)) {
         const url = `http://127.0.0.1:${port}/`;
         console.log(texte(`Waferscape is already running: ${url}`, `Waferscape tourne déjà : ${url}`));
         ouvrir(url);
@@ -80,7 +96,7 @@ export function ecouter(server, { port, ouvrir, convient, sortir = (code) => pro
       }
       const relance = relancer(port);
       const [message, code] = servi?.waferscape
-        ? [texte(`Port ${port} is in use by Waferscape serving another project. ${relance}`, `Le port ${port} est tenu par un Waferscape qui sert un autre projet. ${relance}`), 1]
+        ? [conflit(port, servi, attendu, relance), 1]
         : err.code === 'EADDRINUSE' ? [texte(`Port ${port} is in use by another program. ${relance}`, `Le port ${port} est occupé par un autre programme. ${relance}`), 1] : refus(err, port);
       console.error(message);
       sortir(code);

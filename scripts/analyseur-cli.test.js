@@ -223,6 +223,36 @@ test('port tenu par un Waferscape : le même projet rouvre sa page, un autre pro
   assert.ok(!m.elements.some((e) => e.path === 'styles.css'), 'le premier serveur continue, sans avoir donné son modèle');
 });
 
+test('port tenu par la démo : seule la même graine rouvre la page', { timeout: 60000 }, async (t) => {
+  const premier = lancer(['--demo', '--port', '0']);
+  t.after(async () => { premier.enfant.kill(); await premier.fin; });
+  const adresse = /http:\/\/127\.0\.0\.1:\d+\//;
+  const sortie = await journal(premier, adresse);
+  assert.match(sortie, adresse);
+  const url = new URL(sortie.match(adresse)[0]);
+  const relancer = (args, locale) => lancer([...args, '--port', url.port], locale).fin;
+
+  const pareil = await relancer(['--seed', '7']);
+  assert.equal(pareil.code, 0, pareil.erreurs);
+  assert.ok(pareil.sortie.includes('Waferscape tourne déjà : ' + url.href));
+  for (const [args, locale, motif] of [
+    [['--demo', '--seed', '8'], 'fr', /démo avec une autre graine/],
+    [['--seed', '0'], 'en', /demo with a different seed/],
+    [[projet(t)], 'fr', /sert la démo/],
+  ]) {
+    const autre = await relancer(args, locale);
+    assert.equal(autre.code, 1, autre.sortie + autre.erreurs);
+    assert.match(autre.erreurs, motif);
+    if (url.port === '65535') assert.match(autre.erreurs, /autre port|another port/);
+    else assert.ok(autre.erreurs.includes('--port ' + (Number(url.port) + 1)));
+    assert.doesNotMatch(autre.sortie, /tourne déjà|already running/);
+  }
+  const modele = await (await fetch(new URL('api/model', url))).json();
+  const attendu = generateDemo({ seed: 7 });
+  assert.deepEqual(modele.project, attendu.project);
+  assert.deepEqual(modele.elements, attendu.elements);
+});
+
 test('terminal anglais et navigateur français dès la première page, sans seconde analyse', { timeout: 60000 }, async (t) => {
   const dossier = projet(t, { '.waferscape.json': '{"exclude":["*.html","app.js"]}', 'bundle.min.js': 'x' });
   const port = await portLibre();
