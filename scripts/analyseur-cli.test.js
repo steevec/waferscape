@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { generateDemo } from '../demo/generate-demo.js';
 
 const racine = fileURLToPath(new URL('..', import.meta.url));
 const SERVEUR = path.join(racine, 'bin', 'waferscape.js');
@@ -130,6 +131,40 @@ test('sans dossier ni --demo : la démonstration, comme avant', { timeout: 60000
   await etat;
   assert.equal((await (await fetch(`http://127.0.0.1:${port}/api/model`)).json()).project.name, 'Demo shop');
 });
+
+test('port 0 : la démo conserve la graine par défaut et accepte zéro et les entiers négatifs', { timeout: 30000 }, async () => {
+  for (const seed of [undefined, 0, -3]) {
+    const etat = lancer(['--port', '0', ...(seed === undefined ? [] : ['--seed', String(seed)])]);
+    try {
+      const adresse = /http:\/\/127\.0\.0\.1:\d+\//;
+      const sortie = await journal(etat, adresse);
+      assert.match(sortie, adresse);
+      const modele = await (await fetch(sortie.match(adresse)[0] + 'api/model')).json();
+      assert.deepEqual(modele.elements, generateDemo({ seed: seed ?? 7 }).elements);
+    } finally { etat.enfant.kill(); await etat.fin; }
+  }
+});
+
+for (const [args, motif, locale] of [
+  [['--port', '0', '--seed', 'abc'], /Graine invalide.*abc/],
+  [['--port', '0', '--seed', '7.5'], /Graine invalide.*7\.5/],
+  [['--port', '0', '--seed', 'Infinity'], /Invalid seed.*Infinity/, 'en'],
+  [['--port', '0', '--seed', '  '], /Valeur manquante.*--seed/],
+  [['--port', '0', '--seed'], /Valeur manquante.*--seed/],
+  [['--port'], /Valeur manquante.*--port/],
+  [['--seed', '--port', '0'], /Valeur manquante.*--seed/],
+  [['--port', '--demo'], /Missing value.*--port/, 'en'],
+  [['--port', '0', '--seed', '7', '--seed'], /Valeur manquante.*--seed/],
+]) {
+  test(`option numérique refusée avant écoute : ${args.join(' ')}`, { timeout: 30000 }, async (t) => {
+    const etat = lancer(args, locale);
+    t.after(() => etat.enfant.kill());
+    const { code, sortie, erreurs } = await etat.fin;
+    assert.equal(code, 2);
+    assert.match(erreurs, motif);
+    assert.equal(sortie, '');
+  });
+}
 
 test('dossier absent, deux dossiers, réglage invalide : la cause en une ligne, code 2, rien d écouté', { timeout: 60000 }, async (t) => {
   const absent = path.join(os.tmpdir(), 'waferscape-inexistant');

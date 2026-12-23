@@ -28,7 +28,6 @@ const threeRoot = path.dirname(path.dirname(createRequire(import.meta.url).resol
 
 const args = process.argv.slice(2);
 const opt = (name) => args.includes(name);
-const val = (name, def) => { const i = args.indexOf(name); return i >= 0 && args[i + 1] ? args[i + 1] : def; };
 // Options connues : toute autre option s'explique en une ligne (code 2) au lieu de lancer la démo en silence.
 const AVEC_VALEUR = ['--port', '--seed'];
 const OPTIONS = [...AVEC_VALEUR, '--demo', '--no-open', '--no-cache', '--arret-seul', '--help', '-h', '--version', '-v'];
@@ -37,6 +36,28 @@ if (inconnue) {
   console.error(texte(`Unknown option: ${inconnue} (see waferscape --help).`, `Option inconnue : ${inconnue} (waferscape --help pour la liste).`));
   process.exit(2);
 }
+// Vérifier chaque occurrence avant toute écoute. Comme auparavant, la première valeur fait foi.
+const nombres = {};
+for (const [i, option] of args.entries()) {
+  if (!AVEC_VALEUR.includes(option)) continue;
+  const valeur = args[i + 1]?.trim();
+  if (!valeur || OPTIONS.includes(valeur) || valeur.startsWith('--')) {
+    console.error(texte(`Missing value for ${option}.`, `Valeur manquante pour ${option}.`));
+    process.exit(2);
+  }
+  const n = Number(valeur);
+  if (option === '--port' && (!/^\d{1,5}$/.test(valeur) || n > 65535)) {
+    console.error(texte(`Invalid port: “${valeur}” (expected an integer from 0 to 65535).`, `Port invalide : « ${valeur} » (entier de 0 à 65535 attendu).`));
+    process.exit(2);
+  }
+  if (option === '--seed' && !Number.isInteger(n)) {
+    console.error(texte(`Invalid seed: “${valeur}” (expected an integer).`, `Graine invalide : « ${valeur} » (entier attendu).`));
+    process.exit(2);
+  }
+  nombres[option] ??= n;
+}
+const port = nombres['--port'] ?? 4173;
+const seed = nombres['--seed'] ?? 7;
 // Aide et version : affichées, rien n'est lancé. En anglais, comme le README (tableau des options).
 if (opt('--help') || opt('-h')) {
   console.log(texte(`Usage: waferscape [folder] [options]
@@ -77,14 +98,6 @@ if (dossiers.length > 1) {
   console.error(texte(`Expected one folder, got an extra argument: “${dossiers[1]}”.`, `Un seul dossier attendu : « ${dossiers[1]} » est en trop.`));
   process.exit(2);
 }
-// Port d'écoute : entier de 0 à 65535. Une valeur aberrante s'explique en une ligne au lieu de
-// sortir une pile d'appels (code de sortie 2 : erreur d'utilisation).
-const argPort = String(val('--port', 4173)).trim();
-if (!/^\d{1,5}$/.test(argPort) || Number(argPort) > 65535) {
-  console.error(texte(`Invalid port: “${argPort}” (expected an integer from 0 to 65535).`, `Port invalide : « ${argPort} » (entier de 0 à 65535 attendu).`));
-  process.exit(2);
-}
-const port = Number(argPort);
 // Arrêt seul : option du lanceur Windows, qui n'a pas de fenêtre pour arrêter le serveur.
 const veille = opt('--arret-seul') ? createVeille(90000) : null;
 
@@ -100,7 +113,7 @@ function modelPath(name) {
   return path.join(root, 'assets-src', 'variantes', name, name + '_trellis.glb');
 }
 function getModel() {
-  if (!projet) return model ??= generateDemo({ seed: Number(val('--seed', 7)) });
+  if (!projet) return model ??= generateDemo({ seed });
   // Recalculé à chaque chargement de page : le cache de l'analyseur fait qu'on ne relit que ce qui a changé.
   const m = analyser(projet.dossier, { cache: !opt('--no-cache') });
   projet.cle = m.project.key;
