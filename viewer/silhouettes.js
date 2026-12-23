@@ -12,7 +12,7 @@
 // équipements réclamés par le code (annexes) puis n modules ; `contacts` les clés étrangères d'une table.
 import * as THREE from 'three';
 import { ACCENT } from './materials.js';
-import { seeded } from './primitives.js';
+import { boxUV, mergeGeometries, seeded } from './primitives.js';
 import { texte } from './langue.js';
 
 export const entre = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -32,6 +32,37 @@ export function prisme(b, mat, R, h, x, y, z, pans = 6) {
 export function couche(b, mat, R, L, x, y, z, axe = 'x', seg = 20) {
   return b.add(mat, new THREE.CylinderGeometry(R, R, L, seg), x, y, z, axe === 'z' ? Math.PI / 2 : 0, 0, axe === 'x' ? Math.PI / 2 : 0);
 }
+// Coque galbée : une surface décrite en cylindrique, point(t, u) = [rayon, angle, hauteur] avec t et u de
+// 0 à 1, épaissie de `ep` vers l'axe et fermée sur ses quatre chants. `t` suit la longueur de la lame.
+// Chaque face garde ses normales : le galbe est lisse, les arêtes restent vives.
+// Le sens de parcours est libre : une lame décrite à l'envers est retournée, sinon on verrait au travers.
+export function coque(forme, ep, nt = 24, nu = 3) {
+  const [, a0, y0] = forme(0.5, 0.5), [, at, yt] = forme(0.501, 0.5), [, au, yu] = forme(0.5, 0.501);
+  const point = (at - a0) * (yu - y0) < (au - a0) * (yt - y0) ? (t, u) => forme(t, 1 - u) : forme;
+  const pos = (t, u, creux) => { const [R, a, y] = point(t, u), r = R - creux; return [r * Math.cos(a), y, -r * Math.sin(a)]; };
+  const nappe = (f, na, nb) => {
+    const sommets = [], index = [];
+    for (let i = 0; i <= na; i++) for (let j = 0; j <= nb; j++) sommets.push(...f(i / na, j / nb));
+    for (let i = 0; i < na; i++) for (let j = 0; j < nb; j++) {
+      const k = i * (nb + 1) + j, l = k + nb + 1;
+      index.push(k, k + 1, l, k + 1, l + 1, l);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(sommets, 3)); g.setIndex(index); g.computeVertexNormals();
+    return boxUV(g).toNonIndexed();
+  };
+  return mergeGeometries([
+    nappe((t, u) => pos(t, 1 - u, 0), nt, nu), nappe((t, u) => pos(t, u, ep), nt, 1),
+    nappe((t, v) => pos(t, 0, v * ep), nt, 1), nappe((t, v) => pos(t, 1, ep - v * ep), nt, 1),
+    nappe((u, v) => pos(0, u, ep - v * ep), nu, 1), nappe((u, v) => pos(1, u, v * ep), nu, 1),
+  ]);
+}
+// Rayon lissé entre des paliers [t, rayon] : pas de cassure dans la silhouette.
+const galbe = (paliers) => (t) => {
+  let i = 1; while (i < paliers.length - 1 && t > paliers[i][0]) i++;
+  const [t0, r0] = paliers[i - 1], [t1, r1] = paliers[i], k = entre((t - t0) / (t1 - t0), 0, 1);
+  return r0 + (r1 - r0) * k * k * (3 - 2 * k);
+};
 const socleBlanc = (b, M, a, s, h = 0.24) => {
   b.box(M.ceramic(a), s * 1.1, h, s * 1.1, 0, 0, 0, 0, 0.07);
   b.box(M.gunmetal(), s, 0.06, s, 0, h, 0, 0, 0.02);
@@ -86,18 +117,21 @@ function jumelles(b, M, e, s, r, o) {
   }
 }
 
-// Orgues : faisceau de prismes hexagonaux, un par paquet de méthodes, le plus haut au centre.
-function orgues(b, M, e, s, r, o) {
-  const a = couleur(e), H = haut(e, 1.8, 4.8, 0.13), n = nombre(e.features.methods, 8, 3, 3, 6), R = s * 0.185;
-  prisme(b, M.gunmetal(), s * 0.55, 0.26, 0, 0, 0, 6);
-  const tuyau = (x, z, h) => {
-    prisme(b, M.ceramic(a), R * 0.95, h, x, 0.26, z);
-    b.lathe(M.light(a, 0.8), [[R * 0.6, 0], [R * 0.99, 0], [R * 0.99, 0.09], [R * 0.6, 0.09]], x, 0.26 + h * 0.72, z, 6);
-    prisme(b, M.deep(), R * 0.66, 0.05, x, 0.26 + h, z);
-  };
-  for (let i = 0; i < n; i++) { const t = (i / 6) * TAU + Math.PI / 6; tuyau(Math.cos(t) * s * 0.33, Math.sin(t) * s * 0.33, H * (0.42 + r() * 0.38)); }
-  tuyau(0, 0, H);
-  o.toit(0, R * 1.3, R * 1.3, { y: 0.31 + H });
+// Vrille : un large ruban blindé s'enroule autour d'un fût plein, une spire par paquet de méthodes
+// (planche ChatGPT du 23/12/2026 ; elle remplace un faisceau de colonnes qui se lisait comme des tiges).
+function vrille(b, M, e, s, r, o) {
+  const a = couleur(e), H = haut(e, 1.7, 4.6, 0.12), n = nombre(e.features.methods, 8, 4, 2, 5), y = socleBlanc(b, M, a, s);
+  const sens = r() < 0.5 ? 1 : -1, a0 = r() * TAU, pas = H / (n + 0.45), nt = n * 20;
+  const R = (t) => s * (0.5 - 0.2 * t), tour = (t) => a0 + sens * t * n * TAU;
+  const ruban = (mat, bas, h, retrait, ep) => b.add(mat, coque((t, u) =>
+    [R(t) - retrait - s * 0.05 * u, tour(t), y + (t * n + bas + u * h) * pas], ep, nt, 2));
+  ruban(M.gunmetal(), 0, 0.3, s * 0.03, s * 0.12);
+  ruban(M.light(a, 1.1), 0.1, 0.1, s * 0.02, s * 0.03);
+  ruban(M.ceramic(a), 0.3, 0.46, 0, s * 0.15);
+  b.lathe(M.gunmetal(), [[0, 0], [s * 0.38, 0], [s * 0.18, H], [0, H]], 0, y, 0, 24);
+  prisme(b, M.ceramic(a), s * 0.27, pas * 0.4, 0, y + H - pas * 0.2, 0, 24);
+  b.ring(M.light(a, 1), s * 0.21, s * 0.014, 0, y + H + pas * 0.2, 0, 32);
+  o.toit(0, s * 0.3, s * 0.3, { y: y + H + pas * 0.2 });
 }
 
 // ---- Fichiers de fonctions ------------------------------------------------------------------------
@@ -292,18 +326,27 @@ function accelerateur(b, M, e, s, r) {
   b.sphere(M.glass(), s * 0.17, 0, y + h + 0.1, 0, true);
 }
 
-// Serre d'essai : voûte de verre sur bancs d'éprouvettes, une travée par paquet de tests.
-function serre(b, M, e, s, r) {
-  const a = couleur(e), n = nombre(e.features.tests, 12, 4, 3, 8), R = s * 0.42, L = s * 0.98, y = socleBlanc(b, M, a, s), mur = haut(e, 0.3, 0.9, 0.02);
-  for (const sg of [1, -1]) b.box(M.ceramic(a), s * 0.1, mur + 0.1, L, sg * R, y, 0, 0, 0.04);
-  b.add(M.glass(), new THREE.CylinderGeometry(R, R, L, 24, 1, true, 0, Math.PI), 0, y + mur, 0, 0, Math.PI / 2, Math.PI / 2);
-  for (let i = 0; i <= n; i++) b.add(M.ceramic(a), new THREE.TorusGeometry(R, 0.06, 6, 24, Math.PI), 0, y + mur, -L / 2 + (L * i) / n);
-  couche(b, M.metal(), 0.06, L, 0, y + mur + R, 0, 'z', 8);
-  for (let i = 0; i < n; i++) for (const sg of [1, -1]) {
-    const z = -L / 2 + (L * (i + 0.5)) / n, h = R * (0.3 + r() * 0.4);
-    b.box(M.gunmetal(), R * 0.5, mur, (L / n) * 0.6, sg * R * 0.42, y, z, 0, 0.03);
-    b.cyl(M.light(a, 0.85), R * 0.1, R * 0.1, h, sg * R * 0.42, y + mur, z, 12);
+// Caissons : de gros volumes d'essai bombés, soudés dans un même corps blindé, un par paquet de tests
+// (planche ChatGPT du 23/12/2026). Ils remplacent une serre d'éprouvettes lumineuses : de loin, le
+// verre disparaissait et il ne restait qu'un bouquet de bâtons verts.
+function caissons(b, M, e, s, r) {
+  const a = couleur(e), n = nombre(e.features.tests, 12, 4, 3, 5), H = haut(e, 0.9, 1.6, 0.03), y = socleBlanc(b, M, a, s), t0 = r() * TAU;
+  const D = s * 0.27, R = Math.min(s * 0.25, D * Math.sin(Math.PI / n) * 1.1);
+  b.lathe(M.deep(), [[0, 0], [s * 0.45, 0], [s * 0.4, H * 0.76], [s * 0.3, H * 0.84], [0, H * 0.84]], 0, y, 0, 32);
+  b.ring(M.light(a), s * 0.475, s * 0.012, 0, y + 0.04, 0, 48);
+  for (let i = 0; i < n; i++) {
+    const t = t0 + (TAU * i) / n, x = Math.cos(t) * D, z = -Math.sin(t) * D;
+    // Plaque de blindage devant chaque caisson, fente lumineuse dans la gorge qui la sépare de la suivante.
+    const plaque = (mat, centre, demi, retrait, ep, bas, h) => b.add(mat, coque((v, u) =>
+      [s * (0.5 - 0.05 * v - retrait), centre + (2 * u - 1) * demi, y + H * (bas + h * v)], s * ep, 4, 6));
+    plaque(M.ceramic(a), t, (Math.PI / n) * 0.78, 0, 0.12, 0.04, 0.76);
+    plaque(M.light(a, 1.1), t + Math.PI / n, (Math.PI / n) * 0.09, 0.035, 0.05, 0.1, 0.6);
+    b.cyl(M.ceramic(a), R, R, H * 0.4, x, y + H * 0.6, z, 28);
+    b.cyl(M.light(a), R * 1.02, R * 1.02, s * 0.022, x, y + H, z, 28);
+    b.sphere(M.ceramic(a), R, x, y + H + s * 0.022, z, true);
+    b.cyl(M.gunmetal(), R * 0.36, R * 0.44, s * 0.03, x, y + H + R + s * 0.005, z, 20);
   }
+  b.cyl(M.light(a, 0.9), D * 0.3, D * 0.3, H * 0.25, 0, y + H * 0.75, 0, 16);
 }
 
 // ---- Tables ---------------------------------------------------------------------------------------
@@ -493,11 +536,11 @@ function bassin(b, M, e, s, r) {
 // Les repères structurels priment sur le tirage et les modèles 3D. Le même seuil
 // pilote le dessin et l'explication au survol de la légende.
 export const REPERES = {
-  class: ['methods', 12, fleche, texte('Spiral spire · methods', 'Flèche en spirale · méthodes')],
+  class: ['methods', 12, torsade, texte('Twisted tower · methods', 'Tour torsadée · méthodes')],
   table: ['foreignKeys', 2, relais, texte('Orbital disks · foreign keys', 'Disques orbitaux · clés étrangères')],
   component: ['events', 6, lotus, texte('Crystal lotus · events', 'Lotus de cristal · événements')],
   routes: ['routes', 8, arche, texte('Jump gate · routes', 'Porte de saut · routes')],
-  test: ['tests', 20, silos, texte('Energy silos · tests', 'Silos énergétiques · tests')],
+  test: ['tests', 20, reacteur, texte('Armoured reactor · tests', 'Réacteur blindé · tests')],
   functions: ['functions', 10, fusion, texte('Fusion reactor · functions', 'Réacteur à fusion · fonctions')],
 };
 
@@ -525,21 +568,26 @@ function embase(b, M, e, s, o) {
   return y + s * 0.09;
 }
 
-function fleche(b, M, e, s, r, o) {
-  const y = embase(b, M, e, s, o), n = nombre(e.features.methods, 12, 2, 6, 14);
-  const h = s * (1.1 + n * 0.06), feu = M.light(couleur(e), 1.7);
-  b.cyl(M.gunmetal(), s * 0.025, s * 0.19, h, 0, y, 0, 8);
-  for (let i = 0; i < 4; i++) {
-    const t = i * TAU / 4;
-    b.cyl(feu, s * 0.012, s * 0.025, h, s * 0.14 * Math.cos(t), y, s * 0.14 * Math.sin(t), 6);
-  }
+// Torsade : des lames blindées s'enlacent autour d'un cœur lumineux, une par paquet de méthodes.
+// Volume plein, taille fine et tête évasée : la silhouette se lit de loin (planche ChatGPT du 23/12/2026).
+// Elle remplace une flèche de tiges et de plaquettes, qui faisait fouillis dès qu'il y en avait deux.
+function torsade(b, M, e, s, r, o) {
+  const a = couleur(e), y = embase(b, M, e, s, o), n = nombre(e.features.methods, 12, 5, 3, 6), H = s * 1.42;
+  const R = galbe([[0, 0.45], [0.34, 0.3], [0.74, 0.43], [1, 0.31]]), largeur = galbe([[0, 0.42], [0.45, 0.62], [0.8, 0.7], [1, 0.26]]);
+  const lame = (mat, i, centre, demi, retrait, ep, t0, t1) => b.add(mat, coque((t, u) => {
+    const v = t0 + (t1 - t0) * t, l = demi(v) * Math.PI / n;
+    return [s * (R(v) - retrait), TAU * (i + centre) / n + v * 2.5 + (2 * u - 1) * l, y + v * H];
+  }, s * ep, 28, 4));
   for (let i = 0; i < n; i++) {
-    const t = i * TAU / 8, x = s * 0.3 * Math.cos(t), z = -s * 0.3 * Math.sin(t), v = y + h * (0.09 + 0.8 * i / n);
-    b.slab(M.metal(), s * 0.42, s * 0.035, s * 0.22, x * 0.8, v, z * 0.8, t);
-    b.slab(feu, s * 0.26, s * 0.014, s * 0.19, x, v + s * 0.035, z, t);
-    b.slab(M.ceramic(), s * 0.22, s * 0.02, s * 0.15, x, v + s * 0.049, z, t);
-    b.slab(M.dark(), s * 0.17, s * 0.01, s * 0.11, x, v + s * 0.069, z, t);
+    lame(M.ceramic(a), i, 0, largeur, 0, 0.07, 0, 1);
+    // Liseré le long de chaque lame, au fond de la gorge.
+    lame(M.light(a, 1.5), i, 0.5, () => 0.13, 0.045, 0.03, 0.03, 0.9);
   }
+  const profil = Array.from({ length: 13 }, (_, i) => [s * (R(i / 12 * 0.94) - 0.065), H * 0.94 * i / 12]);
+  b.lathe(M.deep(), [[0, 0], ...profil, [0, H * 0.94]], 0, y, 0, 32);
+  // Couronne : une coupole basse, cerclée de lumière.
+  b.lathe(M.ceramic(a), [[0, 0], [s * 0.21, 0], [s * 0.21, s * 0.05], [s * 0.15, s * 0.1], [0, s * 0.12]], 0, y + H * 0.94, 0, 32);
+  b.ring(M.light(a, 1.5), s * 0.215, s * 0.016, 0, y + H * 0.94 + s * 0.02, 0, 32);
 }
 
 function relais(b, M, e, s, r, o) {
@@ -597,16 +645,27 @@ function arche(b, M, e, s, r, o) {
   }
 }
 
-function silos(b, M, e, s, r, o) {
-  const y = embase(b, M, e, s, o), n = nombre(e.features.tests, 20, 5, 4, 9);
-  for (let i = 0; i <= n; i++) {
-    const t = TAU * i / n, R = i ? s * 0.095 : s * 0.15, h = s * (i ? 0.45 + (i % 3) * 0.22 : 1.35);
-    const x = i ? s * 0.39 * Math.cos(t) : 0, z = i ? s * 0.39 * Math.sin(t) : 0;
-    prisme(b, M.gunmetal(), R, h * 0.6, x, y, z);
-    b.cyl(M.light(couleur(e), 0.64), R * 0.56, R * 0.56, h * 0.4, x, y + h * 0.6, z, 6);
-    for (const f of [0.55, 1]) prisme(b, M.ceramic(), R, s * 0.05, x, y + h * f, z);
-    b.cyl(M.dark(), R * 0.72, R * 0.72, s * 0.01, x, y + h + s * 0.05, z, 6);
+// Réacteur : une cuve ventrue serrée par de larges côtes blindées, une par paquet de tests ; l'énergie
+// se lit entre les côtes. Il remplace un bouquet de tubes, illisible à l'échelle de la ville.
+function reacteur(b, M, e, s, r, o) {
+  const a = couleur(e), y = embase(b, M, e, s, o), n = nombre(e.features.tests, 20, 5, 4, 8), H = s * 1.02;
+  const R = galbe([[0, 0.38], [0.45, 0.5], [1, 0.25]]);
+  const cote = (mat, i, centre, demi, retrait, ep, t0, t1) => b.add(mat, coque((t, u) => {
+    const v = t0 + (t1 - t0) * t;
+    return [s * (R(v) - retrait), TAU * (i + centre) / n + (2 * u - 1) * demi * Math.PI / n, y + v * H];
+  }, s * ep, 14, 4));
+  for (let i = 0; i < n; i++) {
+    cote(M.ceramic(a), i, 0, 0.7, 0, 0.08, 0, 1);
+    cote(M.light(a, 1.4), i, 0.5, 0.14, 0.05, 0.03, 0.12, 0.42);
+    cote(M.light(a, 1.4), i, 0.5, 0.14, 0.05, 0.03, 0.52, 0.86);
   }
+  const profil = Array.from({ length: 11 }, (_, i) => [s * (R(i / 10) - 0.07), H * i / 10]);
+  b.lathe(M.deep(), [[0, 0], ...profil, [0, H]], 0, y, 0, 32);
+  // Ceinture à mi-hauteur, puis couvercle bombé cerclé de lumière.
+  b.lathe(M.gunmetal(), [[s * 0.44, 0], [s * 0.53, s * 0.02], [s * 0.53, s * 0.08], [s * 0.44, s * 0.1]], 0, y + H * 0.42, 0, 32);
+  b.lathe(M.gunmetal(), [[0, 0], [s * 0.3, 0], [s * 0.3, s * 0.07], [0, s * 0.07]], 0, y + H * 0.97, 0, 32);
+  b.ring(M.light(a, 1.5), s * 0.27, s * 0.016, 0, y + H * 0.97 + s * 0.075, 0, 32);
+  b.lathe(M.ceramic(a), [[0, 0], [s * 0.24, 0], [s * 0.22, s * 0.08], [s * 0.13, s * 0.14], [0, s * 0.16]], 0, y + H * 0.97 + s * 0.07, 0, 32);
 }
 
 function fusion(b, M, e, s, r, o) {
@@ -629,11 +688,11 @@ function fusion(b, M, e, s, r, o) {
 
 // null : le bâtiment d'origine du genre (kit.js), qui garde sa part du tirage.
 export const SILHOUETTES = {
-  class: [null, gradins, jumelles, orgues],
+  class: [null, gradins, jumelles, vrille],
   functions: [null, atelier, cuverie, ilot],
   routes: [null, mat, portail, radar],
   model: [null, plateaux, coffre, memoire],
-  test: [null, gyroscope, accelerateur, serre],
+  test: [null, gyroscope, accelerateur, caissons],
   table: [null, batterie, sphere, archives],
   page: [null, ecran, cloitre, pyramide],
   component: [null, assemblage, capsules, ruche],

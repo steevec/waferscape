@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { REPERES, SILHOUETTES, choisirSilhouette, gardePiece } from '../viewer/silhouettes.js';
+import { REPERES, SILHOUETTES, choisirSilhouette, gardePiece, coque } from '../viewer/silhouettes.js';
 import { buildElement } from '../viewer/kit.js';
 
 const TRIANGLES_MAX = 12000;
@@ -88,4 +88,23 @@ test('avec les pièces 3D, une part des bâtiments prend sa silhouette, jamais u
     assert.ok(choisirSilhouette(e), 'une silhouette existe');
   }
   assert.ok(silhouettes > 240 && silhouettes < 360, `${silhouettes} sur 800`);
+});
+
+// Une coque retournée laisse voir au travers : les lames de la torsade disparaissaient ainsi.
+test('coque : faces tournées vers l’extérieur quel que soit le sens de parcours', () => {
+  const volume = (g) => {
+    const p = g.toNonIndexed().getAttribute('position').array; let v = 0;
+    for (let i = 0; i < p.length; i += 9) {
+      const [a, b, c, d, e, f, x, y, z] = p.slice(i, i + 9);
+      v += (a * (e * z - f * y) + b * (f * x - d * z) + c * (d * y - e * x)) / 6;
+    }
+    return v;
+  };
+  for (const [nom, forme] of Object.entries({
+    'angle puis hauteur': (t, u) => [1, t, u], 'angle inversé': (t, u) => [1, -t, u], 'hauteur puis angle': (t, u) => [1, u, t],
+  })) {
+    const v = volume(coque(forme, 0.1));
+    // Volume exact 0,095 ; la face cachée, d'un seul segment, l'augmente. Une coque retournée le rend négatif.
+    assert.ok(v > 0.09 && v < 0.15, `${nom} : volume ${v}`);
+  }
 });
