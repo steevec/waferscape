@@ -1,6 +1,6 @@
 {
   "name": "waferscape",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Turn a codebase into a living 3D city on a silicon wafer: interface at the core, front-end, server and database in rings around it.",
   "type": "module",
   "bin": {
