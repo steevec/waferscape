@@ -204,7 +204,7 @@ export function buildCity(model, M) {
   if (L.core) pos.set(L.core.id, { r: 0, theta: 0, x: 0, z: 0, core: true });
 
   // Bus de données : départ radial vers le boulevard le plus proche, arc le long de celui-ci, arrivée radiale.
-  const bus = new Map(), flux = [];
+  const flux = [];
   for (const l of model.links) {
     const a = pos.get(l.from), b = pos.get(l.to); if (!a || !b) continue;
     const rA = a.core ? L.R0 : a.r, rB = b.core ? L.R0 : b.r, tA = a.core ? b.theta : a.theta, tB = b.theta;
@@ -220,20 +220,61 @@ export function buildCity(model, M) {
     const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.05);
     const haut = new THREE.CatmullRomCurve3(pts.map((v) => v.clone().setY(v.y + 0.16)), false, 'catmullrom', 0.05);
     const coul = LINK_COLOR[l.kind] || '#ffffff', seg = Math.max(8, pts.length * 2);
-    if (!bus.has(coul)) bus.set(coul, new Builder());
-    bus.get(coul).add(M.ceramic(), new THREE.TubeGeometry(curve, seg, 0.2, 8, false));
-    bus.get(coul).add(M.light(coul, 0.6), new THREE.TubeGeometry(haut, seg, 0.06, 5, false));
-    flux.push({ curve: haut, coul, len: haut.getLength(), kind: l.kind, refs: l.refs > 0 ? l.refs : 1 });
+    flux.push({ lien: l, curve: haut, rail: curve, seg, coul, len: haut.getLength(), kind: l.kind, refs: l.refs > 0 ? l.refs : 1 });
   }
-  for (const b of bus.values()) city.add(b.build(null));
+  const bus = tracerBus(M, flux);
+  city.add(bus.groupe);
 
   // Noms des modules au bord du wafer (voir etiquettesModules).
   const etiquettes = etiquettesModules(L);
   city.add(etiquettes.groupe);
-  return { city, pickables, layout: L, radius: Rw, flux, rotors, etiquettes, annexes };
+  return { city, pickables, layout: L, radius: Rw, flux, bus, rotors, etiquettes, annexes };
 }
 
-// Étiquettes des noms de modules, au bord du wafer.
+// Dessine les bus de données de la ville, un maillage par matière et par couleur. Chaque maillage est suivi,
+// dans `morceaux`, de la place que chaque bus y occupe : fondus, ils ne s'éteignent pas un à un.
+function tracerBus(M, flux) {
+  const parCouleur = new Map(), groupe = new THREE.Group(), morceaux = [];
+  for (const f of flux) {
+    if (!parCouleur.has(f.coul)) parCouleur.set(f.coul, { b: new Builder(), liste: [] });
+    const c = parCouleur.get(f.coul);
+    const tubes = [new THREE.TubeGeometry(f.rail, f.seg, 0.2, 8, false), new THREE.TubeGeometry(f.curve, f.seg, 0.06, 5, false)];
+    c.liste.push({ f, n: tubes.map((t) => t.index.count) });
+    c.b.add(M.ceramic(), tubes[0]).add(M.light(f.coul, 0.6), tubes[1]);
+  }
+  for (const { b, liste } of parCouleur.values()) {
+    b.build(null).children.slice().forEach((maillage, i) => {
+      groupe.add(maillage);
+      let debut = 0;
+      morceaux.push({ maillage, bus: liste.map(({ f, n }) => { const m = { f, debut, n: n[i] }; debut += n[i]; return m; }) });
+    });
+  }
+  return { groupe, morceaux };
+}
+
+// Les seuls bus que `garde(f)` retient, recopiés depuis les maillages de la ville. Recalculer leurs tubes
+// figeait l'écran 1,9 s au clic sur le plus gros module d'un projet de 2 391 éléments (mesuré le 23/12/2026).
+// main.js libère ces géométries au filtre suivant : elles ne partagent donc rien avec celles de la ville.
+export function garderBus({ morceaux }, garde) {
+  const groupe = new THREE.Group();
+  for (const { maillage, bus } of morceaux) {
+    const gardes = bus.filter((m) => garde(m.f)), total = gardes.reduce((s, m) => s + m.n, 0);
+    if (!total) continue;
+    const geo = new THREE.BufferGeometry();
+    for (const [nom, { array, itemSize }] of Object.entries(maillage.geometry.attributes)) {
+      const copie = new Float32Array(total * itemSize);
+      let ou = 0;
+      for (const { debut, n } of gardes) { copie.set(array.subarray(debut * itemSize, (debut + n) * itemSize), ou); ou += n * itemSize; }
+      geo.setAttribute(nom, new THREE.BufferAttribute(copie, itemSize));
+    }
+    const m = new THREE.Mesh(geo, maillage.material);
+    m.castShadow = maillage.castShadow; m.receiveShadow = maillage.receiveShadow;
+    groupe.add(m);
+  }
+  return groupe;
+}
+
+// Étiquettes des noms de modules, au bord du wafer. Ce sont des boutons : main.js y isole le module.
 // Une étiquette garde une taille fixe en pixels alors que la caméra, en perspective, tasse le
 // bord éloigné du wafer : à 80 modules deux voisines n'y sont qu'à 40 px l'une de l'autre pour
 // jusqu'à 116 px de large (mesuré le 16/12/2026, 1920×1080, 82 paires qui se recouvrent).
@@ -251,7 +292,7 @@ const PANNEAUX_ETY = '#titre, #ensemble, #recherche, #legende, #limites, #fiche'
 function etiquettesModules(L) {
   const r0 = L.Rmax + L.ROAD + 1.5, groupe = new THREE.Group(), v = new THREE.Vector3(), items = [];
   for (const s of L.sectors) {
-    const div = document.createElement('div'); div.className = 'etiquette-module'; div.textContent = s.module;
+    const div = document.createElement('button'); div.type = 'button'; div.className = 'etiquette-module'; div.textContent = s.module;
     const o = new CSS2DObject(div), c = Math.cos((s.t0 + s.t1) / 2), n = -Math.sin((s.t0 + s.t1) / 2);
     o.position.set(c * r0, 1.2, n * r0); groupe.add(o);
     items.push({ o, div, c, n, estime: 28 + 11 * s.module.length });
@@ -265,6 +306,7 @@ function etiquettesModules(L) {
   for (const p of panneaux) veille.observe(p);
   return {
     groupe,
+    items,
     mettreAJour(camera) {
       // Taille réelle lue dans le DOM dès que les étiquettes y sont (pas avant le premier rendu).
       const W = innerWidth, H = innerHeight, mesure = items.length > 0 && items[0].div.offsetWidth > 0;

@@ -41,6 +41,8 @@
   #fiche .traits { display:flex; flex-wrap:wrap; gap:4px 6px; margin:10px 0 0; }
   #fiche .traits span { padding:1px 8px; border-radius:999px; font-size:11px; color:#cfe3f7; background:rgba(120,170,220,.14); }
   #fiche .voir { width:100%; margin-top:12px; padding:6px 10px; font-weight:600; color:#1c2229; background:#dfe6ee; }
+  #fiche .isoler { width:100%; margin-top:6px; padding:5px 10px; font-weight:600; border:1px solid rgba(120,170,220,.35); }
+  #fiche .isoler[aria-pressed="true"] { color:#1c2229; background:#ffb347; border-color:#ffb347; }
   #fiche h3 { display:flex; justify-content:space-between; margin:14px 0 4px; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:#9aa4b0; }
   #fiche ul { margin:0; padding:0; list-style:none; }
   #fiche .lien { display:flex; align-items:baseline; gap:8px; width:100%; padding:4px 6px; text-align:left; }
@@ -78,7 +80,10 @@
   #vide { left:50%; top:50%; transform:translate(-50%, -50%); box-sizing:border-box; width:min(560px, calc(100% - 44px)); max-height:calc(100% - 140px); padding:22px 28px; font-size:14px; }
   #vide h1 { margin:0; font-size:18px; font-weight:600; }
   #vide p { margin:10px 0 0; }
-  .etiquette-module { padding:4px 10px; font-size:12px; font-weight:600; letter-spacing:.32em; text-transform:uppercase; color:#3a414a; background:rgba(255,255,255,.78); border:1px solid rgba(255,255,255,.95); border-radius:999px; box-shadow:0 4px 14px rgba(40,50,70,.14); }
+  .etiquette-module { pointer-events:auto; cursor:pointer; padding:4px 10px; font-family:inherit; font-size:12px; font-weight:600; letter-spacing:.32em; text-transform:uppercase; color:#3a414a; background:rgba(255,255,255,.78); border:1px solid rgba(255,255,255,.95); border-radius:999px; box-shadow:0 4px 14px rgba(40,50,70,.14); }
+  .etiquette-module:hover, .etiquette-module:focus-visible { background:#ffffff; }
+  .etiquette-module:focus-visible { outline:2px solid #8fc9ff; outline-offset:2px; }
+  .etiquette-module[aria-pressed="true"] { color:#1c2229; background:#ffb347; border-color:#ffd9a0; }
   #chargement { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; letter-spacing:.4em; font-size:12px; color:#7a838e; z-index:1000; }
   /* Carte graphique perdue : la ville figée (ou noire) passe derrière un voile, au-dessus de ses étiquettes. */
   #chargement.perdu { background:rgba(20,24,30,.6); }

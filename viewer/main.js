@@ -16,7 +16,8 @@ import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
 import { NOMS, NOMS_LIEN, lignesDe, liensDe, membresDe, traitsDe } from './fiche.js';
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
-import { buildCity } from './city.js';
+import { appliquer, memeFiltre } from './filtre.js';
+import { buildCity, garderBus } from './city.js';
 import { REPERES } from './silhouettes.js';
 import { TITANS } from './titans.js';
 import { loadParts } from './parts.js';
@@ -107,7 +108,7 @@ if (empty || limits.length) {
   } else bloc.append(liste);
   bloc.hidden = false;
 }
-const { city, pickables, radius, flux, rotors, layout, etiquettes, annexes } = buildCity(model, M);
+const { city, pickables, radius, flux, bus, rotors, layout, etiquettes, annexes } = buildCity(model, M);
 // Ce que la disposition n'a pas pu placer ne disparaît pas en silence.
 if (layout.ignores.length) console.warn(`Waferscape : ${layout.ignores.length} ${texte('unplaced item(s)', 'élément(s) non placé(s)')} — ${layout.ignores.join(' ; ')}`);
 scene.add(city);
@@ -153,7 +154,7 @@ function animerImpulsions(dt) {
     if (e.phase >= 1) { e.phase -= 1; e.op = tirer(e.f.kind); teindre(n); impulsions.instanceColor.needsUpdate = true; }
     const actif = n % PAR_BUS < 1 + Math.round(e.f.activite * (PAR_BUS - 1));
     e.f.curve.getPointAt(Math.min(0.999, e.phase), _pt); _pt.y += 0.1;
-    const t = actif ? op.t : 0; _sc.set(t, t, t);
+    const t = actif && !e.f.eteint ? op.t : 0; _sc.set(t, t, t);
     _mat.compose(_pt, _q, _sc); impulsions.setMatrixAt(n, _mat);
   });
   impulsions.instanceMatrix.needsUpdate = true;
@@ -204,7 +205,7 @@ if (params.get('bloom') !== '0') image = image.add(lueur(image, 0.27, 0.12, 2.45
 pipeline.outputNode = image;
 
 // Légende : la lumière dit le genre (noms dans fiche.js, partagés avec la fiche). Seuls les genres
-// présents y figurent, avec leur nombre ; un clic isole les bâtiments de ce genre (filtrerGenre).
+// présents y figurent, avec leur nombre ; un clic isole les bâtiments de ce genre (filtrer).
 const titans = new Set(layout.placed.filter((p) => p.titan).map((p) => p.e.id)), genresTitans = new Set(layout.placed.filter((p) => p.titan).map((p) => p.e.kind));
 const effectifs = new Map();
 for (const e of model.elements) effectifs.set(e.kind, (effectifs.get(e.kind) || 0) + (e.membres?.length || 1));
@@ -223,7 +224,7 @@ for (const [genre, nom] of Object.entries(NOMS)) {
   b.append(trait, libelle, nombre); genres.append(b);
 }
 const aideLegende = document.createElement('p'); aideLegende.className = 'aide';
-aideLegende.textContent = texte('Click a kind to isolate it. Drag to rotate, right-drag to pan, scroll to zoom, click a building for details.', 'Clique sur un genre pour l’isoler. Glisser : tourner ; clic droit : déplacer ; molette : zoomer ; clic sur un bâtiment : sa fiche.');
+aideLegende.textContent = texte('Click a kind or a module name to isolate it. Drag to rotate, right-drag to pan, scroll to zoom, click a building for details.', 'Clique sur un genre ou un nom de module pour l’isoler. Glisser : tourner ; clic droit : déplacer ; molette : zoomer ; clic sur un bâtiment : sa fiche.');
 genres.append(aideLegende);
 legende.open = innerWidth >= 1100 && innerHeight >= 640;
 document.getElementById('symboles').innerHTML = `<div style="margin-top:8px;font-weight:600">${texte('Links between modules (up to 8 bars)', 'Liens entre modules (8 barres max.)')}</div><div><i style="background:#39bcff"></i>${texte('Incoming', 'Entrants')}</div><div><i style="background:#ff9c34"></i>${texte('Outgoing', 'Sortants')}</div>`
@@ -314,30 +315,55 @@ const embrasante = (mat) => {
   return e;
 };
 for (const m of annexes.maillages) if (aSurligner(m.material)) m.material = embrasante(m.material);
-// Matière d'un maillage : celle d'origine, l'ambre du bâtiment choisi, ou l'anthracite d'un genre écarté
-// par la légende. Une seule fonction décide, pour que choix et filtre se croisent sans se défaire.
+// Matière d'un maillage : celle d'origine, l'ambre du bâtiment choisi, ou l'anthracite de ce que le
+// filtre écarte (genre, module ou liens : filtre.js). Une seule fonction décide, pour que choix et filtre se croisent sans se défaire.
 const ETEINTE = new THREE.MeshStandardMaterial({ color: '#2b3037', roughness: 0.9, metalness: 0 });
-let genreIsole = null, idSurligne = null;
+let filtre = null, tri = null, idSurligne = null;
 function habiller(m) {
   const origine = (m.userData.matiere ??= m.material), e = m.userData.owner;
   if (e.id === idSurligne) m.material = aSurligner(origine) ? surlignante(origine) : origine;
-  else m.material = genreIsole && e.kind !== genreIsole && e.layer !== 'interface' ? ETEINTE : origine;
+  else m.material = tri && !tri.allume(e) ? ETEINTE : origine;
 }
 function surligner(id, oui) {
   idSurligne = oui ? id : null;
   for (const m of maillages.get(id) || []) habiller(m);
   annexes.surligner(id, oui);
 }
-// Isole un genre ; le même genre une seconde fois, ou null, rallume la ville. Les annexes, dessinées en
-// instances pour tous les bâtiments à la fois, se retirent le temps du filtre.
-function filtrerGenre(genre) {
-  genreIsole = genre === genreIsole ? null : genre;
+// Isole un genre, un module ou les liens d'un bâtiment ; le même filtre une seconde fois, ou null, rallume
+// la ville. Les annexes, dessinées en instances pour tous les bâtiments à la fois, se retirent le temps du
+// filtre. Les bus de la ville cèdent la place aux seuls bus gardés, recopiés au geste.
+let busGardes = null;
+function filtrer(voulu) {
+  filtre = memeFiltre(voulu, filtre) ? null : voulu;
+  tri = appliquer(model, filtre);
   for (const liste of maillages.values()) for (const m of liste) habiller(m);
-  annexes.groupe.visible = !genreIsole;
-  genres.classList.toggle('filtre', !!genreIsole);
-  for (const b of genres.querySelectorAll('.genre')) b.setAttribute('aria-pressed', String(b.dataset.genre === genreIsole));
+  annexes.groupe.visible = !filtre;
+  if (busGardes) { scene.remove(busGardes); busGardes.traverse((o) => o.geometry?.dispose()); busGardes = null; }
+  for (const f of flux) f.eteint = !!tri && !tri.garde(f.lien);
+  bus.groupe.visible = !flux.some((f) => f.eteint);
+  if (!bus.groupe.visible) scene.add(busGardes = garderBus(bus, (f) => !f.eteint));
+  genres.classList.toggle('filtre', filtre?.type === 'genre');
+  marquerFiltre();
 }
-genres.addEventListener('click', (ev) => { const b = ev.target.closest('.genre'); if (b) filtrerGenre(b.dataset.genre); });
+// État des boutons qui filtrent : légende, noms des modules, fiche ouverte.
+const presser = (b, type, valeur) => b.setAttribute('aria-pressed', String(memeFiltre(filtre, { type, valeur })));
+function marquerFiltre() {
+  for (const b of genres.querySelectorAll('.genre')) presser(b, 'genre', b.dataset.genre);
+  for (const { div } of etiquettes.items) presser(div, 'module', div.textContent);
+  const isoler = fiche.querySelector('.isoler');
+  if (isoler) presser(isoler, 'liens', selection.id);
+}
+genres.addEventListener('click', (ev) => { const b = ev.target.closest('.genre'); if (b) filtrer({ type: 'genre', valeur: b.dataset.genre }); });
+// Noms des modules (city.js) : un clic, ou Entrée au clavier, isole le module et cadre son secteur.
+for (const { div } of etiquettes.items) {
+  div.title = texte('Isolate this module', 'Isoler ce module'); div.setAttribute('aria-pressed', 'false');
+  div.addEventListener('click', () => {
+    filtrer({ type: 'module', valeur: div.textContent });
+    if (filtre) cadrerModule(div.textContent);
+  });
+  // La molette continue de zoomer quand le curseur passe sur un nom.
+  div.addEventListener('wheel', (ev) => { ev.preventDefault(); renderer.domElement.dispatchEvent(new WheelEvent('wheel', ev)); }, { passive: false });
+}
 
 // Fiche de l'élément sélectionné (contenu calculé dans fiche.js). Tout est posé nœud par nœud :
 // le nom et le chemin viennent du projet analysé et ne sont jamais lus comme du HTML.
@@ -377,6 +403,8 @@ function remplirFiche(e, liens, parId, cherche) {
   const dl = document.createElement('dl');
   for (const [libelle, valeur] of lignesDe(e)) dl.append(noeud('dt', libelle), noeud('dd', valeur));
   const voir = bouton('voir', texte('View on wafer', 'Voir sur le wafer')); voir.title = texte('Center the building in view', 'Cadre le bâtiment dans la vue');
+  const isoler = liens.sortants.length + liens.entrants.length ? bouton('isoler', texte('Isolate its links', 'Isoler ses liens')) : null;
+  if (isoler) isoler.title = texte('Keep only this building and those directly linked to it lit', 'Ne garde allumés que ce bâtiment et ceux qui lui sont directement liés');
   // replaceChildren écrirait « null » pour une partie absente (chemin vide, aucun contenu) : filtrée.
   fiche.replaceChildren(...[
     noeud('header', noeud('h2', e.name || e.id || e.kind), fermer),
@@ -384,6 +412,7 @@ function remplirFiche(e, liens, parId, cherche) {
     dl,
     noeud('p', { className: 'traits' }, traitsDe(e).map((t) => noeud('span', t))),
     voir,
+    isoler,
     listeMembres(e, cherche),
     listeLiens(texte('Uses', 'Il utilise'), liens.sortants, parId),
     listeLiens(texte('Used by', 'Utilisé par'), liens.entrants, parId),
@@ -404,6 +433,7 @@ function selectionner(e, cherche = null) {
   deselectionner();
   selection = e; surligner(e.id, true);
   remplirFiche(e, liensDe(model, e.id), parId, cherche);
+  marquerFiltre();
   fiche.hidden = false;
   masquerInfo();
   fiche.querySelector('.membre.cherche')?.scrollIntoView({ block: 'nearest' });
@@ -415,9 +445,20 @@ const boite = new THREE.Box3(), direction = new THREE.Vector3(), centre = new TH
 function cadrer(e = selection) {
   const groupe = maillages.get(e?.id)?.[0]?.parent;
   if (!groupe) return;
-  boite.setFromObject(groupe); boite.getCenter(centre);
+  boite.setFromObject(groupe);
+  cadrerBoite(4.1);
+}
+function cadrerModule(module) {
+  boite.makeEmpty();
+  for (const e of model.elements) { const groupe = e.module === module && maillages.get(e.id)?.[0]?.parent; if (groupe) boite.expandByObject(groupe); }
+  // Un secteur remplit la vue, là où un bâtiment seul garde ses voisins autour de lui ; plus de recul si l'écran
+  // est étroit. Jamais plus loin que la vue du départ : un module qui fait presque tout le wafer y tient déjà.
+  if (!boite.isEmpty()) cadrerBoite(2.1 / Math.min(1, camera.aspect), depart.position.distanceTo(depart.cible));
+}
+function cadrerBoite(recul, max = controls.maxDistance) {
+  boite.getCenter(centre);
   direction.copy(camera.position).sub(controls.target).normalize();
-  const distance = Math.min(controls.maxDistance, Math.max(8, boite.getSize(new THREE.Vector3()).length() * 4.1));
+  const distance = Math.min(max, Math.max(8, boite.getSize(new THREE.Vector3()).length() * recul));
   controls.target.copy(centre);
   camera.position.copy(centre).addScaledVector(direction, distance);
   controls.update();
@@ -442,6 +483,7 @@ fiche.addEventListener('click', (ev) => {
   if (!b) return;
   if (b.dataset.action === 'fermer') return deselectionner();
   if (b.dataset.action === 'voir') return cadrer();
+  if (b.dataset.action === 'isoler') return filtrer({ type: 'liens', valeur: selection.id });
   const autre = parId.get(b.dataset.id);
   if (autre) { selectionner(autre); if (!aLEcran(autre)) cadrer(autre); }
 });
@@ -525,7 +567,7 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   const e = vise(ev.clientX, ev.clientY);
   if (e) selectionner(e); else deselectionner();
 });
-addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; if (selection) deselectionner(); else filtrerGenre(null); });
+addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; if (selection) deselectionner(); else filtrer(null); });
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
