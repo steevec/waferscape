@@ -1,0 +1,52 @@
+// État partageable de la visionneuse ↔ fragment d'adresse (« #fichier=…&genre=… ») : bâtiment ouvert,
+// filtre et caméra. Le fragment, et non « ? » : le changer ne recharge pas la page.
+// Sans DOM ni three.js : se teste hors navigateur (scripts/etat.test.js).
+//
+// Un fichier s'écrit par son CHEMIN : l'identifiant « eN » dépend de l'ordre des fichiers et change d'une
+// analyse à l'autre. Une table porte le chemin du fichier qui la déclare, partagé avec ses voisines : son nom
+// l'accompagne alors. Un bâtiment regroupé, dont le numéro change aussi, s'écrit par son premier fichier.
+
+// Repère stable d'un élément ou d'un bâtiment regroupé : { chemin, nom, groupe }, ou null s'il est inconnu.
+// entrees : celles de recherche.js (indexer).
+export function repereDe(entrees, id) {
+  const exact = entrees.find((e) => e.id === id), entree = exact || entrees.find((e) => e.batiment === id);
+  if (!entree) return null;
+  const seul = entree.chemin && entrees.filter((e) => e.chemin === entree.chemin).length === 1;
+  return { chemin: entree.chemin, nom: seul ? null : entree.nom, groupe: !exact };
+}
+
+// Entrée désignée par un repère, ou null. Sans nom, la première de ce chemin : le fichier précède ses tables.
+export function trouver(entrees, repere) {
+  if (!repere || (!repere.chemin && !repere.nom)) return null;
+  return entrees.find((e) => e.chemin === repere.chemin && (repere.nom == null || e.nom === repere.nom)) || null;
+}
+
+// etat : { choix: repère, filtre: { type, valeur } (valeur : un repère pour « liens »), camera: [x, y, z, cx, cy, cz] },
+// chaque partie pouvant être null. Rend le fragment sans « # », vide quand il n'y a rien à dire.
+export function ecrireEtat({ choix = null, filtre = null, camera = null }) {
+  const p = new URLSearchParams();
+  if (choix) {
+    p.set(choix.groupe ? 'groupe' : 'fichier', choix.chemin);
+    if (choix.nom != null) p.set('nom', choix.nom);
+  }
+  if (filtre?.type === 'liens') {
+    p.set('liens', filtre.valeur.chemin);
+    if (filtre.valeur.nom != null) p.set('liens-nom', filtre.valeur.nom);
+  } else if (filtre) p.set(filtre.type, filtre.valeur);
+  if (camera) p.set('camera', camera.map((v) => Number(v.toFixed(2))).join());
+  // « / » et « , » sont permis dans un fragment : l'adresse reste lisible.
+  return p.toString().replace(/%2F/g, '/').replace(/%2C/g, ',');
+}
+
+// Lecture inverse. Ne lève jamais d'erreur : une partie absente ou mal formée vaut null.
+export function lireEtat(fragment) {
+  const p = new URLSearchParams(String(fragment ?? '').replace(/^#/, ''));
+  const repere = (cle, cleNom) => (p.has(cle) ? { chemin: p.get(cle), nom: p.get(cleNom), groupe: cle === 'groupe' } : null);
+  const type = ['genre', 'module', 'liens'].find((t) => p.has(t));
+  const nombres = (p.get('camera') || '').split(',').map((v) => (v.trim() ? Number(v) : NaN));
+  return {
+    choix: repere('fichier', 'nom') || repere('groupe', 'nom'),
+    filtre: !type ? null : { type, valeur: type === 'liens' ? repere('liens', 'liens-nom') : p.get(type) },
+    camera: nombres.length === 6 && nombres.every(Number.isFinite) ? nombres : null,
+  };
+}

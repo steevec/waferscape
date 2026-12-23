@@ -17,6 +17,7 @@ import { NOMS, NOMS_LIEN, lignesDe, liensDe, membresDe, traitsDe } from './fiche
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { appliquer, memeFiltre } from './filtre.js';
+import { ecrireEtat, lireEtat, repereDe, trouver } from './etat.js';
 import { buildCity, garderBus } from './city.js';
 import { cadrageDepart, cadrageProche } from './layout.js';
 import { REPERES } from './silhouettes.js';
@@ -375,6 +376,7 @@ function filtrer(voulu) {
   if (!bus.groupe.visible) scene.add(busGardes = garderBus(bus, (f) => !f.eteint));
   genres.classList.toggle('filtre', filtre?.type === 'genre');
   marquerFiltre();
+  noterEtat();
 }
 // État des boutons qui filtrent : légende, noms des modules, fiche ouverte.
 const presser = (b, type, valeur) => b.setAttribute('aria-pressed', String(memeFiltre(filtre, { type, valeur })));
@@ -461,23 +463,25 @@ function remplirFiche(e, liens, parId, cherche) {
 }
 
 const parId = new Map(model.elements.map((e) => [e.id, e]));
-let selection = null;
+let selection = null, fichierCherche = null;
 function deselectionner() {
   if (!selection) return;
-  surligner(selection.id, false); selection = null;
+  surligner(selection.id, false); selection = fichierCherche = null;
   fiche.hidden = true; fiche.replaceChildren();
+  noterEtat();
 }
 // `cherche` : id d'un fichier du bâtiment regroupé, à faire ressortir dans « Contenu » (recherche par nom).
 // Le même bâtiment déjà ouvert ne se reconstruit que si le fichier cherché change.
 function selectionner(e, cherche = null) {
   if (!e || (selection && selection.id === e.id && !cherche)) return;
   deselectionner();
-  selection = e; surligner(e.id, true);
+  selection = e; fichierCherche = cherche; surligner(e.id, true);
   remplirFiche(e, liensDe(model, e.id), parId, cherche);
   marquerFiltre();
   fiche.hidden = false;
   masquerInfo();
   fiche.querySelector('.membre.cherche')?.scrollIntoView({ block: 'nearest' });
+  noterEtat();
 }
 
 // « Voir » : cadre le bâtiment sélectionné (ou celui qu'on nomme) en gardant la direction de la vue.
@@ -630,6 +634,48 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
 });
 addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; if (selection) deselectionner(); else filtrer(null); });
 
+// Adresse partageable (etat.js) : bâtiment ouvert, filtre et caméra suivent dans le fragment, sans remplir
+// l'historique. Jamais à chaque image : un choix ou un filtre s'écrit peu après le geste, la vue une fois
+// posée. La fin de l'amorti (OrbitControls), imperceptible mais longue à basse cadence, ne repousse plus rien.
+// La vue du départ ne s'écrit pas : elle dépend de l'écran.
+const marge = radius * 0.001, vueNotee = { position: camera.position.clone(), cible: controls.target.clone() };
+let minuteurGeste = 0, minuteurVue = 0;
+function noterEtat() { clearTimeout(minuteurGeste); minuteurGeste = setTimeout(ecrireAdresse, 150); }
+function noterVue() {
+  if (camera.position.distanceTo(vueNotee.position) < marge && controls.target.distanceTo(vueNotee.cible) < marge) return;
+  vueNotee.position.copy(camera.position); vueNotee.cible.copy(controls.target);
+  clearTimeout(minuteurVue); minuteurVue = setTimeout(ecrireAdresse, 250);
+}
+function ecrireAdresse() {
+  const { position: p } = camera, { target: c } = controls;
+  const auDepart = p.distanceTo(depart.position) < marge && c.distanceTo(depart.cible) < marge;
+  const fragment = ecrireEtat({
+    choix: selection && repereDe(entrees, fichierCherche ?? selection.id),
+    filtre: filtre?.type === 'liens' ? { type: 'liens', valeur: repereDe(entrees, filtre.valeur) } : filtre,
+    camera: auDepart ? null : [...p.toArray(), ...c.toArray()],
+  });
+  if (location.hash.slice(1) !== fragment) history.replaceState(history.state, '', location.pathname + location.search + (fragment ? '#' + fragment : ''));
+}
+// Ce que l'adresse désigne et que ce projet n'a pas (fichier supprimé, module renommé) est ignoré.
+function appliquerAdresse() {
+  const { choix, filtre: voulu, camera: vue } = lireEtat(location.hash);
+  const entree = trouver(entrees, choix), batiment = entree && parId.get(entree.batiment);
+  deselectionner(); filtrer(null);
+  if (batiment) selectionner(batiment, !choix.groupe && entree.id !== batiment.id ? entree.id : null);
+  if (voulu?.type === 'liens') {
+    const id = trouver(entrees, voulu.valeur)?.batiment;
+    if (id !== undefined && model.links?.some((l) => l.from === id || l.to === id)) filtrer({ type: 'liens', valeur: id });
+  } else if (voulu && (voulu.type === 'genre' ? [...genres.querySelectorAll('.genre')].some((b) => b.dataset.genre === voulu.valeur)
+    : etiquettes.items.some(({ div }) => div.textContent === voulu.valeur))) filtrer(voulu);
+  // Une caméra hors de la scène (adresse retouchée, projet bien plus petit qu'avant) laisserait un écran vide.
+  if (vue && Math.hypot(...vue.slice(3)) < radius * 2 && Math.hypot(...vue.slice(0, 3)) < controls.maxDistance + radius * 2) {
+    camera.position.set(...vue.slice(0, 3)); controls.target.set(...vue.slice(3)); controls.update();
+  } else vueEnsemble();
+}
+controls.addEventListener('change', noterVue);
+// Une autre adresse collée dans le même onglet ne recharge pas la page ; replaceState n'émet pas cet événement.
+addEventListener('hashchange', appliquerAdresse);
+
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
@@ -670,6 +716,8 @@ if (!perdu) renderer.setAnimationLoop(() => {
   pipeline.render();
   etiquettes.mettreAJour(camera);
   labels.render(scene, camera);
+  // Après la première image seulement : la carte d'ombre, calculée une fois, doit voir la ville sans filtre.
+  if (images === 0 && location.hash) appliquerAdresse();
   if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, regroupement: model.regroupement || null, modeles: [...M.parts.keys()], annexes, camera,
   // Coût de la dernière image, toutes passes comprises, sous WebGPU comme sous WebGL 2 (lu par scripts/mesure-rendu.js).
   get rendu() { const r = renderer.info.render; return { moteur: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2', appels: r.drawCalls, triangles: r.triangles }; },
