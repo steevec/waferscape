@@ -360,7 +360,13 @@ function masquerHtml(t) {
     if (b) {
       const nom = b[1].toLowerCase(), ouvrant = i < dernierFermant ? t.indexOf('>', i) : -1, f = ouvrant < 0 ? -1 : bas.indexOf('</' + nom, ouvrant);
       if (ouvrant < 0) { i++; continue; }
-      if (nom === 'script' && f > ouvrant) enLigne.push(t.slice(ouvrant + 1, f));
+      if (nom === 'script' && f > ouvrant) {
+        const attrs = t.slice(i + 7, ouvrant);
+        const type = (attribut(attrs, 'type') || '').trim().toLowerCase();
+        // Les blocs de données (importmap, JSON…) ne sont pas du code exécuté par la page.
+        const js = !type || type === 'module' || /^(?:text|application)\/(?:java|ecma)script(?:;|$)/.test(type);
+        if (js && attribut(attrs, 'src') === null) enLigne.push(t.slice(ouvrant + 1, f));
+      }
       M.blanc(ouvrant + 1, f < 0 ? t.length : f); i = f < 0 ? t.length : f; continue;
     }
     i++;
@@ -596,7 +602,13 @@ function extrairePhp(texte) {
   e.branchements = compter(BRANCHEMENTS, m);
   e.externes = compter(/\bfile_get_contents\s*\(\s*['"]https?:|\bcurl_(?:exec|init)\b|new\s+SoapClient\b|\bfsockopen\b|\bGuzzleHttp\\|\bwp_remote_(?:get|post|request)\b|\bstream_socket_client\b|->(?:request|get|post)\s*\(\s*['"](?:https?:|GET\b|POST\b|PUT\b|DELETE\b|PATCH\b)/g, code);
   if (html.length) {
-    const r = releverHtml(html.map((h) => masquerHtml(h).m).join('\n'));
+    // Un passage en PHP peut couper un même script. Seuls ses imports comptent pour la vue.
+    const page = masquerHtml(html.join('\n')), r = releverHtml(page.m);
+    if (page.enLigne.length) {
+      const js = {};
+      releverImportsJs(masquerJs(page.enLigne.join('\n;\n'), false).m, js);
+      if (js.imports) e.jsEnLigne = js;
+    }
     e.balises = r.balises; e.hors = a.hors; e.dans = dans;
     if (r.profondeur) e.profondeur = r.profondeur;
     if (r.formulaires) e.formulaires = r.formulaires;
@@ -663,6 +675,18 @@ function* instructionsImport(code) {
   }
 }
 
+function releverImportsJs(code, e) {
+  // `noms` : combien de noms chaque fichier importé fournit (« import { a, b } » en vaut 2, deux
+  // instructions s'additionnent) ; il règle la cadence des impulsions du lien (analyzer/liens.js).
+  // Seuls les comptes supérieurs à 1 sont gardés : le reste vaut 1.
+  const imports = new Set(), noms = {};
+  for (const [instruction, spec] of instructionsImport(code)) {
+    if (imports.has(spec)) noms[spec] = (noms[spec] || 1) + nomsImportes(instruction); else { imports.add(spec); const n = nomsImportes(instruction); if (n > 1) noms[spec] = n; }
+  }
+  if (Object.keys(noms).length) e.noms = noms;
+  if (imports.size) e.imports = [...imports];
+}
+
 function extraireJs(texte) {
   const a = masquerJs(texte, true), b = masquerJs(texte, false);
   const m = a.m, code = b.m;
@@ -710,20 +734,12 @@ function extraireJs(texte) {
     fonctions++;
     if (c.fin >= 0) ouvertes.push(c.fin);
   }
-  // `noms` : combien de noms chaque fichier importé fournit (« import { a, b } » en vaut 2, deux
-  // instructions s'additionnent) ; il règle la cadence des impulsions du lien (analyzer/liens.js).
-  // Seuls les comptes supérieurs à 1 sont gardés : le reste vaut 1.
-  const imports = new Set(), noms = {};
-  for (const [instruction, spec] of instructionsImport(code)) {
-    if (imports.has(spec)) noms[spec] = (noms[spec] || 1) + nomsImportes(instruction); else { imports.add(spec); const n = nomsImportes(instruction); if (n > 1) noms[spec] = n; }
-  }
-  if (Object.keys(noms).length) e.noms = noms;
+  releverImportsJs(code, e);
   const chemins = new Set();
   for (const r of code.matchAll(ROUTES_JS)) chemins.add(r[2] ?? r[4]);
   for (const r of code.matchAll(ROUTES_DECORATEUR)) chemins.add(r[2]);
   const urls = urlsDesChaines(a.chaines);
   e.classes = classes.length; e.methodes = methodes; e.fonctions = fonctions;
-  if (imports.size) e.imports = [...imports];
   if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
   if (urls.size) e.urls = [...urls];
   e.tests = compter(TESTS_JS, code);

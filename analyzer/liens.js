@@ -276,7 +276,14 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
   for (const r of recs) {
     const e = r.e, dossier = dossierDe(r.chemin);
     // Une page charge ses scripts et ses feuilles de style, en PHP comme en HTML statique.
-    if (r.langue === 'php' || r.langue === 'html') for (const s of [...(e.scripts || []), ...(e.styles || [])]) ajouter(r, resoudreWeb(s, dossier), 'include');
+    if (r.langue === 'php' || r.langue === 'html') {
+      for (const s of [...(e.scripts || []), ...(e.styles || [])]) ajouter(r, resoudreWeb(s, dossier), 'include');
+      const js = r.langue === 'php' ? e.jsEnLigne : e;
+      for (const s of js?.imports || []) {
+        const cible = s.startsWith('/') ? resoudreWeb(s, dossier) : resoudreJs(s, dossier);
+        ajouter(r, cible, 'import', js.noms?.[s] || 1);
+      }
+    }
     if (r.langue === 'php') {
       for (const inc of e.includes || []) ajouter(r, resoudreInclude(inc, dossier), 'include');
       // Une classe employée : son alias d'importation, sinon son nom depuis l'espace de noms courant.

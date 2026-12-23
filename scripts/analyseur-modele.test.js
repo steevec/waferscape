@@ -157,6 +157,26 @@ test('projet JS : liens d un fichier à l autre, par nature', (t) => {
   assert.equal(m.analysis.links, m.links.length);
 });
 
+for (const extension of ['html', 'php']) test(`page ${extension} : imports des scripts en ligne`, (t) => {
+  const page = 'pages/index.' + extension;
+  const m = analyser(projet(t, {
+    [page]: `<script type="module" src="./externe.js"></script>
+      <script type="module">
+        import { a, b } from './js/app.js';
+        ${extension === 'php' ? 'const id = <?= $id ?>;' : ''}
+        import '/js/site.js';
+      </script>
+      <script type="importmap">{"imports":{"app":"./ignore.js","autre":"import './ignore.js'"}}</script>
+      <script type=application/json>{"texte":"import './ignore.js'"}</script>`,
+    'pages/externe.js': 'export default 1;',
+    'pages/js/app.js': 'export const a = 1, b = 2;',
+    'public/js/site.js': 'export default 3;',
+    'pages/ignore.js': 'export default 4;',
+  }));
+  assert.deepEqual(liensDe(m, page), ['import:app.js', 'import:site.js', 'include:externe.js']);
+  assert.equal(m.links.find((l) => l.to === element(m, 'pages/js/app.js').id).refs, 2);
+});
+
 test('projet JS : nom, racine et clé du projet ; bilan de l analyse', (t) => {
   const racine = projet(t, BOUTIQUE);
   const m = analyser(racine);

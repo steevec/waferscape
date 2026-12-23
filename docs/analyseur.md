@@ -190,7 +190,7 @@ Six natures :
 | Nature | Ce qui le crée |
 |---|---|
 | `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP |
-| `import` | un import JS/TS ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un `@import`, `@use` ou `@forward` d’une feuille de style |
+| `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un `@import`, `@use` ou `@forward` d’une feuille de style |
 | `http` | une adresse demandée par un écran (un lien, un `fetch`, une adresse en clair) qui mène à une route déclarée ou à un fichier servi |
 | `call` | une fonction PHP définie dans le projet et appelée ailleurs |
 | `sql` | un fichier qui cite une table dessinée |
