@@ -1,3 +1,5 @@
+import { texte } from './langue.js';
+
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ACCENT } from './materials.js';
@@ -32,7 +34,7 @@ export async function loadParts(kinds = []) {
       });
       if (meshes.length) parts.set(kind, meshes);
     } catch (error) {
-      console.warn('Pièce 3D indisponible, repli procédural', kind, error);
+      console.warn(texte('3D part unavailable, using procedural geometry', 'Pièce 3D indisponible, repli procédural'), kind, error);
     }
   }));
   return parts;

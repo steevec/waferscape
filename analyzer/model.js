@@ -12,6 +12,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { langue } from '../viewer/langue.js';
 import { COUCHES, correspond, nombre } from './config.js';
 import { classer, moduleDe, MODULE_RACINE, BIBLI_FRONT } from './classer.js';
 import { construireLiens } from './liens.js';
@@ -150,10 +151,49 @@ function traits(r) {
   }
 }
 
+// La première page réutilise le modèle du terminal, parfois dans une autre langue.
+// Garder les traductions hors du JSON et les libérer avec le bilan.
+const traductions = new WeakMap();
+export function analysePour(analysis, cible) {
+  const messages = traductions.get(analysis)?.[cible];
+  return messages ? { ...analysis, ...messages } : analysis;
+}
+
+function messagesDe(cible, { fichiers, coupes, plafond, ignorees, compteurs, limites, vide }) {
+  const notes = [];
+  const dire = (n, un, plusieurs) => `${nombre(n, cible)} ${(cible === 'fr' ? n > 1 : n !== 1) ? plusieurs : un}`;
+  if (cible === 'fr') {
+    if (coupes) notes.push(`${dire(coupes, 'lien non dessiné', 'liens non dessinés')} (plafond de ${nombre(plafond, cible)}). Lever le plafond : "maxLinks" dans .waferscape.json.`);
+    if (ignorees) notes.push(`${dire(ignorees, 'table lue une seule fois non dessinée', 'tables lues une seule fois non dessinées')}.`);
+    if (compteurs.limite) notes.push(`Parcours arrêté à ${dire(fichiers, 'fichier', 'fichiers')} : ${dire(compteurs.limite, 'fichier ou dossier de plus non lu', 'fichiers ou dossiers de plus non lus')}.`);
+    if (compteurs.gitignore) notes.push(`${dire(compteurs.gitignore, 'fichier ignoré', 'fichiers ignorés')} par le .gitignore du projet.`);
+    if (compteurs.gros) notes.push(`${dire(compteurs.gros, 'fichier de plus de 2 Mo ignoré', 'fichiers de plus de 2 Mo ignorés')}.`);
+    if (compteurs.compres) notes.push(`${dire(compteurs.compres, 'fichier compressé (*.min.js, bundle) ignoré', 'fichiers compressés (*.min.js, bundles) ignorés')}.`);
+    if (limites.illisibles) notes.push(`${dire(limites.illisibles, 'fichier illisible', 'fichiers illisibles')}.`);
+    if (limites.cacheBloque) notes.push('Cache non écrit : le dossier .waferscape-cache n\'est pas inscriptible, chaque lancement relira tout.');
+  } else {
+    if (coupes) notes.push(`${dire(coupes, 'link omitted', 'links omitted')} (limit: ${nombre(plafond, cible)}). Raise "maxLinks" in .waferscape.json to show more.`);
+    if (ignorees) notes.push(`${dire(ignorees, 'table read only once omitted', 'tables read only once omitted')}.`);
+    if (compteurs.limite) notes.push(`Scan stopped at ${dire(fichiers, 'file', 'files')}: ${dire(compteurs.limite, 'additional file or folder skipped', 'additional files or folders skipped')}.`);
+    if (compteurs.gitignore) notes.push(`${dire(compteurs.gitignore, 'file ignored', 'files ignored')} by the project’s .gitignore.`);
+    if (compteurs.gros) notes.push(`${dire(compteurs.gros, 'file over 2 MB skipped', 'files over 2 MB skipped')}.`);
+    if (compteurs.compres) notes.push(`${dire(compteurs.compres, 'minified or bundled file skipped', 'minified or bundled files skipped')}.`);
+    if (limites.illisibles) notes.push(`${dire(limites.illisibles, 'unreadable file', 'unreadable files')}.`);
+    if (limites.cacheBloque) notes.push('Cannot write to .waferscape-cache. Every run will read all files again.');
+  }
+  const messages = notes.length ? { limits: notes } : {};
+  if (vide) {
+    const extensions = Object.keys(EXTENSIONS).map((x) => '.' + x).join(', ');
+    messages.empty = cible === 'fr'
+      ? `Rien à dessiner : aucun fichier à lire dans ce dossier. Waferscape n'ouvre que les fichiers ${extensions}.`
+      : `Nothing to draw: no supported files in this folder. Waferscape reads only ${extensions}.`;
+  }
+  return messages;
+}
+
 // fichiers : ceux de lister() ; extraits : Map chemin -> relevé (un fichier sans relevé est vide ou
 // binaire) ; config : celui de lireConfig(). Rend le modèle complet, `project.key` et `analysis` compris.
 export function construireModele({ racine, fichiers, extraits, config, compteurs = {}, meta = {}, limites = {} }) {
-  const notes = [];
 
   // 1. La place de chaque fichier : devinette de classer.js, puis règles de .waferscape.json
   //    (appliquées dans l'ordre ; le premier réglage d'un champ emporté).
@@ -236,25 +276,14 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   const { liens, coupes } = construireLiens({ recs, tables: gardees, aliasTs: aliasTypescript(racine), paquets: lirePaquets(racine, recs.map((r) => r.chemin)), initsPy: fichiers.map((f) => f.chemin).filter((c) => /(^|\/)__init__\.py$/.test(c)), maxLinks: config.maxLinks });
 
   // 5. Ce que la ville ne montre pas.
-  // Accord au nombre : ces lignes se lisent à l'écran (« 1 fichier ignoré », « 2 fichiers ignorés »).
-  const dire = (n, un, plusieurs) => `${nombre(n)} ${n > 1 ? plusieurs : un}`;
-  if (coupes) notes.push(`${dire(coupes, 'lien non dessiné', 'liens non dessinés')} (plafond de ${nombre(config.maxLinks)}). Lever le plafond : "maxLinks" dans .waferscape.json.`);
-  if (ignorees) notes.push(`${dire(ignorees, 'table lue une seule fois non dessinée', 'tables lues une seule fois non dessinées')}.`);
-  if (compteurs.limite) notes.push(`Parcours arrêté à ${dire(recs.length, 'fichier', 'fichiers')} : ${dire(compteurs.limite, 'fichier ou dossier de plus non lu', 'fichiers ou dossiers de plus non lus')}.`);
-  if (compteurs.gitignore) notes.push(`${dire(compteurs.gitignore, 'fichier ignoré', 'fichiers ignorés')} par le .gitignore du projet.`);
-  if (compteurs.gros) notes.push(`${dire(compteurs.gros, 'fichier de plus de 2 Mo ignoré', 'fichiers de plus de 2 Mo ignorés')}.`);
-  if (compteurs.compres) notes.push(`${dire(compteurs.compres, 'fichier compressé (*.min.js, bundle) ignoré', 'fichiers compressés (*.min.js, bundles) ignorés')}.`);
-  if (limites.illisibles) notes.push(`${dire(limites.illisibles, 'fichier illisible', 'fichiers illisibles')}.`);
-  if (limites.cacheBloque) notes.push('Cache non écrit : le dossier .waferscape-cache n\'est pas inscriptible, chaque lancement relira tout.');
-
   const comptes = new Map();
   for (const el of elements) comptes.set(el.module, (comptes.get(el.module) || 0) + 1);
   const modules = [...comptes.keys()].sort((a, b) => comptes.get(b) - comptes.get(a) || (a < b ? -1 : 1));
   const analysis = { files: recs.length, tables: gardees.length, links: liens.length };
-  if (notes.length) analysis.limits = notes;
-  // Ville sans un seul bâtiment (dossier de documents, projet Go ou Rust, tout écarté) : le dire, à l'écran
-  // comme dans le terminal. Les limites ci-dessus disent ensuite ce qui a été écarté.
-  if (!elements.length) analysis.empty = `Rien à dessiner : aucun fichier à lire dans ce dossier. Waferscape n'ouvre que les fichiers ${Object.keys(EXTENSIONS).map((x) => '.' + x).join(', ')}.`;
+  const stats = { fichiers: recs.length, coupes, plafond: config.maxLinks, ignorees, compteurs, limites, vide: !elements.length };
+  const messages = { fr: messagesDe('fr', stats), en: messagesDe('en', stats) };
+  traductions.set(analysis, messages);
+  Object.assign(analysis, messages[langue]);
   for (const [cle, valeur] of Object.entries(meta)) if (valeur !== undefined && valeur !== null) analysis[cle] = valeur;
   return {
     format: FORMAT,

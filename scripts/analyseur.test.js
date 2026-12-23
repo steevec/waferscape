@@ -2,6 +2,7 @@
 // Chaque contrôle fabrique un petit projet dans un dossier temporaire : rien ne dépend du projet
 // waferscape lui-même ni d'un projet réel.
 
+import './francais.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

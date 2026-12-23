@@ -1,6 +1,7 @@
 // Teste l'analyse de bout en bout sur de petits projets écrits pour l'occasion : couches, genres et
 // modules, tables, liens d'un fichier à l'autre, .waferscape.json, cache, et les promesses faites à la
 // visionneuse (identifiants uniques, aucun lien orphelin, tout élément placé).
+import './francais.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';

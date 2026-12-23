@@ -1,6 +1,7 @@
 // Le lanceur sur un vrai dossier : analyse au démarrage, modèle servi par /api/model, bilan affiché, erreurs
 // d'utilisation, port déjà pris. Le serveur est joué en processus enfant, sans fenêtre (`windowsHide`), sur un
 // port que le système choisit.
+import './francais.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -37,8 +38,8 @@ function portLibre() {
   });
 }
 
-function lancer(args) {
-  const enfant = spawn(process.execPath, [SERVEUR, '--no-open', ...args], { cwd: racine, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+function lancer(args, locale = 'fr-FR') {
+  const enfant = spawn(process.execPath, [SERVEUR, '--no-open', ...args], { cwd: racine, env: { ...process.env, LC_MESSAGES: locale }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const etat = { enfant, code: null, sortie: '', erreurs: '' };
   enfant.stdout.setEncoding('utf8').on('data', (d) => { etat.sortie += d; });
   enfant.stderr.setEncoding('utf8').on('data', (d) => { etat.erreurs += d; });
@@ -46,8 +47,8 @@ function lancer(args) {
   return etat;
 }
 // Lance le serveur et attend qu'il réponde ; un serveur qui s'arrête avant rend sa fin.
-async function demarrer(args) {
-  const etat = lancer(args);
+async function demarrer(args, locale) {
+  const etat = lancer(args, locale);
   const port = Number(args[args.indexOf('--port') + 1]);
   const limite = Date.now() + 20000;
   for (;;) {
@@ -150,7 +151,7 @@ test('--help, --version, option inconnue : rien d écouté, code 0 ou 2', { time
   const version = JSON.parse(fs.readFileSync(path.join(racine, 'package.json'), 'utf8')).version;
   const cas = [
     [['--help'], 0, /--port <n>/],
-    [['-h'], 0, /Usage: waferscape/],
+    [['-h'], 0, /Usage : waferscape/],
     [['--version'], 0, new RegExp(`^${version.replace(/\./g, '\\.')}\\s*$`)],
     [['--prot', '5000'], 2, /^Option inconnue : --prot \(waferscape --help pour la liste\)\.\s*$/],
     [['--nocache'], 2, /Option inconnue : --nocache/],
@@ -185,4 +186,31 @@ test('port tenu par un Waferscape : le même projet rouvre sa page, un autre pro
   // Ces lancements ont seulement demandé qui tient le port : le modèle du lancement attend toujours sa page.
   const m = await (await fetch(`http://127.0.0.1:${port}/api/model`)).json();
   assert.ok(!m.elements.some((e) => e.path === 'styles.css'), 'le premier serveur continue, sans avoir donné son modèle');
+});
+
+test('terminal anglais et navigateur français dès la première page, sans seconde analyse', { timeout: 60000 }, async (t) => {
+  const dossier = projet(t, { '.waferscape.json': '{"exclude":["*.html","app.js"]}', 'bundle.min.js': 'x' });
+  const port = await portLibre();
+  const serveur = await demarrer([dossier, '--port', String(port)], 'de-DE');
+  t.after(() => serveur.enfant.kill());
+  const sortie = await journal(serveur, /Nothing to draw/);
+  assert.match(sortie, /0 files, 0 tables, 0 links/);
+  assert.match(sortie, /Nothing to draw/);
+  assert.match(await journal(serveur, /bundled file/), /1 minified or bundled file skipped/);
+  const api = (locale) => fetch(`http://127.0.0.1:${port}/api/model`, { headers: { 'Accept-Language': locale } });
+  fs.writeFileSync(path.join(dossier, 'apres.css'), 'body {}');
+  const premier = await (await api('fr-CA')).json();
+  assert.match(premier.analysis.empty, /^Rien à dessiner/);
+  assert.match(premier.analysis.limits[0], /1 fichier compressé/);
+  assert.equal(premier.analysis.files, 0);
+  assert.equal((await (await api('en-US')).json()).analysis.files, 1);
+  fs.writeFileSync(path.join(dossier, '.waferscape.json'), '{"rules":[{"layer":"abc","path":"*"}]}');
+  assert.match(await (await api('en')).text(), /Analysis failed: .*unknown layer/);
+  assert.match(await (await api('fr')).text(), /analyse impossible : .*couche « abc » inconnue/);
+});
+
+test('aide et erreurs suivent la langue du terminal', async () => {
+  assert.match((await lancer(['--help'], 'fr_CA.UTF-8').fin).sortie, /Affiche cette aide/);
+  assert.match((await lancer(['--help'], 'en-GB').fin).sortie, /Shows this help/);
+  assert.match((await lancer(['--port', 'abc'], 'es').fin).erreurs, /Invalid port/);
 });

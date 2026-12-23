@@ -15,6 +15,8 @@ Waferscape turns a codebase into a 3D city etched on a silicon wafer:
 ![Overview](docs/captures/prototype-1-ensemble.png)
 ![Close-up](docs/captures/prototype-1-proche.png)
 
+The viewer follows your browser language and the CLI follows your system locale. Both use French for French locales and English otherwise.
+
 ## Try the demo
 
 ```bash

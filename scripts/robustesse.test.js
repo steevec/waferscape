@@ -1,5 +1,6 @@
 // Entrées imprévues : une adresse mal formée ne doit pas arrêter le serveur local, et un modèle
 // incomplet doit s'afficher entier au lieu de perdre des bâtiments ou de planter la scène.
+import './francais.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import http from 'node:http';

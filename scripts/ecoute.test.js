@@ -1,5 +1,6 @@
 // Mise en écoute du serveur local : port occupé, port refusé, arrêt seul.
 // Le serveur est joué en processus enfant, sans fenêtre (`windowsHide`), sur un port que le système choisit.
+import './francais.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import http from 'node:http';
