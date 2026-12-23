@@ -22,7 +22,7 @@ export function profile(e) {
   for (const [suffix, field, min] of rules[e.kind] || []) {
     const value = field === 'lines' ? e.lines : e.features?.[field];
     if (Number.isFinite(value) && value >= min) {
-      const label = field === 'lines' ? texte('lines of CSS', 'lignes de style') : NOMS_TRAIT[field];
+      const label = field === 'lines' ? texte('lines of CSS', 'lignes de style') : NOMS_TRAIT[field][1];
       return { key: e.kind + '_' + suffix, base, detail: label + ' · ' + value.toLocaleString(langue) };
     }
   }

@@ -13,7 +13,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
-import { NOMS, NOMS_LIEN, lignesDe, liensDe, membresDe, traitsDe } from './fiche.js';
+import { NOMS, NOMS_LIEN, lignesDe, liensDe, membresDe, tailleDe, traitsDe } from './fiche.js';
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { appliquer, memeFiltre } from './filtre.js';
@@ -288,7 +288,7 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   // Construite nœud par nœud : le nom vient du projet analysé et ne doit jamais être lu comme du HTML.
   const nom = document.createElement('b'); nom.textContent = e.name || e.id || e.kind;
   const aide = document.createElement('small'); aide.textContent = texte('Click for details', 'Clic : sa fiche');
-  info.replaceChildren(nom, `${e.membres ? e.membres.length + (e.kind === 'table' ? ' tables · ' : texte(' files · ', ' fichiers · ')) : ''}${NOMS[e.kind] || e.kind} · ${e.lines} ${e.kind === 'table' ? texte('columns', 'colonnes') : texte('lines', 'lignes')} · ${texte('complexity', 'complexité')} ${pourcentage(e.complexity)}`);
+  info.replaceChildren(nom, `${e.membres ? e.membres.length + (e.kind === 'table' ? ' tables · ' : texte(' files · ', ' fichiers · ')) : ''}${NOMS[e.kind] || e.kind} · ${Number.isFinite(e.lines) ? tailleDe(e.lines, e.kind) : e.lines} · ${texte('complexity', 'complexité')} ${pourcentage(e.complexity)}`);
   const detail = titans.has(e.id) ? TITANS[e.kind][1] + texte(' · largest of its kind', ' · le plus gros de son genre') : profile(e).detail;
   info.append(document.createElement('br'), detail || aide);
   if (detail) info.append(document.createElement('br'), aide);
@@ -578,7 +578,7 @@ function afficherResultats() {
     const b = noeud('button', { type: 'button', id: 'resultat-' + i, title: r.chemin }, noeud('b', r.nom),
       noeud('small', [NOMS[r.genre] || r.genre, r.module && r.module !== '*' ? r.module : ''].filter(Boolean).join(' · ')),
       // Le chemin départage deux fichiers de même nom ; « dans » dit sur quel bâtiment regroupé on atterrit.
-      r.chemin || r.dans ? noeud('small', { className: 'chemin' }, [r.chemin, r.dans ? texte(`in “${r.dans}”`, `dans « ${r.dans} »`) : ''].filter(Boolean).join(' · ')) : null);
+      r.chemin || r.dans ? noeud('small', { className: 'chemin' }, [r.chemin, r.dans ? texte(`in “${r.dans}”`, `dans «\u00a0${r.dans}\u00a0»`) : ''].filter(Boolean).join(' · ')) : null);
     b.setAttribute('role', 'option'); b.dataset.n = i;
     return noeud('li', b);
   }));

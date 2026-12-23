@@ -66,6 +66,9 @@ test('les traits se lisent en français, les clés inconnues et les valeurs null
   const attendus = ['12' + String.fromCharCode(0x202F) + '000 méthodes', '3 appels externes'];
   assert.deepEqual(traitsDe(e), attendus);
   assert.deepEqual(traitsDe({ kind: 'page' }), []);
+  // Accord : un seul trait se dit au singulier.
+  assert.deepEqual(traitsDe({ kind: 'page', features: { scripts: 1, fetch: 1, foreignKeys: 1, events: 2 } }), ['1 script', '1 appel réseau', '1 clé étrangère', '2 événements']);
+  assert.deepEqual(membresDe({ kind: 'page', membres: [{ id: 'a', lines: 1 }, { id: 'b', lines: 2 }] }).liste.map((m) => m.detail), ['1 ligne', '2 lignes']);
 });
 
 test('le fichier cherché ressort dans le contenu, même au-delà des fichiers listés', () => {

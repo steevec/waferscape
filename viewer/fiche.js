@@ -10,11 +10,13 @@ import { langue, texte, pourcentage } from './langue.js';
 export const NOMS = { entry: texte('Interface (core)', 'Interface (cœur)'), page: texte('Page / view', 'Page / vue'), component: texte('Component', 'Composant'), style: texte('Stylesheet', 'Feuille de style'), class: texte('Class', 'Classe'), functions: texte('Functions', 'Fonctions'), routes: 'Routes / API', test: 'Tests', model: texte('Data access', 'Accès aux données'), table: texte('Database table', 'Table de base') };
 export const COUCHES = { interface: 'Interface', front: texte('Front end', 'Front'), server: texte('Server', 'Serveur'), data: texte('Data', 'Données'), database: texte('Database', 'Base de données') };
 
-// Clés de `features` (analyzer/model.js, traits ; demo/generate-demo.js). Une clé inconnue ne s'affiche pas.
+// Clés de `features` (analyzer/model.js, traits ; demo/generate-demo.js) : [singulier, pluriel]. Une clé inconnue ne s'affiche pas.
 export const NOMS_TRAIT = {
-  pages: 'pages', scripts: 'scripts', styles: texte('stylesheets', 'feuilles de style'), fetch: texte('network calls', 'appels réseau'), events: texte('events', 'événements'), dom: texte('DOM operations', 'opérations DOM'),
-  externalCalls: texte('external calls', 'appels externes'), sql: texte('SQL queries', 'requêtes SQL'), methods: texte('methods', 'méthodes'), routes: 'routes', tables: texte('referenced tables', 'tables citées'), functions: texte('functions', 'fonctions'), tests: 'tests',
-  columns: texte('columns', 'colonnes'), foreignKeys: texte('foreign keys', 'clés étrangères'), rows: texte('data rows', 'lignes de données'),
+  pages: ['page', 'pages'], scripts: ['script', 'scripts'], styles: [texte('stylesheet', 'feuille de style'), texte('stylesheets', 'feuilles de style')],
+  fetch: [texte('network call', 'appel réseau'), texte('network calls', 'appels réseau')], events: [texte('event', 'événement'), texte('events', 'événements')], dom: [texte('DOM operation', 'opération DOM'), texte('DOM operations', 'opérations DOM')],
+  externalCalls: [texte('external call', 'appel externe'), texte('external calls', 'appels externes')], sql: [texte('SQL query', 'requête SQL'), texte('SQL queries', 'requêtes SQL')], methods: [texte('method', 'méthode'), texte('methods', 'méthodes')],
+  routes: ['route', 'routes'], tables: [texte('referenced table', 'table citée'), texte('referenced tables', 'tables citées')], functions: [texte('function', 'fonction'), texte('functions', 'fonctions')], tests: ['test', 'tests'],
+  columns: [texte('column', 'colonne'), texte('columns', 'colonnes')], foreignKeys: [texte('foreign key', 'clé étrangère'), texte('foreign keys', 'clés étrangères')], rows: [texte('data row', 'ligne de données'), texte('data rows', 'lignes de données')],
 };
 
 // Genre d'un lien, dit par l'élément sélectionné : ce qu'il fait (lien sortant), ce qu'on lui fait (entrant).
@@ -25,6 +27,8 @@ export const NOMS_LIEN = {
 
 const nomDe = (e) => e?.name || e?.id || e?.kind || '';
 const nombre = (v) => v.toLocaleString(langue);
+// Taille d'un élément, accordée : « 1 ligne », « 12 lignes », « 3 colonnes » pour une table.
+export const tailleDe = (n, kind) => `${nombre(n)} ${kind === 'table' ? NOMS_TRAIT.columns[n === 1 ? 0 : 1] : n === 1 ? texte('line', 'ligne') : texte('lines', 'lignes')}`;
 
 // Lignes de description de l'élément : [libellé, valeur]. Une valeur absente ne donne pas de ligne ;
 // une couche ou un genre inconnu s'affiche tel quel.
@@ -49,14 +53,13 @@ export function lignesDe(e) {
 // s'il tombe au-delà des `max` listés, il prend la tête de la liste pour rester visible.
 export function membresDe(e, max = 200, cherche = null) {
   const membres = Array.isArray(e?.membres) ? e.membres : [];
-  const unite = e?.kind === 'table' ? texte('columns', 'colonnes') : texte('lines', 'lignes');
   let choisis = membres.slice(0, max);
   const rang = cherche == null ? -1 : membres.findIndex((m) => m.id === cherche);
   if (rang >= max && max > 0) choisis = [membres[rang], ...choisis.slice(0, max - 1)];
   const liste = choisis.map((m) => ({
     nom: m.name || m.id || '',
     chemin: m.path || '',
-    detail: [Number.isFinite(m.lines) ? `${nombre(m.lines)} ${unite}` : '', m.module && m.module !== e.module ? m.module : ''].filter(Boolean).join(' · '),
+    detail: [Number.isFinite(m.lines) ? tailleDe(m.lines, e.kind) : '', m.module && m.module !== e.module ? m.module : ''].filter(Boolean).join(' · '),
     cherche: rang >= 0 && m === membres[rang],
   }));
   return { liste, reste: Math.max(0, membres.length - liste.length) };
@@ -66,7 +69,7 @@ export function membresDe(e, max = 200, cherche = null) {
 export function traitsDe(e) {
   const mentions = [];
   for (const [cle, valeur] of Object.entries(e.features || {})) {
-    if (NOMS_TRAIT[cle] && Number.isFinite(valeur) && valeur > 0) mentions.push(`${nombre(valeur)} ${NOMS_TRAIT[cle]}`);
+    if (NOMS_TRAIT[cle] && Number.isFinite(valeur) && valeur > 0) mentions.push(`${nombre(valeur)} ${NOMS_TRAIT[cle][valeur === 1 ? 0 : 1]}`);
   }
   return mentions;
 }

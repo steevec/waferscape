@@ -19,7 +19,7 @@ import { texte } from './langue.js';
 // Un projet sous le seuil est rendu tel quel, même objet. La démo : 166 éléments depuis le 17/12/2026
 // (158 avant ses huit fichiers de configuration) ; express : 154.
 //
-// Un bâtiment regroupé : id « groupe:N », nom = dossier commun et nombre de fichiers, lignes et
+// Un bâtiment regroupé : id « groupe:N », nom = dossier commun et ce qui le distingue (nommer), lignes et
 // traits additionnés, complexité = la plus forte de ses fichiers (le fichier le plus complexe ne doit
 // pas se fondre dans une moyenne), `membres` = ce qu'il contient. Un paquet d'un seul fichier reste
 // l'élément d'origine (même id, même fiche). Les liens sont reportés sur les bâtiments ; ceux qui
@@ -39,6 +39,58 @@ function dossierCommun(chemins) {
   let n = Math.min(...parts.map((p) => p.length));
   for (let i = 0; i < n; i++) if (parts.some((p) => p[i] !== parts[0][i])) { n = i; break; }
   return parts[0].slice(0, n).join('/');
+}
+
+const segments = (chemin) => chemin.replace(/\\/g, '/').split('/');
+// Un nom trop long perd son milieu : début et fin distinguent mieux deux voisins (« test_user_… »).
+function court(nom, max = 24) {
+  const c = [...nom];
+  return c.length <= max ? nom : c.slice(0, max - 10).join('') + '…' + c.slice(-9).join('');
+}
+
+// Ce que couvre un paquet, rangé par chemin : du premier au dernier nom juste sous son dossier commun
+// (« analyse → cache »). Les tables se disent par leur nom : elles partagent souvent un même fichier.
+function intervalle(b) {
+  const profondeur = b.path ? segments(b.path).length : 0;
+  const bouts = [b.membres[0], b.membres[b.membres.length - 1]];
+  const dire = (m, extension) => {
+    if (b.kind === 'table') return String(m.name);
+    const s = segments(cheminDe(m)), nom = s[profondeur];
+    return extension || s.length > profondeur + 1 ? nom : nom.replace(/(.)\.[^.]*$/, '$1');
+  };
+  let [de, a] = bouts.map((m) => dire(m, false));
+  if (de === a) [de, a] = bouts.map((m) => dire(m, true));
+  return de === a ? court(de) : `${court(de)} → ${court(a)}`;
+}
+
+// Noms des bâtiments regroupés, tous différents. Mesuré le 23/12/2026 : avec « dossier · N fichiers » seul,
+// Nexa portait 38 fois « tests · 23 fichiers ». Seul de son dossier, un bâtiment garde ce nom ; deux dossiers
+// homonymes montrent leur parent (« app/Template ») ; plusieurs bâtiments d'un même dossier disent leur
+// intervalle, le nombre de fichiers restant dans la fiche. Le numéro ne sert qu'en dernier recours.
+function nommer(batiments, dejaPris) {
+  const dossiers = [...new Set(batiments.map((b) => b.path))];
+  const fin = (d, n) => segments(d).slice(-n).join('/');
+  const homonymes = new Map();
+  for (const d of dossiers) homonymes.set(fin(d, 1), [...(homonymes.get(fin(d, 1)) || []), d]);
+  const etiquettes = new Map(dossiers.map((d) => {
+    const freres = homonymes.get(fin(d, 1)), total = segments(d).length;
+    let n = 1;
+    while (n < total && freres.some((x) => x !== d && fin(x, n) === fin(d, n))) n++;
+    const s = segments(fin(d, n));
+    return [d, s.length > 2 ? `${s[0]}/…/${s[s.length - 1]}` : s.join('/')];
+  }));
+  const parDossier = new Map();
+  for (const b of batiments) parDossier.set(b.path, (parDossier.get(b.path) || 0) + 1);
+  const pris = new Set(dejaPris);
+  for (const b of batiments) {
+    const compte = `${b.membres.length} ${b.kind === 'table' ? 'tables' : texte('files', 'fichiers')}`;
+    const base = [etiquettes.get(b.path), parDossier.get(b.path) > 1 ? intervalle(b) : compte].filter(Boolean).join(' · ');
+    let nom = base;
+    if (pris.has(nom) && !base.endsWith(compte)) nom = `${base} · ${compte}`;
+    for (let i = 2; pris.has(nom); i++) nom = `${base} (${i})`;
+    pris.add(nom);
+    b.name = nom;
+  }
 }
 
 export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, batimentsMax = BATIMENTS_MAX } = {}) {
@@ -63,7 +115,9 @@ export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, bati
     if (!lots.has(cle)) lots.set(cle, []);
     lots.get(cle).push(e);
   }
-  for (const lot of lots.values()) lot.sort((a, b) => (cheminDe(a) < cheminDe(b) ? -1 : cheminDe(a) > cheminDe(b) ? 1 : 0));
+  // À chemin égal (tables d'un même fichier SQL), par nom : l'intervalle affiché dit alors vrai.
+  const comparer = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  for (const lot of lots.values()) lot.sort((a, b) => comparer(cheminDe(a), cheminDe(b)) || comparer(String(a.name || ''), String(b.name || '')));
 
   // 3. Nombre de bâtiments d'un lot de n fichiers : min(n, ⌈c·√n⌉), c le plus grand qui tienne dans le
   //    plafond (le cœur compte pour un). Au pire c → 0 : un bâtiment par lot.
@@ -94,13 +148,12 @@ export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, bati
         continue;
       }
       const id = nouvelId(), dossier = dossierCommun(paquet.map(cheminDe));
-      const unite = paquet[0].kind === 'table' ? 'tables' : texte('files', 'fichiers');
       const features = {};
       for (const e of paquet) for (const [k, v] of Object.entries(e.features || {})) if (Number.isFinite(v) && v >= 0) features[k] = (features[k] || 0) + v;
       const nombre = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
       elements.push({
         id,
-        name: `${dossier ? dossier.slice(dossier.lastIndexOf('/') + 1) + ' · ' : ''}${paquet.length} ${unite}`,
+        name: '', // posé par nommer(), une fois tous les bâtiments connus
         path: dossier,
         layer: paquet[0].layer,
         module: secteur,
@@ -115,6 +168,8 @@ export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, bati
     }
   }
   if (core) vers.set(core.id, core.id);
+  const groupes = elements.filter((e) => !vers.has(e.id));
+  nommer(groupes, elements.filter((e) => vers.has(e.id)).map((e) => e.name));
 
   // 5. Liens reportés sur les bâtiments.
   const liens = new Map();

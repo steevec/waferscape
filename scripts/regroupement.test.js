@@ -61,6 +61,32 @@ test('chaque fichier d’origine est porté par exactement un bâtiment', () => 
   }
 });
 
+const noms = (chemins, batimentsMax, kind = 'class') => regrouper({ elements: chemins.map((path, i) => ({ id: 'e' + i, name: path.split('/').pop(), path, layer: 'server', module: 'm', kind, lines: 1 })), links: [] }, { seuil: 1, batimentsMax }).elements.map((e) => e.name);
+
+test('deux bâtiments regroupés ne portent jamais le même nom', () => {
+  const g = regrouper(grosProjet()), groupes = g.elements.filter((e) => e.membres);
+  assert.ok(groupes.length > 100);
+  assert.equal(new Set(groupes.map((e) => e.name)).size, groupes.length);
+  assert.deepEqual(regrouper(grosProjet()).elements.map((e) => e.name), g.elements.map((e) => e.name), 'noms stables');
+});
+
+test('un bâtiment regroupé dit son intervalle, ou son dossier parent quand le dossier a un homonyme', () => {
+  assert.deepEqual(noms(['tests/a.js', 'tests/b.js'], 1), ['tests · 2 fichiers']);
+  assert.deepEqual(noms(['tests/a.js', 'tests/b.js', 'tests/c/x.js', 'tests/d.js'], 2), ['tests · a → b', 'tests · c → d']);
+  // Deux genres : deux lots, donc deux bâtiments, chacun dans son dossier « server ».
+  const elements = ['app/server/a.js', 'app/server/b.js', 'lib/server/a.js', 'lib/server/b.js'].map((path, i) => ({ id: 'e' + i, name: path.slice(-4), path, layer: 'server', module: 'm', kind: i < 2 ? 'class' : 'functions', lines: 1 }));
+  assert.deepEqual(regrouper({ elements, links: [] }, { seuil: 1, batimentsMax: 2 }).elements.map((e) => e.name), ['app/server · 2 fichiers', 'lib/server · 2 fichiers']);
+  // Même dossier et même intervalle : le nombre de fichiers départage, puis un numéro.
+  const memes = elements.map((e) => ({ ...e, path: e.path.replace('lib', 'app') }));
+  memes.push(...elements.slice(0, 2).map((e) => ({ ...e, id: e.id + 'x', kind: 'model' })));
+  assert.deepEqual(regrouper({ elements: memes, links: [] }, { seuil: 1, batimentsMax: 3 }).elements.map((e) => e.name), ['server · a → b', 'server · a → b · 2 fichiers', 'server · a → b (2)']);
+});
+
+test('des tables d’un même fichier SQL se disent par leur nom, dans l’ordre', () => {
+  const elements = ['users', 'cards', 'tags', 'boards'].map((name) => ({ id: name, name, path: 'db/schema.sql', layer: 'database', module: 'm', kind: 'table', lines: 3 }));
+  assert.deepEqual(regrouper({ elements, links: [] }, { seuil: 1, batimentsMax: 2 }).elements.map((e) => e.name), ['db · boards → cards', 'db · tags → users']);
+});
+
 test('un gros module reçoit de plus gros bâtiments qu’un petit', () => {
   const g = regrouper(grosProjet());
   const taille = (mod) => { const b = g.elements.filter((e) => e.module === mod && e.layer === 'server'); return b.reduce((s, e) => s + (e.membres?.length || 1), 0) / b.length; };

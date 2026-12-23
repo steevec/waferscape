@@ -4,7 +4,7 @@ import test from 'node:test';
 // Charger les modules dans la langue de repli, quelle que soit celle de la machine.
 process.env.LC_MESSAGES = 'de-DE';
 const { langue, langueDe } = await import('../viewer/langue.js');
-const { lignesDe, NOMS_LIEN } = await import('../viewer/fiche.js');
+const { lignesDe, NOMS_LIEN, traitsDe } = await import('../viewer/fiche.js');
 const { profile } = await import('../viewer/variants.js');
 const { regrouper } = await import('../viewer/regroupement.js');
 
@@ -22,4 +22,5 @@ test('fiche, variantes et groupes en anglais sans traduire les noms du projet', 
   const elements = ['a', 'b'].map((id) => ({ ...fichier, id }));
   const groupe = regrouper({ elements, links: [] }, { seuil: 1, batimentsMax: 1 }).elements[0];
   assert.equal(groupe.name, '2 files');
+  assert.deepEqual(traitsDe({ features: { scripts: 1, sql: 1, methods: 2 } }), ['1 script', '1 SQL query', '2 methods']);
 });
