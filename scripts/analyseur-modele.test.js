@@ -103,6 +103,101 @@ test('projet JS : tables nées du schéma, avec leurs colonnes et leur clé étr
   assert.ok(m.links.some((l) => l.kind === 'fk' && l.from === commandes.id && l.to === produits.id), 'clé étrangère commandes -> produits');
 });
 
+function ciblesFk(m, nom) {
+  const id = table(m, nom).id;
+  return m.links.filter((l) => l.kind === 'fk' && l.from === id)
+    .map((l) => m.elements.find((e) => e.id === l.to).name).sort();
+}
+
+test('Laravel : création, colonnes et contraintes explicites ou déduites', (t) => {
+  const chemin = 'database/migrations/1.php';
+  const m = analyser(projet(t, {
+    [chemin]: `<?php
+      // Schema::create('fantome', function ($t) {});
+      Schema::create("users", function (Blueprint $t) { $t->id(); });
+      Schema::create('categories', function ($t) { $t->string('nom')->unique(); });
+      Schema::create('ventes', function (Blueprint $table): void {
+        $table->id();
+        $table->foreignId('user_id')->constrained();
+        $table->foreignId('category_id')->nullable()->constrained();
+        $table->foreignId('autre')->constrained('adresses');
+        $table->unsignedBigInteger('ref');
+        $table->foreign('ref')->references('id')
+          ->on('produits')->cascadeOnDelete();
+        $table->timestamps();
+        $table->index('ref');
+        // $table->string('ignore');
+      });`,
+    's.sql': 'CREATE TABLE produits (id INT); CREATE TABLE adresses (id INT);',
+  }));
+  assert.equal(m.analysis.tables, 5);
+  assert.deepEqual(table(m, 'ventes').features, { columns: 7, foreignKeys: 4, rows: 0 });
+  assert.deepEqual(ciblesFk(m, 'ventes'), ['adresses', 'categories', 'produits', 'users']);
+  assert.deepEqual(liensDe(m, chemin), ['sql:categories', 'sql:users', 'sql:ventes']);
+});
+
+test('Django : modèles concrets, relations entre applications et db_table après relecture du cache', (t) => {
+  const racine = projet(t, {
+    'app/models.py': `class Base(models.Model):
+    class Meta:
+        abstract = True
+class Client(models.Model): nom = models.CharField()
+class Achat(models.Model):
+    client = models.ForeignKey(Client, on_delete=models.CASCADE)
+    adresse = models.OneToOneField(
+        'geo.Adresse', on_delete=models.CASCADE)
+    tags = models.ManyToManyField(Tag)
+    def exemple(self):
+        autre = models.TextField()
+    class Meta:
+        db_table = 'Ventes'`,
+    'geo/models/lieux.py': `class Adresse(models.Model):
+    rue = models.CharField()
+    class Meta:
+        db_table = "lieux"`,
+    'tests/models.py': 'class Exemple(models.Model): pass',
+    'autre.py': '"""class Fantome(models.Model): pass"""',
+  });
+  const m = analyser(racine);
+  assert.equal(m.analysis.tables, 3);
+  assert.equal(table(m, 'app_client').features.columns, 1);
+  assert.deepEqual(table(m, 'Ventes').features, { columns: 2, foreignKeys: 2, rows: 0 });
+  assert.deepEqual(ciblesFk(m, 'Ventes'), ['app_client', 'lieux']);
+  ecrire(racine, { 'geo/models/lieux.py': 'class Adresse(models.Model): pass' });
+  const suite = analyser(racine);
+  assert.ok(suite.analysis.cache.reused > 0);
+  assert.deepEqual(ciblesFk(suite, 'Ventes'), ['app_client', 'geo_adresse']);
+});
+
+test('Prisma : tables renommées, colonnes physiques et côté porteur de la relation', (t) => {
+  const chemin = 'prisma/schema.prisma';
+  const m = analyser(projet(t, {
+    [chemin]: `// model Faux { id Int @id }
+model Post {
+  id Int @id
+  userId Int
+  auteur User @relation(fields: [userId], references: [id])
+  titre String @default("@@map(faux)")
+  @@map("articles")
+}
+model User {
+  id Int @id
+  articles Post[]
+  @@map("Clients")
+}
+model Pays { id Int @id }`,
+    'tests/schema.prisma': 'model Exemple { id Int @id }',
+    'app.js': 'query("SELECT * FROM clients")',
+  }));
+  assert.equal(m.analysis.tables, 3);
+  assert.equal(genres(m)[chemin], 'database/model');
+  assert.equal(table(m, 'Pays').features.columns, 1);
+  assert.deepEqual(table(m, 'Clients').features, { columns: 1, foreignKeys: 0, rows: 0 });
+  assert.deepEqual(table(m, 'articles').features, { columns: 3, foreignKeys: 1, rows: 0 });
+  assert.deepEqual(ciblesFk(m, 'articles'), ['Clients']);
+  assert.deepEqual(liensDe(m, 'app.js'), ['sql:Clients']);
+});
+
 test('SQL : le schéma fixe la graphie et les liens ignorent la casse', (t) => {
   const m = analyser(projet(t, {
     'a.php': '<?php query("SELECT * FROM users"); query("INSERT INTO orders VALUES (1, 2)");',

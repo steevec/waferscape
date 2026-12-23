@@ -127,6 +127,7 @@ export function classer(chemin, langue, e, prior = 'front') {
   if (langue === 'css') return { layer: 'front', kind: 'style' };
   if (langue === 'sql') return { layer: 'database', kind: 'model' };
   const test = estTest({ nom, dossiers }, langue, e);
+  if (langue === 'prisma') return test ? { layer: 'server', kind: 'test' } : { layer: 'database', kind: 'model' };
   if (langue === 'py') return classerPy(e, base, dossiers, test);
   if (langue === 'php') return classerPhp(e, base, dossiers, test);
   return classerJs(e, nom, base, ext, dossiers, test, prior);

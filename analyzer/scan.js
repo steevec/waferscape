@@ -19,13 +19,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { releverSql } from './sql.js';
+import { django, laravel, prisma } from './orm.js';
 import { cle, gardesParGit } from './git.js';
 
 // Extension -> langue. Tout autre fichier n'est pas ouvert.
 export const EXTENSIONS = {
   php: 'php', phtml: 'php',
   js: 'js', mjs: 'js', cjs: 'js', jsx: 'js', ts: 'ts', tsx: 'ts', mts: 'ts', cts: 'ts', vue: 'vue', svelte: 'svelte',
-  py: 'py', sql: 'sql', html: 'html', htm: 'html',
+  py: 'py', sql: 'sql', prisma: 'prisma', html: 'html', htm: 'html',
   css: 'css', scss: 'css', less: 'css', sass: 'css', styl: 'css', pcss: 'css',
 };
 
@@ -58,6 +59,7 @@ export function lister(racine, exclus = () => false, { gitignore = true } = {}) 
         parcourir(chemin, relatif + '/', garde && garde.liste.has(cle(relatif.slice(garde.depuis))) ? depot(chemin, relatif + '/') : garde);
       } else if (ent.isFile()) {
         const langue = EXTENSIONS[nom.slice(nom.lastIndexOf('.') + 1).toLowerCase()];
+        if (langue === 'prisma' && nom !== 'schema.prisma') continue;
         if (!langue || exclus(relatif)) { if (langue) comptes.exclus++; continue; }
         if (!estGarde(garde, relatif)) { comptes.gitignore++; continue; }
         if (/\.(?:min|packed|bundle|chunk)\.\w+$/.test(nom)) { comptes.compres++; continue; }
@@ -621,6 +623,7 @@ function extrairePhp(texte) {
   for (const inc of includes) { urls.delete('/' + inc[0]); urls.delete(inc[0]); }
   if (urls.size) e.urls = [...urls];
   Object.assign(e, sqlDesChaines(a.chaines));
+  laravel(e, m, code, fermeture);
   return e;
 }
 
@@ -862,7 +865,7 @@ function extraireComposant(texte, langue) {
 // Les classes mères, juste après le nom ; bornées pour rester linéaire.
 const BASES_PY = /[ \t]*\(([^()]{0,400})/y;
 
-function extrairePython(texte) {
+function extrairePython(texte, chemin) {
   const a = masquerPython(texte, true), b = masquerPython(texte, false);
   const m = a.m, code = b.m;
   const e = { lang: 'py', lignes: compterLignes(texte) };
@@ -904,6 +907,7 @@ function extrairePython(texte) {
   e.branchements = compter(BRANCHEMENTS_PY, m);
   e.externes = compter(/\brequests\.(?:get|post|put|delete|request|head)\b|\burllib\.request\.urlopen\b|\bhttpx\.|\bhttp\.client\.|\baiohttp\.|\bsmtplib\.|\bsocket\.socket\b|\bboto3\./g, code);
   Object.assign(e, sqlDesChaines(a.chaines));
+  django(e, m, code, chemin);
   return e;
 }
 
@@ -936,14 +940,15 @@ function extraireCss(texte) {
 
 // Relève ce que la ville montre d'un texte de code. Rend null si le texte n'est pas lisible
 // (binaire). Les champs absents valent zéro.
-export function extraire(langue, texte) {
+export function extraire(langue, texte, chemin = '') {
   const t = texte.charCodeAt(0) === 0xfeff ? texte.slice(1) : texte;
   if (!t.trim() || t.slice(0, 8000).includes('\u0000')) return null;
   switch (langue) {
     case 'php': return extrairePhp(t);
     case 'js': case 'ts': return extraireJs(t);
     case 'vue': case 'svelte': return extraireComposant(t, langue);
-    case 'py': return extrairePython(t);
+    case 'py': return extrairePython(t, chemin);
+    case 'prisma': return { lang: 'prisma', lignes: compterLignes(t), ...prisma(masquerJs(t, true).m, t) };
     case 'html': return extraireHtml(t);
     case 'css': return extraireCss(t);
     case 'sql': return { lang: 'sql', lignes: compterLignes(t), ...releverSql(masquerSql(t)) };

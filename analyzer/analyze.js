@@ -19,7 +19,7 @@ export class ErreurDossier extends ErreurLocalisee {}
 
 const DOSSIER_CACHE = '.waferscape-cache';
 const FICHIER_CACHE = 'extraits.json';
-const VERSION_DE = ['scan.js', 'sql.js'];
+const VERSION_DE = ['scan.js', 'sql.js', 'orm.js'];
 
 let version;
 // Numéro de version du format de cache : empreinte du code qui relève les fichiers.
@@ -73,7 +73,7 @@ export function analyser(dossier, { cache = true } = {}) {
     let texte;
     try { texte = fs.readFileSync(path.join(racine, f.chemin), 'utf8'); } catch { illisibles++; continue; }
     lus++;
-    const e = extraire(f.langue, texte);
+    const e = extraire(f.langue, texte, f.chemin);
     // Un fichier vide ou binaire n'a pas de relevé : il n'entre pas dans la ville et reste hors du cache.
     if (e) { extraits.set(f.chemin, e); frais[f.chemin] = { taille: f.taille, mtime: f.mtimeMs, e }; }
   }

@@ -236,7 +236,11 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   }
   if (entree) { entree.layer = 'interface'; entree.kind = 'entry'; recs.splice(recs.indexOf(entree), 1); recs.unshift(entree); }
 
-  // 3. Les tables : créées par un fichier SQL ou une migration, ou citées assez pour exister.
+  // 3. Tables déclarées en SQL ou par un ORM, ou citées assez pour exister.
+  const django = new Map();
+  for (const r of recs) if (r.kind !== 'test') {
+    for (const [alias, nom] of r.e.django || []) django.set(alias, nom.toLowerCase());
+  }
   const tables = new Map();
   const table = (nom, r) => {
     const cle = nom.toLowerCase();
@@ -258,7 +262,11 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
       if (lue) t.lecteurs.add(r.chemin);
       t.ecritures += ecrite; t.jointes += jointe;
     }
-    for (const [de, vers] of r.e.fks || []) table(de, r).fks.push([de, vers]);
+    for (const [i, [de, vers]] of (r.e.fks || []).entries()) {
+      // Les références SQL d'un fichier Python visent déjà le nom physique.
+      const cible = i >= r.e.debutFkDjango ? django.get(vers) || vers : vers;
+      table(de, r).fks.push([de, cible]);
+    }
   }
   const gardees = [...tables.values()].filter((t) => t.creee || t.ecritures || t.jointes || t.lecteurs.size >= 2);
   const ignorees = tables.size - gardees.length;

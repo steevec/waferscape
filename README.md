@@ -1,6 +1,6 @@
 # Waferscape
 
-> Status: early prototype (roadmap phases 1 to 3 in place, database quarter still to come; package ready, not yet on npm). The demo runs on synthetic data; a local project folder can be analysed (PHP, JS/TS, Python, SQL, HTML, CSS) and explored in the viewer.
+> Status: early prototype (roadmap phases 1 to 3 in place; package ready, not yet on npm). The demo runs on synthetic data; a local project folder can be analysed (PHP, JS/TS, Python, SQL, Prisma, HTML, CSS) and explored in the viewer.
 
 Waferscape turns a codebase into a 3D city etched on a silicon wafer:
 
@@ -40,7 +40,8 @@ Waferscape : http://127.0.0.1:4173/
 Projet « waferscape » : 26 fichiers, 0 table, 43 liens (51 ms).
 ```
 
-- **Read:** PHP, JS/TS/JSX/Vue/Svelte, Python, SQL, HTML, CSS. Third-party and generated folders (`node_modules`, `vendor`, `dist`…), minified files and files over 2 MB are skipped. In a git repository, so is whatever its `.gitignore` excludes.
+- **Read:** PHP, JS/TS/JSX/Vue/Svelte, Python, SQL, Prisma (`schema.prisma`), HTML, CSS. Third-party and generated folders (`node_modules`, `vendor`, `dist`…), minified files and files over 2 MB are skipped. In a git repository, so is whatever its `.gitignore` excludes.
+- **Database:** the central disk shows tables and foreign keys from SQL, Laravel `Schema::create` migrations, Django `models.Model` classes and Prisma models. Waferscape reads declarations without running the project or tracing calls to ORM models.
 - **Placed by inference**, from folder names and file contents: a layer (`interface`, `front`, `server`, `data`, `database`), a kind, and a module (the first folder that says something about the project).
 - **Linked** by what the code does: `include`, `import`, `http` (a page calling a route), `call`, `sql`, `fk`. At most 2 000 links are drawn; the terminal says so when more were found.
 - **Adjusted by you** with a `.waferscape.json` at the root of the analysed project: `name`, `exclude`, `maxLinks`, `gitignore` (`false` to show ignored files too), `rules` ([docs/analyseur.md](docs/analyseur.md), in French).
@@ -127,7 +128,7 @@ npm test        # tests only
 
 1. Visual prototype on synthetic data ← done (PBR maps, studio HDRI and [optional local GLB models](docs/modeles.md))
 2. Generic analyzer (PHP, JS/TS, Python, SQL schemas) and model format ← done: [map your own project](#map-your-own-project)
-3. Full viewer: selection and details, grouped buildings for large projects, search by name ← done ([in the viewer](#in-the-viewer)); database quarter ← next
+3. Full viewer: selection and details, grouped buildings for large projects, search by name and central database disk ← done ([in the viewer](#in-the-viewer))
 4. Packaging: `npx waferscape <folder>` ← package ready ([packed copy](#map-your-own-project)), publication on npm next
 5. Integrations
 

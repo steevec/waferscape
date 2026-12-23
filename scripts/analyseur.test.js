@@ -410,6 +410,10 @@ test('analyse : linéaire sur les fichiers mal formés ou très chargés', () =>
     ['vue', '<template ', repete('<template ')],
     ['vue', 'src sans guillemet fermant', '<script ' + repete(' src="') + '></script>'],
     ['py', 'from a import (', repete('from a import (\n')],
+    ['py', 'modèles sans corps', repete('class X(models.Model):\n')],
+    ['php', 'créations sans corps', repete("Schema::create('x', ", '<?php\n')],
+    ['prisma', 'modèles non fermés', repete('model X {\n')],
+    ['prisma', 'relations non fermées', repete('@relation(', 'model X { parent X ') + '}'],
   ];
   for (const [langue, nom, texte] of cas) {
     const debut = performance.now();

@@ -39,6 +39,7 @@ Un fichier modifié, ajout ou retiré apparaît dès que tu recharges.
 | JavaScript et TypeScript | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.vue`, `.svelte` |
 | Python | `.py` |
 | SQL | `.sql` |
+| Prisma | `schema.prisma` |
 | HTML | `.html`, `.htm` |
 | CSS | `.css`, `.scss`, `.less`, `.sass`, `.styl`, `.pcss` |
 
@@ -87,7 +88,7 @@ Chaque fichier devient un bâtiment avec une **couche** (son anneau), un **genre
 | `front` | ce qui tourne dans le navigateur | `page`, `component`, `style`, `functions`, `test` |
 | `server` | ce qui tourne sur le serveur | `routes`, `class`, `functions`, `test` |
 | `data` | l’accès aux données | `model` |
-| `database` | les tables, et les fichiers `.sql` (schémas, migrations) | `table`, `model` |
+| `database` | les tables, les fichiers `.sql` et les schémas Prisma | `table`, `model` |
 
 Hauteur et emprise suivent le nombre de lignes.
 Le nombre d’annexes (ailettes, panneaux, antennes) suit la **complexité** : de 0 à 1, en échelle
@@ -169,18 +170,38 @@ qui rangent).
 Une table devient un bâtiment sur le disque central, dans l’anneau `database`.
 Sa hauteur suit son nombre de colonnes.
 
-Une table existe si un fichier du projet la **crée** (`CREATE TABLE`, dans un `.sql` ou une migration),
+Une table existe si un fichier du projet la **déclare** (`CREATE TABLE` ou déclaration ORM),
 l’**écrit**, la **joint**, ou si **deux fichiers au moins** la lisent.
 Un fichier de test ne fait exister aucune table : il en cite pour ses exemples.
 Si un seul fichier la lit et qu’aucun autre critère n’est rempli, le bilan la compte parmi les tables écartées.
 
 Les noms de tables sont comparés sans tenir compte de la casse. Le nom affiché reprend la graphie
-du `CREATE TABLE` ou, à défaut, la première rencontrée.
+de la dernière déclaration dans l’ordre des chemins ou, à défaut, la première rencontrée.
 `DROP TABLE` conserve un lien vers une table dessinée sans compter comme lecture ni écriture.
 `TRUNCATE` compte comme une écriture.
 
 Son secteur : celui du module de même nom que son préfixe (`user` pour `user_profile`), sinon celui qui
 la cite le plus, sinon `racine`.
+
+### Déclarations ORM
+
+Le fichier qui déclare une table lui est relié même sans requête SQL. Trois formes sont reconnues.
+
+- **Laravel** — `Schema::create('ventes', function (Blueprint $table) { … })`.
+  L’analyseur compte les appels de colonne, dont `id()` et les deux colonnes de `timestamps()`.
+  Il suit `foreign('…')->references('…')->on('clients')` et `foreignId('client_id')->constrained()`.
+  Sans cible explicite, il estime le pluriel anglais régulier (`clients`).
+- **Django** — une classe qui hérite directement de `models.Model` donne une table, sauf si
+  `Meta.abstract = True`. Le nom vient de `Meta.db_table` ou du dossier de l’application et de la
+  classe en minuscules (`app/models.py`, classe `Client` → `app_client`). À la racine, le préfixe
+  par défaut est `app`. Les champs `models.*Field` déclarés comptent, sauf `ManyToManyField`.
+  `ForeignKey` et `OneToOneField` suivent aussi les références de la forme `'application.Classe'`.
+- **Prisma** — chaque `model` de `schema.prisma` donne une table, renommée par `@@map`.
+  Les champs sont lus ligne par ligne. Un champ de type modèle ne compte pas comme colonne.
+  La clé part du côté qui indique `@relation(fields: …)`.
+
+L’analyse reste statique. Elle ne rejoue pas les migrations, ne déduit pas les colonnes héritées
+ou implicites de Django et ne suit pas les appels de l’application aux modèles.
 
 ## Les liens
 
@@ -325,7 +346,7 @@ Jamais le code.
   changé.
 - Le cache n’est jamais une raison d’échouer : absent, illisible, périmé ou non inscriptible, on analyse
   sans lui. Si le dossier n’est pas inscriptible, le bilan le dit.
-- Un changement dans `analyzer/scan.js` ou `analyzer/sql.js` le vide de lui-même.
+- Un changement dans `analyzer/scan.js`, `analyzer/sql.js` ou `analyzer/orm.js` le vide de lui-même.
 - Les fichiers vides ou binaires restent hors du cache, donc relus à chaque analyse.
 
 Le dossier porte son propre `.gitignore` (`*`), posé à sa création comme le fait `.pytest_cache` : git ne
@@ -397,6 +418,7 @@ Le pipeline tient en huit fichiers de `analyzer/` :
 | `scan.js` | parcourt le dossier, masque chaînes et commentaires, relève par motifs |
 | `git.js` | ce que le `.gitignore` du projet laisse voir |
 | `sql.js` | tables créées, citées, clés étrangères |
+| `orm.js` | déclarations de tables et relations Laravel, Django et Prisma |
 | `config.js` | lit et contrôle `.waferscape.json` |
 | `classer.js` | couche, genre et module de chaque fichier |
 | `model.js` | le modèle complet, tables comprises |
