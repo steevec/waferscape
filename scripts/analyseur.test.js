@@ -302,6 +302,40 @@ def vue():
   assert.deepEqual(e.chemins, ['/vraie/']);
 });
 
+for (const langue of ['html', 'php']) {
+  test(`${langue} : seuls les vrais attributs et les jetons de rel créent des liens`, (t) => {
+    const page = `<script data-src="fake.js"></script>
+<link data-href="fake.css" rel="stylesheet">
+<link rel="preload" href="stylesheet.css">
+<link rel="non-stylesheet" data-rel="stylesheet" href="fake.css">
+<link title='rel="stylesheet"' href="fake.css">
+<!-- <script src="fake.js"></script> -->
+<style>a::after { content: '<link rel=stylesheet href=fake.css>'; }</style>
+<script data-src="fake.js" title='src="fake.js"' type=module>import './module.js';</script>
+<script defer data-src="fake.js" SRC=app.js src="fake.js"></script>
+<link title="a > b" HREF='theme.css' REL="alternate StyleSheet">
+<link rel=stylesheet href=base.css>
+<a data-href="fake.html">Lien</a>`;
+    const e = extraire(langue, page);
+    assert.deepEqual(e.scripts, ['app.js']);
+    assert.deepEqual(e.styles, ['theme.css', 'base.css']);
+    assert.deepEqual(e.liens || [], []);
+    assert.deepEqual((langue === 'php' ? e.jsEnLigne : e)?.imports, ['./module.js']);
+
+    const chemin = 'index.' + langue;
+    const d = projet({
+      [chemin]: page, 'fake.js': 'a', 'fake.css': 'a', 'stylesheet.css': 'a',
+      'app.js': 'a', 'module.js': 'a', 'theme.css': 'a', 'base.css': 'a',
+    });
+    t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+    const m = analyser(d, { cache: false });
+    const chemins = new Map(m.elements.map((x) => [x.id, x.path]));
+    const liens = m.links.filter((l) => chemins.get(l.from) === chemin);
+    assert.deepEqual(liens.map((l) => l.kind + ':' + chemins.get(l.to)).sort(),
+      ['import:module.js', 'include:app.js', 'include:base.css', 'include:theme.css']);
+  });
+}
+
 test('HTML, CSS, composant à fichier unique', () => {
   const h = extraire('html', `<!doctype html>
 <!-- <p class="x"> -->

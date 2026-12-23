@@ -350,32 +350,6 @@ function masquerSql(t) {
   return M.texte();
 }
 
-// HTML : commentaires et corps de <script> et de <style> masqués (les balises ouvrantes restent,
-// elles portent src et href) ; les scripts en ligne sont rendus.
-function masquerHtml(t) {
-  const M = new Masque(t), enLigne = [], bas = t.toLowerCase(), dernierFermant = t.lastIndexOf('>');
-  let i = 0;
-  while (i < t.length) {
-    if (t[i] !== '<') { i++; continue; }
-    if (t.startsWith('<!--', i)) { const f = t.indexOf('-->', i + 4); const fin = f < 0 ? t.length : f + 3; M.blanc(i, fin); i = fin; continue; }
-    const b = /^<(script|style)\b/i.exec(t.slice(i, i + 8));
-    if (b) {
-      const nom = b[1].toLowerCase(), ouvrant = i < dernierFermant ? t.indexOf('>', i) : -1, f = ouvrant < 0 ? -1 : bas.indexOf('</' + nom, ouvrant);
-      if (ouvrant < 0) { i++; continue; }
-      if (nom === 'script' && f > ouvrant) {
-        const attrs = t.slice(i + 7, ouvrant);
-        const type = (attribut(attrs, 'type') || '').trim().toLowerCase();
-        // Les blocs de données (importmap, JSON…) ne sont pas du code exécuté par la page.
-        const js = !type || type === 'module' || /^(?:text|application)\/(?:java|ecma)script(?:;|$)/.test(type);
-        if (js && attribut(attrs, 'src') === null) enLigne.push(t.slice(ouvrant + 1, f));
-      }
-      M.blanc(ouvrant + 1, f < 0 ? t.length : f); i = f < 0 ? t.length : f; continue;
-    }
-    i++;
-  }
-  return { m: M.texte(), enLigne };
-}
-
 function masquerCss(t) {
   const M = new Masque(t);
   let i = 0;
@@ -503,9 +477,37 @@ function sqlDesChaines(chaines) {
   return { sql, tables, fks, citations: [...citations.values()] };
 }
 
-function attribut(attrs, nom) {
-  const m = new RegExp('\\b' + nom + '\\s*=\\s*(?:(["\'])(.*?)\\1|([^\\s>]+))', 'i').exec(attrs);
-  return m ? m[2] ?? m[3] : null;
+// Lire chaque nom entier puis sa valeur avant de chercher le suivant. Un « > » ou un
+// « src= » entre guillemets reste dans la valeur. Le premier attribut de chaque nom gagne.
+function attributsHtml(h, i) {
+  const attrs = Object.create(null);
+  const nom = /[^\t\n\f\r />=]+/y, libre = /[^\t\n\f\r >]+/y;
+  while (i < h.length) {
+    if (h[i] === '>') return { attrs, fin: i + 1 };
+    nom.lastIndex = i;
+    const r = nom.exec(h);
+    if (!r) { i++; continue; }
+    const cle = r[0].toLowerCase();
+    i = nom.lastIndex;
+    while (/[\t\n\f\r ]/.test(h[i])) i++;
+    let valeur = '';
+    if (h[i] === '=') {
+      i++;
+      while (/[\t\n\f\r ]/.test(h[i])) i++;
+      if (h[i] === '"' || h[i] === "'") {
+        const fin = h.indexOf(h[i], i + 1);
+        if (fin < 0) return null;
+        valeur = h.slice(i + 1, fin);
+        i = fin + 1;
+      } else {
+        libre.lastIndex = i;
+        valeur = libre.exec(h)?.[0] || '';
+        i += valeur.length;
+      }
+    }
+    attrs[cle] ??= valeur;
+  }
+  return null;
 }
 
 const VIDES = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
@@ -513,28 +515,51 @@ const VIDES = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input
 const SANS_PROFONDEUR = new Set([...VIDES, 'script', 'style']);
 const SOEURS = { li: ['li'], option: ['option'], p: ['p'], dt: ['dt', 'dd'], dd: ['dt', 'dd'], tr: ['td', 'th', 'tr'], td: ['td', 'th'], th: ['td', 'th'] };
 
-// Balises d'un HTML déjà masqué : nombre, profondeur d'imbrication la plus grande, scripts et
+// Balises HTML : nombre, profondeur d'imbrication la plus grande, scripts et
 // feuilles liés, pages sœurs liées, formulaires, adresses de navigation et d'envoi.
 function releverHtml(h) {
   let balises = 0, profondeur = 0, formulaires = 0, pages = 0;
   const pile = [], ouverts = new Map(), scripts = [], styles = [], liens = new Set();
   const depiler = () => { const n = pile.pop(); ouverts.set(n, ouverts.get(n) - 1); return n; };
-  // Rien après le dernier « > » : un « < » qui s'y trouve ne ferme jamais, et le motif relirait la fin
-  // du fichier depuis chacun d'eux.
-  for (const r of h.slice(0, h.lastIndexOf('>') + 1).matchAll(/<(\/?)([a-zA-Z][\w:-]*)\b([^>]*)>/g)) {
+  const enLigne = [], debut = /<!--|<(\/?)([a-zA-Z][\w:-]*)(?=[\t\n\f\r />])/g;
+  const fins = { script: /<\/script(?=[\t\n\f\r />])/ig, style: /<\/style(?=[\t\n\f\r />])/ig };
+  let r;
+  while ((r = debut.exec(h))) {
+    if (r[0] === '<!--') {
+      const fin = h.indexOf('-->', debut.lastIndex);
+      if (fin < 0) break;
+      debut.lastIndex = fin + 3;
+      continue;
+    }
+    const balise = attributsHtml(h, debut.lastIndex);
+    if (!balise) break;
+    const { attrs, fin } = balise;
+    debut.lastIndex = fin;
     const nom = r[2].toLowerCase();
     if (r[1]) { if (ouverts.get(nom)) while (depiler() !== nom); continue; }
     balises++;
-    const attrs = r[3];
-    if (nom === 'script') { const src = attribut(attrs, 'src'); if (src) scripts.push(src); }
-    else if (nom === 'link') { const href = attribut(attrs, 'href'); if (href && /\bstylesheet\b/i.test(attrs)) styles.push(href); }
-    else if (nom === 'a') {
-      const href = attribut(attrs, 'href');
+    const { src, href, rel, action } = attrs;
+    if (nom === 'script' || nom === 'style') {
+      if (nom === 'script' && src) scripts.push(src);
+      // Sauter le corps sans interpréter les balises qu'il pourrait contenir.
+      const fermeture = fins[nom];
+      fermeture.lastIndex = fin;
+      const f = fermeture.exec(h);
+      if (!f) break;
+      debut.lastIndex = f.index;
+      if (nom === 'script' && src === undefined) {
+        const type = (attrs.type || '').trim().toLowerCase();
+        // Les blocs de données (importmap, JSON…) ne sont pas du code exécuté par la page.
+        if (!type || type === 'module' || /^(?:text|application)\/(?:java|ecma)script(?:;|$)/.test(type)) enLigne.push(h.slice(fin, f.index));
+      }
+    } else if (nom === 'link') {
+      if (href && rel && rel.toLowerCase().split(/[\t\n\f\r ]+/).includes('stylesheet')) styles.push(href);
+    } else if (nom === 'a') {
       if (href && /^[.\w@/~][\w\-./?=&%@:+~#]*$/.test(href) && !/^#/.test(href)) {
         liens.add(href);
         if (/\.html?($|[?#])/i.test(href)) pages++;
       }
-    } else if (nom === 'form') { formulaires++; const action = attribut(attrs, 'action'); if (action && /^\/[\w\-./?=&]*$/.test(action)) liens.add(action); }
+    } else if (nom === 'form') { formulaires++; if (action && /^\/[\w\-./?=&]*$/.test(action)) liens.add(action); }
     if (SANS_PROFONDEUR.has(nom)) continue;
     // Fin implicite : <li>, <p>, <td>… un frère de même nom ferme l'élément ouvert.
     for (const s of SOEURS[nom] || []) if (pile[pile.length - 1] === s) depiler();
@@ -542,7 +567,7 @@ function releverHtml(h) {
     ouverts.set(nom, (ouverts.get(nom) || 0) + 1);
     if (pile.length > profondeur) profondeur = pile.length;
   }
-  return { balises, profondeur, formulaires, pages, scripts, styles, liens: [...liens].slice(0, 40) };
+  return { balises, profondeur, formulaires, pages, scripts, styles, enLigne, liens: [...liens].slice(0, 40) };
 }
 
 // ---- Extraction, une fonction par langue -------------------------------------------
@@ -625,10 +650,10 @@ function extrairePhp(texte) {
   e.externes = compter(/\bfile_get_contents\s*\(\s*['"]https?:|\bcurl_(?:exec|init)\b|new\s+SoapClient\b|\bfsockopen\b|\bGuzzleHttp\\|\bwp_remote_(?:get|post|request)\b|\bstream_socket_client\b|->(?:request|get|post)\s*\(\s*['"](?:https?:|GET\b|POST\b|PUT\b|DELETE\b|PATCH\b)/g, code);
   if (html.length) {
     // Un passage en PHP peut couper un même script. Seuls ses imports comptent pour la vue.
-    const page = masquerHtml(html.join('\n')), r = releverHtml(page.m);
-    if (page.enLigne.length) {
+    const r = releverHtml(html.join('\n'));
+    if (r.enLigne.length) {
       const js = {};
-      releverImportsJs(masquerJs(page.enLigne.join('\n;\n'), false).m, js);
+      releverImportsJs(masquerJs(r.enLigne.join('\n;\n'), false).m, js);
       if (js.imports) e.jsEnLigne = js;
     }
     e.balises = r.balises; e.hors = a.hors; e.dans = dans;
@@ -932,8 +957,8 @@ function extrairePython(texte, chemin) {
 }
 
 function extraireHtml(texte) {
-  const { m, enLigne } = masquerHtml(texte);
-  const e = { lang: 'html', lignes: compterLignes(texte), ...releverHtml(m) };
+  const { enLigne, ...page } = releverHtml(texte);
+  const e = { lang: 'html', lignes: compterLignes(texte), ...page };
   const s = e.scripts, t = e.styles, l = e.liens;
   delete e.scripts; delete e.styles; delete e.liens;
   if (s.length) e.scripts = s;
