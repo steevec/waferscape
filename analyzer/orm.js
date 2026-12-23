@@ -18,6 +18,11 @@ function pluriel(champ) {
 }
 
 const CONTRAINTES = new Set(['index', 'unique', 'primary', 'fullText', 'spatialIndex', 'comment']);
+const DEUX_COLONNES = new Set([
+  'timestamps', 'timestampsTz', 'nullableTimestamps',
+  // Une relation polymorphe crée les colonnes _id et _type sans cible fixe.
+  'morphs', 'nullableMorphs', 'uuidMorphs', 'nullableUuidMorphs', 'ulidMorphs', 'nullableUlidMorphs',
+]);
 export function laravel(e, m, code, fermeture) {
   const creation = /\bSchema\s*::\s*create\s*\(/gi;
   for (let appel; (appel = creation.exec(m));) {
@@ -39,7 +44,7 @@ export function laravel(e, m, code, fermeture) {
         const cible = /->\s*references\s*\(/.test(s) && /->\s*on\s*\(/.exec(s);
         const table = cible && litteral(code, pos + cible.index + cible[0].length);
         if (table) cibles.push(table);
-      } else if (/^(timestamps|timestampsTz|nullableTimestamps)$/.test(methode)) colonnes += 2;
+      } else if (DEUX_COLONNES.has(methode)) colonnes += 2;
       else if (!CONTRAINTES.has(methode) && (champ || /^(id|softDeletes|softDeletesTz|rememberToken)$/.test(methode))) {
         colonnes++;
         const contrainte = methode === 'foreignId' && /->\s*constrained\s*\(/.exec(s);

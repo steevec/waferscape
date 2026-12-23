@@ -137,6 +137,28 @@ test('Laravel : création, colonnes et contraintes explicites ou déduites', (t)
   assert.deepEqual(liensDe(m, chemin), ['sql:categories', 'sql:users', 'sql:ventes']);
 });
 
+test('Laravel : chaque relation polymorphe ajoute deux colonnes sans clé étrangère fixe', (t) => {
+  const methodes = ['morphs', 'nullableMorphs', 'uuidMorphs', 'nullableUuidMorphs', 'ulidMorphs', 'nullableUlidMorphs'];
+  const racine = projet(t, {
+    'database/migrations/1.php': `<?php
+      Schema::create('tags', function ($t) { $t->string('nom'); });
+      ${methodes.map((methode, i) => `
+        Schema::create('liens${i}', function (Blueprint $table) {
+          $table->id();
+          $table->${methode}('tag');
+        });`).join('\n')}`,
+  });
+  for (const reused of [0, 1]) {
+    const m = analyser(racine);
+    assert.equal(m.analysis.cache.reused, reused);
+    assert.equal(table(m, 'tags').features.columns, 1);
+    for (const [i, methode] of methodes.entries()) {
+      assert.deepEqual(table(m, `liens${i}`).features, { columns: 3, foreignKeys: 0, rows: 0 }, methode);
+      assert.deepEqual(ciblesFk(m, `liens${i}`), [], methode);
+    }
+  }
+});
+
 test('Django : modèles concrets, relations entre applications et db_table après relecture du cache', (t) => {
   const racine = projet(t, {
     'app/models.py': `class Base(models.Model):
