@@ -501,9 +501,12 @@ export const REPERES = {
   functions: ['functions', 10, fusion, texte('Fusion reactor · functions', 'Réacteur à fusion · fonctions')],
 };
 
+// Un bâtiment regroupé (regroupement.js) porte la SOMME des traits de ses fichiers : le seuil se juge
+// donc sur la moyenne par fichier. Sur la somme, 58 des 92 groupes de classes de kanboard étaient des
+// flèches, contre 50 classes sur 632 prises une à une (23/12/2026) : le repère ne repérait plus rien.
 function repere(e) {
   const regle = REPERES[e.kind];
-  return regle && e.features?.[regle[0]] >= regle[1] ? regle[2] : null;
+  return regle && e.features?.[regle[0]] / (e.membres?.length || 1) >= regle[1] ? regle[2] : null;
 }
 
 // Embase commune et couronne d'énergie, en unités de la parcelle.

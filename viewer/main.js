@@ -215,7 +215,7 @@ for (const [genre, nom] of Object.entries(NOMS)) {
   libelle.textContent = nom; nombre.textContent = effectifs.get(genre).toLocaleString(langue);
   if (REPERES[genre]) {
     const [, seuil, , description] = REPERES[genre];
-    b.title = description + ' ≥ ' + seuil;
+    b.title = description + ' ≥ ' + seuil + (model.elements.some((e) => e.kind === genre && e.membres) ? texte(' (average per file)', ' (moyenne par fichier)') : '');
   }
   b.append(trait, libelle, nombre); genres.append(b);
 }

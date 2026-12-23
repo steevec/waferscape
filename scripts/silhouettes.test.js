@@ -65,6 +65,14 @@ for (const [kind, [trait, seuil, forme]] of Object.entries(REPERES)) {
   });
 }
 
+test('un bâtiment regroupé se juge sur la moyenne par fichier, pas sur la somme', () => {
+  for (const [kind, [trait, seuil, forme]] of Object.entries(REPERES)) {
+    const groupe = (somme) => element(kind, 'groupe', { features: { [trait]: somme }, membres: [{}, {}, {}, {}] });
+    assert.notEqual(choisirSilhouette(groupe(4 * seuil - 1)), forme, kind);
+    assert.equal(choisirSilhouette(groupe(4 * seuil)), forme, kind);
+  }
+});
+
 test('le même élément donne toujours le même bâtiment', () => {
   const e = element('class', 'src/Panier.php');
   assert.equal(choisirSilhouette(e), choisirSilhouette({ ...e }));

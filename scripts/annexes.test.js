@@ -20,7 +20,8 @@ const BLANC = '#e6f2ff'; // couleur des annexes de réglage (annexes.js)
 
 // Sans navigateur : un `document` réduit à ce qu'utilise CSS2DObject, et des matières factices, une
 // par nom (comme dans la ville) : les maillages d'une sorte restent séparés par matière.
-globalThis.document = { createElement: () => ({ className: '', textContent: '', style: {}, setAttribute() {} }) };
+globalThis.document = { createElement: () => ({ className: '', textContent: '', style: {}, setAttribute() {} }), querySelectorAll: () => [] };
+globalThis.ResizeObserver = class { observe() {} };
 function matieres() {
   const fait = {}, M = { parts: new Map() };
   for (const nom of ['ceramic', 'gunmetal', 'circuit', 'deep', 'glass', 'metal', 'chrome', 'smooth', 'light', 'dark']) M[nom] = () => (fait[nom] ??= { nom });

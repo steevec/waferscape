@@ -37,7 +37,8 @@ function verifier(model, attendu = model.elements.length) {
 
 // Sans navigateur : un `document` réduit à ce qu'utilise CSS2DObject, et une matière factice
 // unique pour toutes les teintes (une matière neuve à chaque appel fait exploser le nombre de maillages).
-globalThis.document = { createElement: () => ({ className: '', textContent: '', style: {}, setAttribute() {} }) };
+globalThis.document = { createElement: () => ({ className: '', textContent: '', style: {}, setAttribute() {} }), querySelectorAll: () => [] };
+globalThis.ResizeObserver = class { observe() {} };
 function matieres() {
   const matiere = {};
   const M = { parts: new Map() };

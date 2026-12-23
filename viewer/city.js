@@ -188,9 +188,10 @@ export function buildCity(model, M) {
     // la face −x de ceux du fond : la cour et les voyants passent du côté vu.
     const g = buildElement(M, p.e, p.s, p.x * 0.134 + p.z * 0.991 >= 0 ? 1 : -1, true);
     g.position.set(p.x, 0.46, p.z); g.rotation.y = p.theta;
-    // Un bâtiment regroupé (regroupement.js) monte avec le nombre de fichiers qu'il porte : ×1,6 à 4,
-    // ×2,4 à 16, plafonné à ×3 — un gros module se voit de loin.
-    if (Array.isArray(p.e.membres) && p.e.membres.length > 1) g.scale.y = Math.min(3, 1 + Math.log2(p.e.membres.length) * 0.35);
+    // Un bâtiment regroupé (regroupement.js) monte avec le nombre de fichiers qu'il porte : ×1,4 à 4,
+    // plafonné à ×1,8 dès 16 — un gros module se voit de loin. Le plafond était ×3 : les disques et les
+    // tours rondes devenaient des aiguilles qui masquaient leurs voisins (kanboard, 23/12/2026).
+    if (Array.isArray(p.e.membres) && p.e.membres.length > 1) g.scale.y = Math.min(1.8, 1 + Math.log2(p.e.membres.length) * 0.2);
     g.updateMatrix();
     poseur.ajouter(g, p.e);
     city.add(g); pickables.push(...g.children);
@@ -235,14 +236,16 @@ export function buildCity(model, M) {
 // bord éloigné du wafer : à 80 modules deux voisines n'y sont qu'à 40 px l'une de l'autre pour
 // jusqu'à 116 px de large (mesuré le 16/12/2026, 1920×1080, 82 paires qui se recouvrent).
 // Chaque étiquette essait donc le bord du wafer, puis des rayons de plus en plus lointains, et
-// prend le premier dont le rectangle projeté à l'écran ne touche ni une étiquette déjà posée ni
-// le bord de la fenêtre. Sans conflit elle reste sur le bord, d'où un petit projet inchangé.
+// prend le premier dont le rectangle projeté à l'écran ne touche ni une étiquette déjà posée, ni
+// un panneau (légende, limites, recherche, titre, fiche), ni le bord de la fenêtre. Sans conflit
+// elle reste sur le bord, d'où un petit projet inchangé.
 // Quand la fenêtre est trop petite pour tout porter autour (mesuré à 1280×720 : il reste 21
 // paires à 80 modules, contre 138 avant), une étiquette finit par se poser vers l'intérieur du
 // wafer plutôt que de sortir du cadre.
 // La visionneuse appelle mettreAJour(camera) à chaque image ; le calcul ne recommence que si la
-// caméra ou la fenêtre a bougé.
+// caméra, la fenêtre ou un panneau a bougé.
 const PAS_ETY = 0.07, RAYONS_ETY = 9, INTER_ETY = 6, MARGE_ETY = 4;
+const PANNEAUX_ETY = '#titre, #ensemble, #recherche, #legende, #limites, #fiche';
 function etiquettesModules(L) {
   const r0 = L.Rmax + L.ROAD + 1.5, groupe = new THREE.Group(), v = new THREE.Vector3(), items = [];
   for (const s of L.sectors) {
@@ -252,6 +255,12 @@ function etiquettesModules(L) {
     items.push({ o, div, c, n, estime: 28 + 11 * s.module.length });
   }
   let cle = '';
+  // Les panneaux passent devant les étiquettes : leur place est prise d'avance. Leurs rectangles ne
+  // sont relus que si l'un d'eux change de taille (ouvert, fermé, caché) ou si la fenêtre change.
+  const panneaux = [...document.querySelectorAll(PANNEAUX_ETY)];
+  let rects = [], fenetre = '';
+  const veille = new ResizeObserver(() => { fenetre = ''; cle = ''; });
+  for (const p of panneaux) veille.observe(p);
   return {
     groupe,
     mettreAJour(camera) {
@@ -260,7 +269,12 @@ function etiquettesModules(L) {
       const c2 = W + 'x' + H + '|' + mesure + '|' + camera.matrixWorld.elements.map((e) => e.toFixed(3)).join();
       if (c2 === cle) return;
       cle = c2;
-      const prises = [];
+      if (fenetre !== W + 'x' + H) {
+        fenetre = W + 'x' + H;
+        rects = panneaux.map((p) => p.getBoundingClientRect()).filter((r) => r.width && r.height)
+          .map((r) => ({ x: r.x, y: r.y, l: r.width, h: r.height }));
+      }
+      const prises = rects.slice();
       // Les plus larges d'abord : ce sont elles qui manquent de place.
       for (const it of items.slice().sort((a, b) => b.estime - a.estime)) {
         const l = mesure ? it.div.offsetWidth : it.estime, h = mesure ? it.div.offsetHeight : 26;
