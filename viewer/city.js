@@ -8,6 +8,7 @@ import { creerPoseur } from './annexes.js';
 import { boxUV } from './primitives.js';
 import { LINK_COLOR } from './materials.js';
 import { layoutRadial } from './layout.js';
+import { liensDessines } from './plafond.js';
 
 // Plaque en secteur d'anneau [Ra, Rb] × [t0, t1], rognée de la demi-largeur d'avenue de chaque côté.
 function sectorPlate(Ra, Rb, t0, t1, marge, h) {
@@ -226,7 +227,7 @@ export function buildCity(model, M) {
 
   // Bus de données : départ radial vers le boulevard le plus proche, arc le long de celui-ci, arrivée radiale.
   const flux = [];
-  for (const l of model.links) {
+  for (const l of liensDessines(model)) {
     const a = pos.get(l.from), b = pos.get(l.to); if (!a || !b) continue;
     const rA = a.core ? L.R0 : a.r, rB = b.core ? L.R0 : b.r, tA = a.core ? b.theta : a.theta, tB = b.theta;
     const rr = routes.reduce((best, r) => (Math.abs(r - (rA + rB) / 2) < Math.abs(best - (rA + rB) / 2) ? r : best), routes[0]) + (((l.from.length * 7 + l.to.length * 3) % 5) - 2) * 0.22;
@@ -252,14 +253,19 @@ export function buildCity(model, M) {
   return { city, pickables, layout: L, radius: Rw, flux, bus, rotors, etiquettes, annexes };
 }
 
+// Au-delà de ce nombre de bus, leurs tubes ont moins de pans : à 2 000 bus en tubes pleins, la carte
+// graphique passait de 22 à 53 ms par image, contre 24 ms en tubes allégés (mesuré le 23/12/2026).
+const BUS_PLEINS = 1000;
+
 // Dessine les bus de données de la ville, un maillage par matière et par couleur. Chaque maillage est suivi,
 // dans `morceaux`, de la place que chaque bus y occupe : fondus, ils ne s'éteignent pas un à un.
 function tracerBus(M, flux) {
   const parCouleur = new Map(), groupe = new THREE.Group(), morceaux = [];
+  const [pansRail, pansGorge] = flux.length > BUS_PLEINS ? [4, 3] : [8, 5];
   for (const f of flux) {
     if (!parCouleur.has(f.coul)) parCouleur.set(f.coul, { b: new Builder(), liste: [] });
     const c = parCouleur.get(f.coul);
-    const tubes = [new THREE.TubeGeometry(f.rail, f.seg, 0.2, 8, false), new THREE.TubeGeometry(f.curve, f.seg, 0.06, 5, false)];
+    const tubes = [new THREE.TubeGeometry(f.rail, f.seg, 0.2, pansRail, false), new THREE.TubeGeometry(f.curve, f.seg, 0.06, pansGorge, false)];
     c.liste.push({ f, n: tubes.map((t) => t.index.count) });
     c.b.add(M.ceramic(), tubes[0]).add(M.light(f.coul, 0.6), tubes[1]);
   }

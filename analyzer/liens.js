@@ -10,10 +10,7 @@
 // une mesure d'exécution : un appel écrit une fois dans une boucle compte pour un.
 
 import { ciblesDePaquet } from './paquets.js';
-
-export const NATURES = ['include', 'import', 'http', 'call', 'sql', 'fk'];
-// Poids d'une nature quand le plafond de liens oblige à choisir.
-export const POIDS = { include: 6, import: 5, http: 4, call: 3, sql: 2, fk: 1 };
+import { NATURES } from '../viewer/plafond.js';
 
 // Racines d'où le serveur web sert ses fichiers : une adresse « /js/app.js » y est cherchée.
 const RACINES_WEB = ['', 'public/', 'static/', 'www/', 'web/', 'webroot/', 'htdocs/', 'assets/', 'resources/'];
@@ -41,7 +38,7 @@ const dernier = (s) => s.slice(s.lastIndexOf('\\') + 1);
 // recs : fichiers classés, portant n (numéro d'élément), chemin, langue, couche (layer), module et relevé (e).
 // initsPy : chemins de tous les « __init__.py », vides compris (ceux-là ne sont pas dans recs).
 // tables : tables gardées, portant n, nom, fks. Rend { liens: [{ from, to, kind, refs }], coupes }.
-export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier: new Map(), parNom: new Map() }, initsPy = [], maxLinks }) {
+export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier: new Map(), parNom: new Map() }, initsPy = [] }) {
   const parChemin = new Map(), insensibles = new Map(), parBase = new Map(), parNom = new Map(), parFqn = new Map(), parDef = new Map(), parTable = new Map();
   for (const r of recs) {
     parChemin.set(r.chemin, r);
@@ -316,25 +313,8 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
   }
   for (const t of tables) for (const [de, vers] of t.fks || []) ajouter(table(de), table(vers), 'fk');
 
-  let liens = [...paires.values()], coupes = 0;
-  if (liens.length > maxLinks) {
-    // Chaque nature garde sa part : on les sert tour à tour, chacune dans son ordre d'importance.
-    // Un classement unique éliminait d'abord les liens sql et fk, les plus légers : la base se
-    // retrouvait sans aucun tuyau (mesuré sur deux projets publics le 16/12/2026).
-    const importance = (l) => POIDS[l.kind] + (l.de.module !== l.vers.module ? 3 : 0) + (l.de.layer !== l.vers.layer ? 1 : 0);
-    const tas = NATURES.map((kind) => liens.filter((l) => l.kind === kind).sort((a, b) => importance(b) - importance(a) || a.de.n - b.de.n || a.vers.n - b.vers.n));
-    const total = liens.length;
-    liens = [];
-    for (let tour = 0; liens.length < maxLinks; tour++) {
-      let servis = 0;
-      for (const t of tas) {
-        if (liens.length >= maxLinks) break;
-        if (tour < t.length) { liens.push(t[tour]); servis++; }
-      }
-      if (!servis) break;
-    }
-    coupes = total - liens.length;
-  }
+  // Tous les liens partent dans le modèle : le plafond ne porte que sur le dessin (viewer/plafond.js).
+  const liens = [...paires.values()];
   liens.sort((a, b) => a.de.n - b.de.n || a.vers.n - b.vers.n);
-  return { liens: liens.map((l) => ({ from: 'e' + l.de.n, to: 'e' + l.vers.n, kind: l.kind, refs: l.refs })), coupes };
+  return { liens: liens.map((l) => ({ from: 'e' + l.de.n, to: 'e' + l.vers.n, kind: l.kind, refs: l.refs })) };
 }

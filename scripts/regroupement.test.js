@@ -4,6 +4,7 @@ import test from 'node:test';
 import { generateDemo } from '../demo/generate-demo.js';
 import { liensDe, lignesDe, membresDe } from '../viewer/fiche.js';
 import { layoutRadial } from '../viewer/layout.js';
+import { liensDessines } from '../viewer/plafond.js';
 import { AUTRES, BATIMENTS_MAX, MODULES_MAX, regrouper } from '../viewer/regroupement.js';
 
 // Un gros projet synthétique : un module racine énorme, quelques moyens, beaucoup de minuscules
@@ -108,4 +109,26 @@ test('la fiche additionne le n des liens regroupés', () => {
   const model = { elements: [{ id: 'a' }, { id: 'b' }], links: [{ from: 'a', to: 'b', kind: 'call', n: 4 }, { from: 'a', to: 'b', kind: 'call' }] };
   assert.equal(liensDe(model, 'a').sortants[0].n, 5);
   assert.equal(liensDe(model, 'b').entrants[0].n, 5);
+});
+
+test('le plafond de liens se prend après le regroupement, et la fiche garde la liste entière', () => {
+  const m = grosProjet(), tables = m.elements.filter((e) => e.kind === 'table');
+  m.links.push(...tables.map((t, i) => ({ from: m.elements[i + 1].id, to: t.id, kind: 'sql' })));
+  const entier = regrouper(m), total = entier.links.length;
+  assert.ok(total < m.links.length);
+  // Plus de liens entre fichiers que le plafond, mais pas plus de liaisons entre bâtiments : rien n'est coupé.
+  const tient = regrouper({ ...m, maxLinks: total });
+  assert.equal(liensDessines(tient), tient.links);
+  // Au-delà : le plafond exact, des liens du modèle, et chaque nature servie malgré le poids des appels.
+  const coupe = regrouper({ ...m, maxLinks: 40 }), dessines = liensDessines(coupe);
+  assert.equal(dessines.length, 40);
+  assert.ok(dessines.every((l) => coupe.links.includes(l)));
+  assert.equal(dessines.filter((l) => l.kind === 'sql').length, Math.min(20, entier.links.filter((l) => l.kind === 'sql').length));
+  assert.equal(coupe.links.length, total);
+  for (const e of coupe.elements) assert.deepEqual(liensDe(coupe, e.id), liensDe(entier, e.id));
+});
+
+test('sans plafond dans le modèle (la démo), tous les liens sont dessinés', () => {
+  const m = generateDemo();
+  assert.equal(liensDessines(m), m.links);
 });

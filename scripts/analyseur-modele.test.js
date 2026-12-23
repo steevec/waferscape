@@ -14,6 +14,7 @@ import { ErreurConfig } from '../analyzer/config.js';
 import { analysePour } from '../analyzer/model.js';
 import { extraire } from '../analyzer/scan.js';
 import { layoutRadial } from '../viewer/layout.js';
+import { liensDessines } from '../viewer/plafond.js';
 
 // Écrit `arbre` (chemin relatif -> contenu) dans un dossier temporaire neuf, rendu puis effacé en fin de test.
 function projet(t, arbre) {
@@ -479,12 +480,17 @@ test('.waferscape.json : maxLinks borne les liens dessinés et la limite est dit
   const m = analyser(projet(t, { ...BOUTIQUE, '.waferscape.json': '{"name":"Boutique","maxLinks":5}' }));
   const entier = analyser(projet(t, BOUTIQUE));
   assert.ok(entier.links.length > 5);
-  assert.equal(m.links.length, 5);
+  assert.deepEqual(m.links, entier.links, 'le modèle porte tous les liens');
+  assert.equal(m.analysis.links, entier.links.length);
+  const dessines = liensDessines(m);
+  assert.equal(dessines.length, 5);
   // Chaque nature garde son tour : le plafond ne garde pas que les cinq premières inclusions et imports.
-  assert.deepEqual(m.links.map((l) => l.kind).sort(), ['fk', 'http', 'import', 'include', 'sql']);
+  assert.deepEqual(dessines.map((l) => l.kind).sort(), ['fk', 'http', 'import', 'include', 'sql']);
   assert.equal(m.analysis.limits.length, 1);
   assert.match(m.analysis.limits[0], new RegExp(`^${entier.links.length - 5} liens non dessinés \\(plafond de 5\\)`));
-  assert.deepEqual(analyser(projet(t, { ...BOUTIQUE, '.waferscape.json': '{"maxLinks":0}' })).links, []);
+  assert.deepEqual(liensDessines(analyser(projet(t, { ...BOUTIQUE, '.waferscape.json': '{"maxLinks":0}' }))), []);
+  assert.equal(entier.analysis.limits, undefined);
+  assert.equal(liensDessines(entier), entier.links, 'sous le plafond, tout est dessiné');
 });
 
 test('.waferscape.json fautif : la clé ou la valeur fautive est nommée', (t) => {

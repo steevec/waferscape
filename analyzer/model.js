@@ -13,6 +13,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { langue } from '../viewer/langue.js';
+import { liensDessines } from '../viewer/plafond.js';
+import { regrouper } from '../viewer/regroupement.js';
 import { COUCHES, correspond, nombre } from './config.js';
 import { classer, moduleDe, MODULE_RACINE, BIBLI_FRONT } from './classer.js';
 import { construireLiens } from './liens.js';
@@ -159,11 +161,11 @@ export function analysePour(analysis, cible) {
   return messages ? { ...analysis, ...messages } : analysis;
 }
 
-function messagesDe(cible, { fichiers, coupes, plafond, ignorees, compteurs, limites, vide }) {
+function messagesDe(cible, { fichiers, coupes, regroupe, plafond, ignorees, compteurs, limites, vide }) {
   const notes = [];
   const dire = (n, un, plusieurs) => `${nombre(n, cible)} ${(cible === 'fr' ? n > 1 : n !== 1) ? plusieurs : un}`;
   if (cible === 'fr') {
-    if (coupes) notes.push(`${dire(coupes, 'lien non dessiné', 'liens non dessinés')} (plafond de ${nombre(plafond, cible)}). Lever le plafond : "maxLinks" dans .waferscape.json.`);
+    if (coupes) notes.push(`${regroupe ? dire(coupes, 'lien entre bâtiments non dessiné', 'liens entre bâtiments non dessinés') : dire(coupes, 'lien non dessiné', 'liens non dessinés')} (plafond de ${nombre(plafond, cible)}). Lever le plafond : "maxLinks" dans .waferscape.json.`);
     if (ignorees) notes.push(`${dire(ignorees, 'table lue une seule fois non dessinée', 'tables lues une seule fois non dessinées')}.`);
     if (compteurs.limite) notes.push(`Parcours arrêté à ${dire(fichiers, 'fichier', 'fichiers')} : ${dire(compteurs.limite, 'fichier ou dossier de plus non lu', 'fichiers ou dossiers de plus non lus')}.`);
     if (compteurs.gitignore) notes.push(`${dire(compteurs.gitignore, 'fichier ignoré', 'fichiers ignorés')} par le .gitignore du projet.`);
@@ -172,7 +174,7 @@ function messagesDe(cible, { fichiers, coupes, plafond, ignorees, compteurs, lim
     if (limites.illisibles) notes.push(`${dire(limites.illisibles, 'fichier illisible', 'fichiers illisibles')}.`);
     if (limites.cacheBloque) notes.push('Cache non écrit : le dossier .waferscape-cache n\'est pas inscriptible, chaque lancement relira tout.');
   } else {
-    if (coupes) notes.push(`${dire(coupes, 'link omitted', 'links omitted')} (limit: ${nombre(plafond, cible)}). Raise "maxLinks" in .waferscape.json to show more.`);
+    if (coupes) notes.push(`${regroupe ? dire(coupes, 'link between buildings not drawn', 'links between buildings not drawn') : dire(coupes, 'link not drawn', 'links not drawn')} (limit: ${nombre(plafond, cible)}). Raise "maxLinks" in .waferscape.json to show more.`);
     if (ignorees) notes.push(`${dire(ignorees, 'table read only once omitted', 'tables read only once omitted')}.`);
     if (compteurs.limite) notes.push(`Scan stopped at ${dire(fichiers, 'file', 'files')}: ${dire(compteurs.limite, 'additional file or folder skipped', 'additional files or folders skipped')}.`);
     if (compteurs.gitignore) notes.push(`${dire(compteurs.gitignore, 'file ignored', 'files ignored')} by the project’s .gitignore.`);
@@ -305,25 +307,30 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   const nomDe = (c) => c.slice(c.lastIndexOf('/') + 1);
   const elements = recs.map((r) => ({ id: 'e' + r.n, name: nomDe(r.chemin), path: r.chemin, layer: r.layer, module: r.module, kind: r.kind, lines: r.e.lignes || 0, complexity: arrondi(complexite(r)), features: traits(r) }));
   for (const t of gardees) elements.push({ id: 'e' + t.n, name: t.nom, path: t.fichier, layer: 'database', module: t.module, kind: 'table', lines: t.colonnes, complexity: Math.max(0.05, arrondi(Math.min(1, t.colonnes / 32))), features: { columns: t.colonnes, foreignKeys: new Set(t.fks.map((p) => p.join('>'))).size, rows: 0 } });
-  const { liens, coupes } = construireLiens({ recs, tables: gardees, aliasTs: aliasTypescript(racine), paquets: lirePaquets(racine, recs.map((r) => r.chemin)), initsPy: fichiers.map((f) => f.chemin).filter((c) => /(^|\/)__init__\.py$/.test(c)), maxLinks: config.maxLinks });
+  const { liens } = construireLiens({ recs, tables: gardees, aliasTs: aliasTypescript(racine), paquets: lirePaquets(racine, recs.map((r) => r.chemin)), initsPy: fichiers.map((f) => f.chemin).filter((c) => /(^|\/)__init__\.py$/.test(c)) });
 
   // 5. Ce que la ville ne montre pas.
   const comptes = new Map();
   for (const el of elements) comptes.set(el.module, (comptes.get(el.module) || 0) + 1);
   const modules = [...comptes.keys()].sort((a, b) => comptes.get(b) - comptes.get(a) || (a < b ? -1 : 1));
-  const analysis = { files: recs.length, tables: gardees.length, links: liens.length };
-  const stats = { fichiers: recs.length, coupes, plafond: config.maxLinks, ignorees, compteurs, limites, vide: !elements.length };
-  const messages = { fr: messagesDe('fr', stats), en: messagesDe('en', stats) };
-  traductions.set(analysis, messages);
-  Object.assign(analysis, messages[langue]);
-  for (const [cle, valeur] of Object.entries(meta)) if (valeur !== undefined && valeur !== null) analysis[cle] = valeur;
-  return {
+  const modele = {
     format: FORMAT,
     project: { name: config.nom, root: path.basename(racine) || racine, key: cleDuProjet(racine) },
     layers: COUCHES.filter((c) => elements.some((el) => el.layer === c)),
     modules,
     elements,
     links: liens,
-    analysis,
+    maxLinks: config.maxLinks,
   };
+  // Le plafond s'applique à la ville regroupée : la compter comme la visionneuse la dessinera. Sous le
+  // plafond avant regroupement, rien ne peut le dépasser après.
+  const ville = liens.length > config.maxLinks ? regrouper(modele) : modele;
+  const coupes = ville.links.length - liensDessines(ville).length;
+  const analysis = { files: recs.length, tables: gardees.length, links: liens.length };
+  const stats = { fichiers: recs.length, coupes, regroupe: !!ville.regroupement, plafond: config.maxLinks, ignorees, compteurs, limites, vide: !elements.length };
+  const messages = { fr: messagesDe('fr', stats), en: messagesDe('en', stats) };
+  traductions.set(analysis, messages);
+  Object.assign(analysis, messages[langue]);
+  for (const [cle, valeur] of Object.entries(meta)) if (valeur !== undefined && valeur !== null) analysis[cle] = valeur;
+  return { ...modele, analysis };
 }

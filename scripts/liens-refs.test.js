@@ -15,7 +15,7 @@ test('refs : une référence relevée par appel, inclusion ou table citée, sens
     rec(2, 'c.php', { def: ['h', 'k'], citations: [['commandes', 1, 0, 0]] }),
   ];
   const tables = [{ n: 3, nom: 'commandes', fks: [] }];
-  const { liens } = construireLiens({ recs, tables, aliasTs: [], maxLinks: 100 });
+  const { liens } = construireLiens({ recs, tables, aliasTs: [] });
   const de = (a, b) => liens.find((l) => (l.from === a && l.to === b) || (l.from === b && l.to === a));
   // a -> b : deux appels (f, g) et une inclusion ; l'inclusion, plus structurante, donne la nature.
   assert.deepEqual(de('e0', 'e1'), { from: 'e0', to: 'e1', kind: 'include', refs: 3 });
@@ -42,7 +42,7 @@ test('refs : un import JS ou Python compte les noms qu il fait entrer', () => {
     { n: 3, chemin: 'p/vue.py', langue: 'py', layer: 'server', module: 'p', e: { imports: ['.modele:A,B,C'] } },
     { n: 4, chemin: 'p/modele.py', langue: 'py', layer: 'server', module: 'p', e: {} },
   ];
-  const { liens } = construireLiens({ recs, tables: [], aliasTs: [], maxLinks: 100 });
+  const { liens } = construireLiens({ recs, tables: [], aliasTs: [] });
   const refs = Object.fromEntries(liens.map((l) => [l.from + '>' + l.to, l.refs]));
   assert.deepEqual(refs, { 'e0>e1': 5, 'e0>e2': 1, 'e3>e4': 3 });
 });
@@ -67,6 +67,6 @@ test('imports TypeScript écrits en « .js » : la source est retrouvée, le vra
   const cibles = ['src/util.ts', 'src/dir/mod.tsx', 'src/esm.mts', 'src/com.cts', 'src/dir/index.ts', 'src/alias.ts', 'src/reel.js', 'src/reel.ts'];
   const recs = [{ n: 0, chemin: 'src/main.ts', langue: 'ts', layer: 'server', module: 'm', e: { imports } }]
     .concat(cibles.map((chemin, i) => ({ n: i + 1, chemin, langue: chemin.endsWith('.js') ? 'js' : 'ts', layer: 'server', module: 'm', e: {} })));
-  const { liens } = construireLiens({ recs, tables: [], aliasTs: [['@/', ['src/']]], maxLinks: 100 });
+  const { liens } = construireLiens({ recs, tables: [], aliasTs: [['@/', ['src/']]] });
   assert.deepEqual(liens.map((l) => cibles[Number(l.to.slice(1)) - 1]), cibles.slice(0, -1));
 });

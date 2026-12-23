@@ -254,12 +254,15 @@ reste un paquet externe, sans lien.
 ### Le plafond de 2 000 liens
 
 La visionneuse dessine un tube par lien : au-delà, elle rame.
+Le plafond se prend sur ce qui est dessiné : au-delà de 400 éléments, les fichiers sont d’abord
+regroupés en bâtiments, et ce sont les liens entre bâtiments qui comptent. Le modèle garde tous les
+liens : la fiche d’un bâtiment et « Isoler ses liens » s’appuient sur la liste entière.
 Chaque nature garde donc sa part, servie tour à tour, la plus importante d’abord (une nature pesante,
 un lien qui relie deux modules, deux couches).
 Le bilan annonce ce qui n’est pas dessiné :
 
 ```text
-2 912 liens non dessinés (plafond de 2 000). Lever le plafond : "maxLinks" dans .waferscape.json.
+814 liens entre bâtiments non dessinés (plafond de 2 000). Lever le plafond : "maxLinks" dans .waferscape.json.
 ```
 
 Un classement unique vidait d’abord la base de ses tuyaux : les liens `sql` et `fk` sont les plus
@@ -362,7 +365,7 @@ n’est pas réécrit. Avec `--no-cache`, le cache n’est ni lu ni écrit.
 Le 16/12/2026, Node 24, sur un poste de bureau récent.
 « À froid » : premier passage, sans cache. « À chaud » : plus rien n’a changé.
 
-| Projet | Fichiers | Tables | Liens dessinés | À froid | À chaud |
+| Projet | Fichiers | Tables | Liens (plafond d’alors : 2 000) | À froid | À chaud |
 |---|---|---|---|---|---|
 | waferscape (ce dépôt) | 26 | 0 | 43 | 51 ms | 4 ms |
 | express | 154 | 0 | 65 | 89 ms | 10 ms |

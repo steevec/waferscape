@@ -419,7 +419,7 @@ const noeud = (balise, ...enfants) => {
 const bouton = (action, ...enfants) => { const b = noeud('button', ...enfants); b.type = 'button'; b.className = b.dataset.action = action; return b; };
 function listeLiens(titre, liste, parId) {
   const h3 = noeud('h3', titre, liste.length ? noeud('span', String(liste.length)) : '');
-  if (!liste.length) return noeud('section', h3, noeud('p', { className: 'aucun' }, texte('No links shown.', 'Aucun lien dessiné.')));
+  if (!liste.length) return noeud('section', h3, noeud('p', { className: 'aucun' }, texte('No links to other buildings.', 'Aucun lien avec un autre bâtiment.')));
   const ul = document.createElement('ul');
   for (const g of liste) {
     const autre = parId.get(g.autre);
