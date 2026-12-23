@@ -287,3 +287,30 @@ export function cadrageProche(L) {
     position: [cx + dx * recul * Math.cos(plongee), recul * Math.sin(plongee), cz + dz * recul * Math.cos(plongee)],
   };
 }
+
+// Cadrage de la vue du départ : le wafer entier ET le sommet des bâtiments, sous la barre de recherche.
+// Jusqu'au 23/12/2026 le recul ne suivait que le rayon : sur trois vrais projets sur trois, le haut du
+// processeur central sortait de l'écran. La vue garde le recul et la cible d'origine quand tout y tient
+// (la démo) ; sinon la cible monte tant que le bord avant du wafer reste visible, puis la caméra recule.
+// `points` : coins hauts des bâtiments ; `haut` : part de l'écran prise en tête (0 à 1).
+const VERS = [0.12, 0.45, 0.89], BAS_MAX = 0.93;
+export function cadrageDepart({ points, rayon, aspect, fov, haut }) {
+  const norme = Math.hypot(...VERS), tan = Math.tan((fov * Math.PI) / 360);
+  const bord = Array.from({ length: 48 }, (_, i) => [rayon * Math.cos((i / 48) * Math.PI * 2), 0, rayon * Math.sin((i / 48) * Math.PI * 2)]);
+  let vue;
+  for (let recul = rayon * Math.max(2.62, 4.25 / aspect), i = 0; i < 80; i++, recul *= 1.03) {
+    const position = VERS.map((v) => (v / norme) * recul);
+    for (let y = -0.15; y <= 0.4; y += 0.025) {
+      vue = { position, cible: [0, y * rayon, 0], recul };
+      // Hauteur à l'écran d'un point, 0 en haut et 1 en bas ; un point derrière la caméra ne tient pas.
+      const f = vue.cible.map((c, k) => c - position[k]), n = Math.hypot(...f), [fx, fy, fz] = f.map((v) => v / n), plan = Math.hypot(fx, fz);
+      const ecran = (p) => {
+        const x = p[0] - position[0], h = p[1] - position[1], z = p[2] - position[2], loin = x * fx + h * fy + z * fz;
+        return loin > 0 ? 0.5 - (h * plan - ((x * fx + z * fz) * fy) / plan) / (loin * tan * 2) : NaN;
+      };
+      if (!bord.every((p) => ecran(p) <= BAS_MAX)) break;
+      if (points.every((p) => ecran(p) >= haut)) return vue;
+    }
+  }
+  return vue;
+}

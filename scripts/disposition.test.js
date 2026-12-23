@@ -3,7 +3,8 @@
 // même son plus gros bâtiment, à cheval sur l'avenue : 9 paires recouvrées à 24 modules, 463 à 80.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cadrageProche, layoutRadial } from '../viewer/layout.js';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { cadrageDepart, cadrageProche, layoutRadial } from '../viewer/layout.js';
 import { generateDemo } from '../demo/generate-demo.js';
 
 function rng(seed) {
@@ -145,4 +146,24 @@ test('vue rapprochée : vise un quartier bâti, le cœur derrière lui', () => {
   // Projet réduit à son cœur : un cadrage fini malgré tout.
   const seul = cadrageProche(layoutRadial({ layers: ['interface'], modules: [], links: [], elements: [petit.elements[0]] }));
   assert.ok([...seul.cible, ...seul.position].every(Number.isFinite));
+});
+
+// Avant le 23/12/2026, la vue du départ ne connaissait que le rayon du wafer : le haut du cœur était coupé.
+test('vue du départ : le sommet du cœur et le bord du wafer tiennent à l’écran', () => {
+  const rayon = 40, haut = 0.08, fov = 30;
+  for (const aspect of [16 / 9, 390 / 844, 844 / 390]) for (const sommet of [2, 20, 40, 80]) {
+    const points = [[-6, sommet, -6], [6, sommet, -6], [-6, sommet, 6], [6, sommet, 6]];
+    const { position, cible } = cadrageDepart({ points, rayon, aspect, fov, haut });
+    const camera = new PerspectiveCamera(fov, aspect, 0.5, rayon * 100);
+    camera.position.set(...position); camera.lookAt(...cible); camera.updateMatrixWorld();
+    const y = (p) => (1 - new Vector3(...p).project(camera).y) / 2, cas = `aspect ${aspect.toFixed(2)}, sommet ${sommet}`;
+    for (const p of points) assert.ok(y(p) >= haut - 1e-9, `${cas} : sommet coupé`);
+    assert.ok(y([0, 0, rayon]) <= 0.93 + 1e-9, `${cas} : bord du wafer coupé`);
+  }
+  // Une ville basse garde le recul et la cible d'origine ; une ville vide aussi.
+  for (const points of [[], [[0, 2, 0]]]) {
+    const vue = cadrageDepart({ points, rayon, aspect: 16 / 9, fov, haut });
+    assert.equal(vue.recul, rayon * 2.62);
+    assert.deepEqual(vue.cible, [0, -0.15 * rayon, 0]);
+  }
 });

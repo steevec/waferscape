@@ -18,7 +18,7 @@ import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { appliquer, memeFiltre } from './filtre.js';
 import { buildCity, garderBus } from './city.js';
-import { cadrageProche } from './layout.js';
+import { cadrageDepart, cadrageProche } from './layout.js';
 import { REPERES } from './silhouettes.js';
 import { TITANS } from './titans.js';
 import { loadParts } from './parts.js';
@@ -187,10 +187,18 @@ const coeur = new THREE.PointLight('#bfe6ff', 14, 30, 1.6); coeur.position.set(0
 scene.fog = new THREE.Fog('#1b2530', radius * 3.2, radius * 6);
 
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.5, radius * 12);
-// Inscrire la tranche entière dans le champ, même sur écran vertical.
-const reculDepart = () => radius * Math.max(2.62, 4.25 / camera.aspect);
-const recul = reculDepart();
-camera.position.set(0.12, 0.45, 0.89).setLength(recul);
+// Inscrire la tranche entière et le sommet des bâtiments dans le champ, même sur écran vertical (layout.js).
+// Une boîte par maillage : celle du bâtiment entier prêterait à toute son emprise la hauteur de son antenne.
+const sommets = [];
+for (const m of pickables) {
+  const { min, max } = new THREE.Box3().setFromObject(m);
+  for (const x of [min.x, max.x]) for (const z of [min.z, max.z]) sommets.push([x, max.y, z]);
+}
+sommets.sort((p, q) => q[1] - p[1]); // les plus hauts d'abord : un cadrage trop serré est écarté tout de suite
+const vueDepart = () => cadrageDepart({ points: sommets, rayon: radius, aspect: camera.aspect, fov: camera.fov,
+  haut: (document.getElementById('champ').getBoundingClientRect().bottom + 16) / innerHeight });
+const { position, cible, recul } = vueDepart();
+camera.position.set(...position);
 camera.far = Math.max(camera.far, recul + radius * 2);
 camera.updateProjectionMatrix();
 scene.fog.near = Math.max(scene.fog.near, recul + radius * 0.85);
@@ -198,7 +206,7 @@ scene.fog.far = scene.fog.near + radius * 3;
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
 controls.maxPolarAngle = 1.32; controls.minDistance = 6; controls.maxDistance = Math.max(radius * 5, recul);
-controls.target.set(0, -0.15 * radius, 0);
+controls.target.set(...cible);
 if (params.get('vue') === 'proche') { const c = cadrageProche(layout); camera.position.set(...c.position); controls.target.set(...c.cible); }
 controls.update();
 
@@ -628,8 +636,8 @@ addEventListener('resize', () => {
   // Téléphone tourné, fenêtre rétrécie : la vue du départ se recalcule pour que le wafer tienne toujours en
   // entier. La caméra ne suit que si elle y était encore.
   if (params.get('vue') !== 'proche') {
-    const recul = reculDepart(), auDepart = camera.position.distanceTo(depart.position) < radius * 0.01;
-    depart.position.setLength(recul);
+    const { position, cible, recul } = vueDepart(), auDepart = camera.position.distanceTo(depart.position) < radius * 0.01;
+    depart.position.set(...position); depart.cible.set(...cible);
     controls.maxDistance = Math.max(radius * 5, recul);
     camera.far = Math.max(camera.far, recul + radius * 2);
     scene.fog.near = Math.max(scene.fog.near, recul + radius * 0.85);
