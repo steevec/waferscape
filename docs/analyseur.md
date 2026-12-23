@@ -172,7 +172,12 @@ Sa hauteur suit son nombre de colonnes.
 Une table existe si un fichier du projet la **crée** (`CREATE TABLE`, dans un `.sql` ou une migration),
 l’**écrit**, la **joint**, ou si **deux fichiers au moins** la lisent.
 Un fichier de test ne fait exister aucune table : il en cite pour ses exemples.
-Une table lue par un seul fichier n’est pas dessinée ; le bilan le dit.
+Si un seul fichier la lit et qu’aucun autre critère n’est rempli, le bilan la compte parmi les tables écartées.
+
+Les noms de tables sont comparés sans tenir compte de la casse. Le nom affiché reprend la graphie
+du `CREATE TABLE` ou, à défaut, la première rencontrée.
+`DROP TABLE` conserve un lien vers une table dessinée sans compter comme lecture ni écriture.
+`TRUNCATE` compte comme une écriture.
 
 Son secteur : celui du module de même nom que son préfixe (`user` pour `user_profile`), sinon celui qui
 la cite le plus, sinon `racine`.

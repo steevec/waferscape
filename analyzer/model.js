@@ -239,8 +239,9 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   // 3. Les tables : créées par un fichier SQL ou une migration, ou citées assez pour exister.
   const tables = new Map();
   const table = (nom, r) => {
-    let t = tables.get(nom);
-    if (!t) tables.set(nom, t = { nom, fichier: r.chemin, colonnes: 0, cles: 0, fks: [], lecteurs: new Set(), ecritures: 0, jointes: 0, creee: false, parModule: {} });
+    const cle = nom.toLowerCase();
+    let t = tables.get(cle);
+    if (!t) tables.set(cle, t = { nom, fichier: r.chemin, colonnes: 0, cles: 0, fks: [], lecteurs: new Set(), ecritures: 0, jointes: 0, creee: false, parModule: {} });
     t.parModule[r.module] = (t.parModule[r.module] || 0) + 1;
     return t;
   };
@@ -248,8 +249,10 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
     // Un fichier de test crée ou cite des tables pour ses exemples : il ne fait exister aucune
     // (sans cette règle, les jeux d'essai de Waferscape lui dessinaient une table « produits »).
     if (r.kind === 'test') continue;
-    for (const [nom, colonnes, cles] of r.e.tables || []) Object.assign(table(nom, r), { creee: true, fichier: r.chemin, colonnes, cles });
+    for (const [nom, colonnes, cles] of r.e.tables || []) Object.assign(table(nom, r), { nom, creee: true, fichier: r.chemin, colonnes, cles });
     for (const [nom, lue, ecrite, jointe] of r.e.citations || []) {
+      // DROP seul reste une citation pour les liens, sans entrer dans le bilan des lectures.
+      if (!lue && !ecrite && !jointe) continue;
       if (!/^[a-z_]\w*$/i.test(nom) || MOTS_SQL.has(nom.toLowerCase())) continue;
       const t = table(nom, r);
       if (lue) t.lecteurs.add(r.chemin);
@@ -258,7 +261,7 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
     for (const [de, vers] of r.e.fks || []) table(de, r).fks.push([de, vers]);
   }
   const gardees = [...tables.values()].filter((t) => t.creee || t.ecritures || t.jointes || t.lecteurs.size >= 2);
-  const ignorees = tables.size - gardees.size;
+  const ignorees = tables.size - gardees.length;
   const nomsModules = new Map(recs.map((r) => [r.module.toLowerCase(), r.module]));
   for (const t of gardees) {
     let module = nomsModules.get(t.nom.split('_')[0].toLowerCase()) || '';

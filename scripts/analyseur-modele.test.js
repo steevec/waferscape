@@ -11,6 +11,7 @@ import test from 'node:test';
 import { analyser, ErreurDossier } from '../analyzer/analyze.js';
 import { classer, moduleDe, MODULE_RACINE } from '../analyzer/classer.js';
 import { ErreurConfig } from '../analyzer/config.js';
+import { analysePour } from '../analyzer/model.js';
 import { layoutRadial } from '../viewer/layout.js';
 
 // Écrit `arbre` (chemin relatif -> contenu) dans un dossier temporaire neuf, rendu puis effacé en fin de test.
@@ -100,6 +101,48 @@ test('projet JS : tables nées du schéma, avec leurs colonnes et leur clé étr
   assert.deepEqual(produits.features, { columns: 3, foreignKeys: 0, rows: 0 });
   assert.deepEqual(commandes.features, { columns: 2, foreignKeys: 1, rows: 0 });
   assert.ok(m.links.some((l) => l.kind === 'fk' && l.from === commandes.id && l.to === produits.id), 'clé étrangère commandes -> produits');
+});
+
+test('SQL : le schéma fixe la graphie et les liens ignorent la casse', (t) => {
+  const m = analyser(projet(t, {
+    'a.php': '<?php query("SELECT * FROM users"); query("INSERT INTO orders VALUES (1, 2)");',
+    's.sql': 'CREATE TABLE Users (id int, nom text); CREATE TABLE Orders (id int, user_id int, FOREIGN KEY (user_id) REFERENCES USERS(id));',
+  }));
+  assert.equal(m.analysis.tables, 2);
+  const commandes = table(m, 'Orders'), clients = table(m, 'Users');
+  assert.deepEqual(commandes.features, { columns: 2, foreignKeys: 1, rows: 0 });
+  assert.equal(commandes.path, 's.sql');
+  assert.deepEqual(liensDe(m, 'a.php'), ['sql:Orders', 'sql:Users']);
+  assert.ok(m.links.some((l) => l.kind === 'fk' && l.from === commandes.id && l.to === clients.id));
+});
+
+test('SQL : deux fichiers lecteurs suffisent malgré la casse, la première graphie reste', (t) => {
+  const m = analyser(projet(t, {
+    'a.sql': 'SELECT * FROM Clients;',
+    'b.sql': 'SELECT * FROM clients;',
+  }));
+  assert.equal(m.analysis.tables, 1);
+  assert.deepEqual(liensDe(m, 'a.sql'), ['sql:Clients']);
+  assert.deepEqual(liensDe(m, 'b.sql'), ['sql:Clients']);
+  assert.equal(m.analysis.limits, undefined);
+});
+
+test('SQL : le bilan signale une table lue par un seul fichier dans les deux langues', (t) => {
+  const m = analyser(projet(t, { 'a.sql': 'SELECT * FROM Clients; SELECT * FROM clients;' }));
+  assert.equal(m.analysis.tables, 0);
+  assert.deepEqual(m.analysis.limits, ['1 table lue une seule fois non dessinée.']);
+  assert.deepEqual(analysePour(m.analysis, 'en').limits, ['1 table read only once omitted.']);
+});
+
+test('SQL : DROP cite sans faire exister la table, TRUNCATE reste une écriture', (t) => {
+  const m = analyser(projet(t, {
+    'a.sql': 'DROP TABLE IF EXISTS anciens; DROP TABLE clients;',
+    'b.sql': 'DROP TABLE anciens; CREATE TABLE Clients (id int); TRUNCATE TABLE sessions;',
+  }));
+  assert.equal(table(m, 'anciens'), undefined);
+  assert.ok(table(m, 'sessions'));
+  assert.deepEqual(liensDe(m, 'a.sql'), ['sql:Clients']);
+  assert.equal(m.analysis.limits, undefined);
 });
 
 test('projet JS : liens d un fichier à l autre, par nature', (t) => {

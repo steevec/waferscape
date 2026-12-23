@@ -62,7 +62,7 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
       for (const d of r.e.def || []) if (!parDef.has(d)) parDef.set(d, r);
     }
   }
-  for (const t of tables) parTable.set(t.nom, t);
+  for (const t of tables) parTable.set(t.nom.toLowerCase(), t);
 
   // Cherche un fichier du projet : tel quel, sans casse, avec chaque extension, puis son index. Le même
   // import est cherché par des centaines de fichiers : chaque cible n'est résolue qu'une fois
@@ -250,7 +250,7 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
     if (!l) paires.set(cle, { de: a, vers: b, kind, refs: poids });
     else { l.refs += poids; if (NATURES.indexOf(kind) < NATURES.indexOf(l.kind)) l.kind = kind; }
   };
-  const sql = (r, nom) => ajouter(r, parTable.get(nom), 'sql');
+  const table = (nom) => parTable.get(nom.toLowerCase());
 
   for (const r of recs) {
     const e = r.e, dossier = dossierDe(r.chemin);
@@ -282,9 +282,9 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
         if (cible && cible.layer !== 'front') ajouter(r, cible, 'http');
       }
     }
-    for (const c of e.citations || []) sql(r, c[0]);
+    for (const c of e.citations || []) ajouter(r, table(c[0]), 'sql');
   }
-  for (const t of tables) for (const [de, vers] of t.fks || []) ajouter(parTable.get(de), parTable.get(vers), 'fk');
+  for (const t of tables) for (const [de, vers] of t.fks || []) ajouter(table(de), table(vers), 'fk');
 
   let liens = [...paires.values()], coupes = 0;
   if (liens.length > maxLinks) {

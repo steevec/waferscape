@@ -40,7 +40,8 @@ const COLONNE_AJOUTEE = /\bADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?!CONST
 const INSERT = new RegExp(`^\\s*(?:INSERT\\s+(?:IGNORE\\s+|LOW_PRIORITY\\s+|DELAYED\\s+|HIGH_PRIORITY\\s+|OVERWRITE\\s+|OR\\s+(?:IGNORE|REPLACE|UPDATE)\\s+)*INTO|REPLACE\\s+INTO|UPSERT\\s+INTO|MERGE\\s+INTO)\\s+${NOM}`, 'i');
 const UPDATE = new RegExp(`^\\s*UPDATE\\s+(?:ONLY\\s+)?(?:LOW_PRIORITY\\s+|IGNORE\\s+|OR\\s+\\w+\\s+)*${NOM}\\s*(?:(?:AS\\s+)?[A-Za-z_]\\w*\\s*)?(?:,\\s*${NOM}\\s*(?:(?:AS\\s+)?[A-Za-z_]\\w*\\s*)?)*SET\\b`, 'i');
 const DELETE = new RegExp(`^\\s*DELETE\\s+(?:LOW_PRIORITY\\s+|QUICK\\s+|IGNORE\\s+)*FROM\\s+${NOM}`, 'i');
-const VIDE = new RegExp(`^\\s*(?:TRUNCATE\\s+(?:TABLE\\s+)?|DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?|RENAME\\s+TABLE\\s+TO\\s+|LOCK\\s+TABLES?\\s+)${NOM}`, 'i');
+const VIDE = new RegExp(`^\\s*(?:TRUNCATE\\s+(?:TABLE\\s+)?|RENAME\\s+TABLE\\s+TO\\s+|LOCK\\s+TABLES?\\s+)${NOM}`, 'i');
+const DROP = new RegExp(`^\\s*DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?${NOM}`, 'i');
 const INDEX = new RegExp(`^\\s*CREATE\\s+(?:UNIQUE\\s+|FULLTEXT\\s+|SPATIAL\\s+|CLUSTERED\\s+|NONCLUSTERED\\s+)?INDEX\\s+(?:CONCURRENTLY\\s+)?(?:IF\\s+NOT\\s+EXISTS\\s+)?\\S+?\\s+ON\\s+(?:ONLY\\s+)?${NOM}`, 'i');
 const LECTURE = new RegExp(`\\b(FROM|JOIN)\\s+${NOM}`, 'gi');
 const SUITE = /^\s*(?:(?:as\s+)?[\w$]+\s*)?,\s*([^\s,;()]{2,64})/i;
@@ -158,6 +159,11 @@ function traiter(s, r) {
       if (SELECT.test(s)) lectures(s, r);
       r.instructions++;
     }
+    return;
+  }
+  m = DROP.exec(s);
+  if (m) {
+    if (citer(r, m[1], false, false, false)) r.instructions++;
     return;
   }
   m = INDEX.exec(s);
