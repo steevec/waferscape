@@ -186,15 +186,17 @@ export function buildCity(model, M) {
   for (const p of L.placed) {
     // La caméra par défaut (main.js, direction 0,12 / 0,89) voit la face +x des bâtiments du devant et
     // la face −x de ceux du fond : la cour et les voyants passent du côté vu.
-    const g = buildElement(M, p.e, p.s, p.x * 0.134 + p.z * 0.991 >= 0 ? 1 : -1, true);
+    const g = buildElement(M, p.e, p.s, p.x * 0.134 + p.z * 0.991 >= 0 ? 1 : -1, true, p.titan);
     g.position.set(p.x, 0.46, p.z); g.rotation.y = p.theta;
     // Un bâtiment regroupé (regroupement.js) monte avec le nombre de fichiers qu'il porte : ×1,4 à 4,
     // plafonné à ×1,8 dès 16 — un gros module se voit de loin. Le plafond était ×3 : les disques et les
     // tours rondes devenaient des aiguilles qui masquaient leurs voisins (kanboard, 23/12/2026).
-    if (Array.isArray(p.e.membres) && p.e.membres.length > 1) g.scale.y = Math.min(1.8, 1 + Math.log2(p.e.membres.length) * 0.2);
+    // Un titan garde ses proportions : sa parcelle dit déjà sa taille, et ses anneaux doivent rester ronds.
+    if (!p.titan && Array.isArray(p.e.membres) && p.e.membres.length > 1) g.scale.y = Math.min(1.8, 1 + Math.log2(p.e.membres.length) * 0.2);
     g.updateMatrix();
     poseur.ajouter(g, p.e);
-    city.add(g); pickables.push(...g.children);
+    city.add(g); pickables.push(...g.children.filter((o) => o.isMesh));
+    for (const ro of g.userData.rotors || []) { rotors.push(ro); pickables.push(...ro.obj.children); }
     pos.set(p.e.id, p);
   }
   const annexes = poseur.finir();

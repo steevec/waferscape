@@ -15,21 +15,21 @@ import { ACCENT } from './materials.js';
 import { seeded } from './primitives.js';
 import { texte } from './langue.js';
 
-const entre = (v, a, b) => Math.min(b, Math.max(a, v));
-const TAU = Math.PI * 2;
+export const entre = (v, a, b) => Math.min(b, Math.max(a, v));
+export const TAU = Math.PI * 2;
 // Hauteur selon les lignes : même courbe que les bâtiments d'origine.
 const haut = (e, bas, max, pas = 0.11) => Math.min(max, bas + Math.sqrt(e.lines) * pas);
 // Nombre de pièces répétées : une par paquet de `par` occurrences de la mesure.
-const nombre = (v, defaut, par, min, max) => entre(Math.round((v || defaut) / par), min, max);
-const couleur = (e) => ACCENT[e.kind] || '#ffffff';
+export const nombre = (v, defaut, par, min, max) => entre(Math.round((v || defaut) / par), min, max);
+export const couleur = (e) => ACCENT[e.kind] || '#ffffff';
 
 // Prisme à pans coupés (hexagone, octogone), arêtes chanfreinées en haut.
-function prisme(b, mat, R, h, x, y, z, pans = 6) {
+export function prisme(b, mat, R, h, x, y, z, pans = 6) {
   const c = Math.min(0.1, R * 0.12, h * 0.3);
   return b.lathe(mat, [[0, 0], [R, 0], [R, h - c], [R - c, h], [0, h]], x, y, z, pans);
 }
 // Cylindre couché, (x, y, z) = centre.
-function couche(b, mat, R, L, x, y, z, axe = 'x', seg = 20) {
+export function couche(b, mat, R, L, x, y, z, axe = 'x', seg = 20) {
   return b.add(mat, new THREE.CylinderGeometry(R, R, L, seg), x, y, z, axe === 'z' ? Math.PI / 2 : 0, 0, axe === 'x' ? Math.PI / 2 : 0);
 }
 const socleBlanc = (b, M, a, s, h = 0.24) => {

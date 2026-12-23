@@ -18,6 +18,7 @@ import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { buildCity } from './city.js';
 import { REPERES } from './silhouettes.js';
+import { TITANS } from './titans.js';
 import { loadParts } from './parts.js';
 import { profile } from './variants.js';
 
@@ -204,6 +205,7 @@ pipeline.outputNode = image;
 
 // Légende : la lumière dit le genre (noms dans fiche.js, partagés avec la fiche). Seuls les genres
 // présents y figurent, avec leur nombre ; un clic isole les bâtiments de ce genre (filtrerGenre).
+const titans = new Set(layout.placed.filter((p) => p.titan).map((p) => p.e.id)), genresTitans = new Set(layout.placed.filter((p) => p.titan).map((p) => p.e.kind));
 const effectifs = new Map();
 for (const e of model.elements) effectifs.set(e.kind, (effectifs.get(e.kind) || 0) + (e.membres?.length || 1));
 const legende = document.getElementById('legende'), genres = document.getElementById('genres');
@@ -217,6 +219,7 @@ for (const [genre, nom] of Object.entries(NOMS)) {
     const [, seuil, , description] = REPERES[genre];
     b.title = description + ' ≥ ' + seuil + (model.elements.some((e) => e.kind === genre && e.membres) ? texte(' (average per file)', ' (moyenne par fichier)') : '');
   }
+  if (genresTitans.has(genre)) b.title += (b.title ? '\n' : '') + TITANS[genre][1] + texte(' · largest of its kind', ' · le plus gros de son genre');
   b.append(trait, libelle, nombre); genres.append(b);
 }
 const aideLegende = document.createElement('p'); aideLegende.className = 'aide';
@@ -253,7 +256,7 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   const nom = document.createElement('b'); nom.textContent = e.name || e.id || e.kind;
   const aide = document.createElement('small'); aide.textContent = texte('Click for details', 'Clic : sa fiche');
   info.replaceChildren(nom, `${e.membres ? e.membres.length + (e.kind === 'table' ? ' tables · ' : texte(' files · ', ' fichiers · ')) : ''}${NOMS[e.kind] || e.kind} · ${e.lines} ${e.kind === 'table' ? texte('columns', 'colonnes') : texte('lines', 'lignes')} · ${texte('complexity', 'complexité')} ${pourcentage(e.complexity)}`);
-  const { detail } = profile(e);
+  const detail = titans.has(e.id) ? TITANS[e.kind][1] + texte(' · largest of its kind', ' · le plus gros de son genre') : profile(e).detail;
   info.append(document.createElement('br'), detail || aide);
   if (detail) info.append(document.createElement('br'), aide);
   // Affichée d'abord : sa taille ne se mesure qu'une fois rendue.

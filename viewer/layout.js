@@ -34,6 +34,22 @@ export function footprint(e) {
   return Math.min(6.5, 1.6 + Math.sqrt(e.lines) * 0.13);
 }
 
+// Titans : le plus gros élément de chaque genre reçoit une parcelle agrandie et l'architecture d'un
+// composant d'ordinateur du futur (titans.js). Il en faut au moins quatre de ce genre : sur moins, « le
+// plus gros » ne dit rien. À égalité de taille, le plus de lignes en base, puis l'identifiant.
+export const GENRES_TITANS = ['class', 'functions', 'routes', 'model', 'test', 'table', 'page', 'component', 'style'];
+const TITAN_MIN = 4, TITAN_COTE = [7, 14];
+export function elireTitans(elements) {
+  const titans = new Set();
+  for (const genre of GENRES_TITANS) {
+    const lot = elements.filter((e) => e.kind === genre);
+    if (lot.length < TITAN_MIN) continue;
+    titans.add(lot.reduce((a, b) => ((b.lines - a.lines || (b.features.rows || 0) - (a.features.rows || 0) || (b.id < a.id ? 1 : -1)) > 0 ? b : a)));
+  }
+  return titans;
+}
+const coteTitan = (e) => Math.min(TITAN_COTE[1], Math.max(TITAN_COTE[0], footprint(e) * 1.2));
+
 // Une fois le disque choisi, partager la profondeur libre entre les rangées du quartier.
 // Le bord intérieur donne la largeur d'arc la plus courte. Au bord extérieur, c'est le
 // coin du carré qui doit tenir : hypot(r + côté, côté / 2) <= limite.
@@ -48,8 +64,9 @@ function remplirQuartier(rangees, g, sec, avenue, pad) {
     const largeur = (sec.t1 - sec.t0) * r - avenue;
     const somme = ligne.reduce((a, p) => a + p.s, 0);
     // Garder les différences de taille visibles, même sur une plaque presque vide.
-    const zoom = Math.min(1.7, (largeur - ligne.length * pad) / somme);
-    for (const p of ligne) p.s = Math.min(coteMax, p.s * zoom, p.e.membres ? PLAFOND_GROUPE : Infinity);
+    // ×2 au plus (1,7 avant les titans, dont la parcelle approfondit l'anneau pour tous ses quartiers).
+    const zoom = Math.min(2, (largeur - ligne.length * pad) / somme);
+    for (const p of ligne) p.s = Math.min(coteMax, p.s * zoom, p.titan ? TITAN_COTE[1] : p.e.membres ? PLAFOND_GROUPE : Infinity);
     const libre = largeur - ligne.reduce((a, p) => a + p.s, 0);
     const pas = libre / ligne.length;
     let u = (avenue + pas) / 2;
@@ -71,7 +88,8 @@ export function layoutRadial(model) {
   // Cœur : la première interface ; les suivantes ont leur anneau, juste autour du cœur.
   const core = elements.find((e) => e.layer === 'interface');
   const ROAD = 3.6, AVENUE = 2.4, PAD = 0.7;
-  const items = elements.filter((e) => e !== core).map((e) => ({ e, s: footprint(e) }));
+  const titans = elireTitans(elements.filter((e) => e !== core));
+  const items = elements.filter((e) => e !== core).map((e) => ({ e, s: titans.has(e) ? coteTitan(e) : footprint(e) }));
   // Tout module porté par un élément a son secteur, même absent de `modules`.
   const modules = [...new Set([...(Array.isArray(model.modules) ? model.modules : []), ...items.map((it) => it.e.module)])];
 
@@ -172,7 +190,7 @@ export function layoutRadial(model) {
           const w = it.s + PAD;
           if (u + w > largeur(r) && rangee.length) poser();
           if (w > largeur(r) + 1e-9) debords++;
-          const p = { e: it.e, s: it.s };
+          const p = { e: it.e, s: it.s, titan: titans.has(it.e) };
           rangee.push(p); placed.push(p); u += w; hauteurRangee = Math.max(hauteurRangee, it.s);
         }
         if (rangee.length) poser();

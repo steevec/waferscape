@@ -13,6 +13,8 @@ import { profile } from './variants.js';
 import { completer } from './layout.js';
 import { Builder, seeded } from './primitives.js';
 import { choisirSilhouette, gardePiece } from './silhouettes.js';
+import { TITANS } from './titans.js';
+import { processeur } from './processeur.js';
 import { TYPES, annexesDe, developper, placeCour } from './annexes.js';
 
 export { Builder, seeded } from './primitives.js';
@@ -313,6 +315,15 @@ export function substrate(b, M, x, y, z, t, r, k = 1) {
 // rapport de la démo) : 40 unités cachées pour peu de gain. D'où 6.
 const R_DEMO = 17.5, HAUTEUR_MAX = 6;
 
+// Pièce animée : posée à part dans le groupe, tournée à chaque image par main.js autour de son axe `ax`.
+// Carte d'ombre figée au premier rendu (main.js) : une pièce qui tourne n'y projette rien.
+function monterRotor(groupe, g, e, ax, v, x, y, z) {
+  const obj = g.build(e); obj.position.set(x, y, z);
+  obj.traverse((m) => { if (m.isMesh) m.castShadow = false; });
+  groupe.add(obj);
+  return { obj, ax, v };
+}
+
 export function buildCore(M, e, R) {
   e = completer(e); // appels directs (hors disposition) : un élément incomplet reste constructible
   const b = new Builder(), r = seeded(e.id), a = ACCENT.entry, c = e.complexity;
@@ -388,15 +399,15 @@ export function buildCore(M, e, R) {
   b.cyl(M.ceramic(a, 2), 0.25, 0.35, 0.4 * H, 0, sol + 0.1 + R * 0.21, 0, 16);
   b.cyl(M.metal(), 0.05, 0.12, (2.2 + c * 2) * H, 0, sol + 0.5 + R * 0.21, 0, 10);
   b.sphere(M.light(a, 1.5), 0.12, 0, sol + 0.5 + (2.2 + c * 2) * H + R * 0.21, 0);
+  const tournants = [];
+  processeur(b, M, a, R, sol, centre, (ax, v, y) => { const g = new Builder(); tournants.push({ g, ax, v, y }); return g; });
   const groupe = b.build(e);
-  const rotors = [];
+  const rotors = tournants.map(({ g, ax, v, y }) => monterRotor(groupe, g, e, ax, v, 0, y, 0));
   for (const [rad, ax, v] of [[R * 0.15, 'x', 0.6], [R * 0.12, 'z', -0.9], [R * 0.17, 'y', 0.25]]) {
     const g = new Builder();
     g.add(M.metal(), new THREE.TorusGeometry(rad, 0.06, 8, 64), 0, 0, 0, Math.PI / 2, 0, 0);
     g.add(M.light(a, 0.7), new THREE.TorusGeometry(rad, 0.02, 6, 64), 0, 0.07, 0, Math.PI / 2, 0, 0);
-    const o = g.build(e); o.position.set(0, centre, 0);
-    // Carte d'ombre figée au premier rendu (main.js) : une pièce qui tourne n'y projette rien.
-    o.traverse((m) => { if (m.isMesh) m.castShadow = false; }); groupe.add(o); rotors.push({ obj: o, ax, v });
+    rotors.push(monterRotor(groupe, g, e, ax, v, 0, centre, 0));
   }
   groupe.userData.rotors = rotors;
   return groupe;
@@ -534,11 +545,14 @@ function poseToit(carte, a, { P, cx, H, ky, cote }, rt, poses) {
 
 // varier : une partie des bâtiments laisse sa pièce 3D pour une silhouette (gardePiece, silhouettes.js),
 // pour qu'un quartier ne répète pas la même pièce. La ville le demande ; un appel direct garde la pièce.
-export function buildElement(M, e, size, cote = 1, varier = false) {
+// titan : le bâtiment prend l'architecture monumentale de son genre (titans.js) ; ses pièces animées
+// sont rendues dans groupe.userData.rotors.
+export function buildElement(M, e, size, cote = 1, varier = false, titan = false) {
   e = completer(e); // appels directs (hors disposition) : un élément incomplet reste constructible
   const b = new Builder(), r = seeded(e.id), ra = seeded(e.id + ':annexes');
   const { key, base } = profile(e);
-  const part = varier && !gardePiece(e) ? undefined : M.parts?.get(key) || M.parts?.get(base);
+  const monument = titan ? TITANS[e.kind]?.[0] : null;
+  const part = monument || (varier && !gardePiece(e)) ? undefined : M.parts?.get(key) || M.parts?.get(base);
   // 7 au plus dans la cour, 4 au plus sur le toit.
   const demande = annexesDe(e);
   const cour = developper(demande.filter((a) => a.lieu === 'cour')).slice(0, 7);
@@ -549,7 +563,7 @@ export function buildElement(M, e, size, cote = 1, varier = false) {
   // milieu de la puce, sur chaque page qui appelle le réseau, et une climatiseuse y allait aussi une
   // fois sur deux (vérification du 17/12/2026). Ça tient toujours : une page réclame 3 capteurs et 4
   // annexes de toit au plus, pour 7 places en cour.
-  if ((!part && e.kind === 'component') || e.kind === 'page') {
+  if (!monument && ((!part && e.kind === 'component') || e.kind === 'page')) {
     for (const a of toit) if (cour.length < 7) cour.push(a);
     toit.length = 0;
   }
@@ -612,7 +626,7 @@ export function buildElement(M, e, size, cote = 1, varier = false) {
   // de toit descendent dans la cour.
   const niveau = niveauDe(e.complexity);
   const Me = { ...M, ceramic: (t) => M.ceramic(t, t ? niveau : 1), toit: [...toit], sens: cote, poses: [] };
-  const dessiner = choisirSilhouette(e);
+  const dessiner = monument || choisirSilhouette(e), tournants = [];
   let taille = size;
   if (cour.length) {
     reserver();
@@ -623,10 +637,12 @@ export function buildElement(M, e, size, cote = 1, varier = false) {
     taille = P / (e.kind === 'routes' && !dessiner ? 1.45 : 1.12);
   }
   if (dessiner) {
-    dessiner(b, Me, e, taille, r, {
+    const outils = {
       toit: (n, w, d, pose) => roofModules(b, Me, r, n, w, d, pose, ACCENT[e.kind] || '#ffffff'),
       contacts: (y) => contacts(b, Me, e, taille * 1.1, cote, y),
-    });
+      rotor: (ax, v, x, y, z) => { const g = new Builder(); tournants.push({ g, ax, v, x: cx + x, y: H + y, z }); return g; },
+    };
+    if (monument) monument(b, Me, e, taille, outils); else dessiner(b, Me, e, taille, r, outils);
   } else (PAR_GENRE[e.kind] || tower)(b, Me, e, taille, r);
   // Ce que les toits du bâtiment ont reçu (roofModules), puis ce qui n'a pas tenu et descend dans la cour.
   for (const p of Me.poses) attentes.push(p);
@@ -634,5 +650,6 @@ export function buildElement(M, e, size, cote = 1, varier = false) {
   for (const a of cour) poserCour(a);
   const group = b.build(e);
   if (attentes.length) group.userData.annexes = attentes;
+  if (tournants.length) group.userData.rotors = tournants.map(({ g, ax, v, x, y, z }) => monterRotor(group, g, e, ax, v, x, y, z));
   return group;
 }
