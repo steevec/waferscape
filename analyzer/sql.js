@@ -90,13 +90,14 @@ function citer(r, brut, lecture, ecriture, jointure) {
   return true;
 }
 
-// Dans une requête WITH, suivre aussi les parenthèses, sauf celles des chaînes et identifiants.
-const AVEC_ALIAS = new RegExp(LECTURE.source + /|\bWITH\b|[()]|'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|`[^`]*`|\[[^\]]*\]/.source, 'gi');
+// WITH et UPDATE : suivre les parenthèses hors chaînes et ignorer la comparaison IS DISTINCT FROM.
+const DETAIL = new RegExp(LECTURE.source + /|\bIS\s+(?:NOT\s+)?DISTINCT\s+FROM\b|\b(?:WITH|SELECT)\b|[()]|'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|`[^`]*`|\[[^\]]*\]/.source, 'gi');
 const DEFINITION = /\s*[`"\[]?([\w$]+)[`"\]]?\s*(?:\([^()]*\)\s*)?AS(?:\s+(?:NOT\s+)?MATERIALIZED)?\s*\(/iy;
 
 // « FROM a, b JOIN c » : chaque table lue est citée ; un JOIN seul vaut preuve d'existence.
-function lectures(s, r) {
-  const re = /\bWITH\b/i.test(s) ? AVEC_ALIAS : LECTURE;
+function lectures(s, r, update = false) {
+  const re = update || /\bWITH\b/i.test(s) ? DETAIL : LECTURE;
+  const avecDefinitions = /^\s*WITH\b/i.test(s);
   // Chaque niveau ne retire à sa fermeture que les alias qu'il a rendus visibles.
   const alias = new Set(), pile = [{ noms: [] }];
   function ajouter(nom) {
@@ -123,10 +124,13 @@ function lectures(s, r) {
   re.lastIndex = 0;
   while ((m = re.exec(s))) {
     if (m[1]) {
+      // EXTRACT(YEAR FROM date_achat) ne fournit pas de table à UPDATE.
+      if (pile.at(-1).expression && m[1].toUpperCase() === 'FROM') continue;
       lire(m[2], m[1].toUpperCase() === 'JOIN');
       let pos = re.lastIndex, suite;
       while ((suite = SUITE.exec(s.slice(pos, pos + 80)))) { lire(suite[1], false); pos += suite[0].length; }
-    } else if (m[0] === '(') pile.push({ noms: [] });
+    } else if (m[0] === '(') pile.push({ noms: [], expression: update });
+    else if (m[0].length === 6 && m[0].toUpperCase() === 'SELECT') pile.at(-1).expression = false;
     else if (m[0] === ')' && pile.length > 1) {
       const portee = pile.pop();
       for (const nom of portee.noms) alias.delete(nom);
@@ -134,6 +138,14 @@ function lectures(s, r) {
         ajouter(portee.nom);
         const suite = /^\s*,/.exec(s.slice(re.lastIndex));
         if (suite) definition(re.lastIndex + suite[0].length, portee.recursive);
+        else if (avecDefinitions && pile.length === 1) {
+          // La dernière définition de premier niveau précède le verbe principal.
+          const corps = s.slice(re.lastIndex);
+          const modification = UPDATE.exec(corps);
+          update = !!modification;
+          const cible = modification || INSERT.exec(corps) || DELETE.exec(corps);
+          if (cible && citer(r, cible[1], true, true, false)) n++;
+        }
       }
     } else if (m[0].length === 4 && m[0].toUpperCase() === 'WITH') {
       const rec = /^\s+RECURSIVE\b/i.exec(s.slice(re.lastIndex));
@@ -197,7 +209,7 @@ function traiter(s, r) {
     if (nomTable(m[1])) {
       // Écrire une table, c'est aussi la lire.
       citer(r, m[1], true, true, false);
-      if (SELECT.test(s)) lectures(s, r);
+      if (re === UPDATE || SELECT.test(s)) lectures(s, r, re === UPDATE);
       r.instructions++;
     }
     return;

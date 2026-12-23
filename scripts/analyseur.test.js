@@ -80,6 +80,39 @@ SELECT p.id FROM posts p, tags t WHERE p.a = t.a;
   assert.equal(r.instructions, 8);
 });
 
+test('SQL : WITH conserve la cible de chaque écriture et compte une seule instruction', () => {
+  for (const suite of [
+    'UPDATE orders SET paid=true WHERE uid IN (SELECT id FROM tmp)',
+    'INSERT INTO orders SELECT * FROM tmp',
+    'DELETE FROM orders WHERE uid IN (SELECT id FROM tmp)',
+  ]) {
+    const r = extraire('sql', 'WITH tmp AS (SELECT id FROM users) ' + suite);
+    assert.deepEqual(r.citations, [['users', 1, 0, 0], ['orders', 1, 1, 0]], suite);
+    assert.equal(r.instructions, 1);
+  }
+});
+
+test('SQL : UPDATE FROM lit sa source sans SELECT et ignore les chaînes et expressions', () => {
+  const r = extraire('sql', 'UPDATE orders SET paid=true FROM users WHERE orders.uid=users.id');
+  assert.deepEqual(r.citations, [['orders', 1, 1, 0], ['users', 1, 0, 0]]);
+  assert.equal(r.instructions, 1);
+  const simple = releverSql("UPDATE orders SET note='FROM fantome', an=EXTRACT(YEAR FROM date_achat) WHERE prix IS DISTINCT FROM ancien");
+  assert.deepEqual(simple.citations, [['orders', 1, 1, 0]]);
+  assert.equal(simple.instructions, 1);
+});
+
+test('SQL : après WITH RECURSIVE, seul le verbe principal détermine la cible', () => {
+  const r = releverSql(`WITH RECURSIVE tmp(id) AS (
+    SELECT id FROM users UNION ALL SELECT id FROM tmp
+  ), actifs AS (SELECT ') DELETE FROM fantome' FROM tmp)
+  UPDATE orders SET an=EXTRACT(YEAR FROM date_achat) FROM actifs JOIN ventes ON ventes.id=actifs.id`);
+  assert.deepEqual(r.citations, [['users', 1, 0, 0], ['orders', 1, 1, 0], ['ventes', 1, 0, 1]]);
+  assert.equal(r.instructions, 1);
+  const seul = releverSql('WITH tmp AS (SELECT 1) INSERT INTO orders SELECT * FROM tmp');
+  assert.deepEqual(seul.citations, [['orders', 1, 1, 0]]);
+  assert.equal(seul.instructions, 1);
+});
+
 test('SQL : la ville garde les tables physiques et écarte les alias de WITH', (t) => {
   const sql = 'WITH actifs AS (SELECT id FROM clients) SELECT * FROM ventes JOIN actifs ON actifs.id=ventes.client_id;';
   assert.deepEqual(extraire('sql', sql).citations, [['clients', 1, 0, 0], ['ventes', 1, 0, 0]]);
