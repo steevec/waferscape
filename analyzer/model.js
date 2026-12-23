@@ -191,6 +191,25 @@ function messagesDe(cible, { fichiers, coupes, plafond, ignorees, compteurs, lim
   return messages;
 }
 
+// Deux modules égaux à la casse près n'en font qu'un : l'étiquette du secteur est en capitales, ils s'y
+// liraient pareil (kanboard, 23/12/2026 : classes dans Analytic, gabarits dans analytic). La graphie
+// gardée est celle d'une règle de .waferscape.json, sinon la plus fréquente ; « racine » reste tel quel,
+// c'est aussi le secteur des tables sans module.
+function unirModules(recs) {
+  const parCle = new Map();
+  for (const r of recs) {
+    const cle = r.module.toLowerCase();
+    if (!parCle.has(cle)) parCle.set(cle, new Map());
+    const graphies = parCle.get(cle), g = graphies.get(r.module) || { fichiers: 0, impose: false };
+    g.fichiers++;
+    g.impose ||= r.moduleImpose;
+    graphies.set(r.module, g);
+  }
+  const retenue = new Map([...parCle].map(([cle, graphies]) => [cle, cle === MODULE_RACINE ? MODULE_RACINE
+    : [...graphies].sort(([a, x], [b, y]) => y.impose - x.impose || y.fichiers - x.fichiers || (a < b ? -1 : 1))[0][0]]));
+  for (const r of recs) { r.module = retenue.get(r.module.toLowerCase()); delete r.moduleImpose; }
+}
+
 // fichiers : ceux de lister() ; extraits : Map chemin -> relevé (un fichier sans relevé est vide ou
 // binaire) ; config : celui de lireConfig(). Rend le modèle complet, `project.key` et `analysis` compris.
 export function construireModele({ racine, fichiers, extraits, config, compteurs = {}, meta = {}, limites = {} }) {
@@ -209,9 +228,11 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
     }
     if (r.kind === 'table') r.kind = 'model';
     if (pris.layer) r.hesite = false;
+    r.moduleImpose = !!pris.module;
     recs.push(r);
   }
   recs.sort((a, b) => (a.chemin < b.chemin ? -1 : 1));
+  unirModules(recs);
   // Un JavaScript sans indice (ni dossier parlant, ni import qui tranche) suit la majorité de son module.
   const voix = new Map();
   for (const r of recs) if (!r.hesite && (r.layer === 'front' || r.layer === 'server')) voix.set(r.module, (voix.get(r.module) || 0) + (r.layer === 'server' ? 1 : -1));

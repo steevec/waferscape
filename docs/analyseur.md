@@ -160,6 +160,10 @@ ses sous-dossiers, une langue chacun, ne font pas un secteur par langue.
 
 Sans aucun dossier parlant, le fichier appartient au module `racine`.
 
+Deux noms égaux à la casse près (`Analytic` et `analytic`) forment **un seul module** : l’étiquette du
+secteur est en capitales, ils s’y liraient pareil. Le nom gardé est celui d’une règle de
+`.waferscape.json`, sinon celui qui compte le plus de fichiers.
+
 `src/auth/Login.vue` → `auth` ; `packages/compiler-core/src/parser.ts` → `compiler-core` ;
 `app/Domain/Billing/Invoice.php` → `Domain` ;
 `lib/util.js` et `app/Http/Controllers/UserController.php` → `racine` (il ne reste que des dossiers

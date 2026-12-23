@@ -92,6 +92,30 @@ test('projet JS : modules, le premier dossier qui dit à quoi sert le fichier ; 
   assert.ok(m.modules.includes('noyau'), 'module connu de la visionneuse');
 });
 
+test('modules égaux à la casse près : un seul secteur, sous la graphie d une règle, sinon la plus fréquente', (t) => {
+  // Dossiers parents différents : Windows ne distingue pas deux dossiers voisins par la casse.
+  const arbre = {
+    'app/Analytic/A.php': '<?php class A {}\n',
+    'lib/analytic/b.php': '<?php echo 1;\n',
+    'lib/analytic/c.php': '<?php echo 2;\n',
+    'app/Racine/D.php': '<?php class D {}\n',
+    'app/Racine/E.php': '<?php class E {}\n',
+    'index.php': '<?php echo 3;\n',
+  };
+  const m = analyser(projet(t, arbre));
+  assert.deepEqual([...m.modules].sort(), ['analytic', MODULE_RACINE]);
+  assert.equal(element(m, 'app/Analytic/A.php').module, 'analytic');
+  assert.equal(element(m, 'app/Racine/D.php').module, MODULE_RACINE);
+
+  const regle = JSON.stringify({ rules: [{ path: 'app/Analytic/**', module: 'ANAlytic' }] });
+  const n = analyser(projet(t, { ...arbre, '.waferscape.json': regle }));
+  assert.deepEqual([...n.modules].sort(), ['ANAlytic', MODULE_RACINE]);
+
+  // À égalité, l'ordre des graphies tranche : le résultat ne dépend pas du parcours.
+  const { 'lib/analytic/c.php': _, ...egal } = arbre;
+  assert.ok(analyser(projet(t, egal)).modules.includes('Analytic'));
+});
+
 test('projet JS : tables nées du schéma, avec leurs colonnes et leur clé étrangère', (t) => {
   const m = analyser(projet(t, BOUTIQUE));
   const produits = table(m, 'produits'), commandes = table(m, 'commandes');
