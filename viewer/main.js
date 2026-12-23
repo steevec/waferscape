@@ -26,6 +26,8 @@ import { profile } from './variants.js';
 const params = new URLSearchParams(location.search);
 const LOW = params.get('q') === 'low';
 const host = document.getElementById('scene');
+// Pointeur principal au doigt, et téléphone tenu droit (même seuil que index.html : la fiche est alors en bas).
+const TACTILE = matchMedia('(pointer: coarse)').matches, ETROIT = matchMedia('(max-width: 760px)');
 
 // Un démarrage impossible dit sa cause : ce message s'affiche dans l'écran de chargement
 // (la garde de index.html), au lieu de laisser « WAFERSCAPE » figé avec l'erreur en console.
@@ -185,7 +187,8 @@ scene.fog = new THREE.Fog('#1b2530', radius * 3.2, radius * 6);
 
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.5, radius * 12);
 // Inscrire la tranche entière dans le champ, même sur écran vertical.
-const recul = radius * Math.max(2.62, 4.25 / camera.aspect);
+const reculDepart = () => radius * Math.max(2.62, 4.25 / camera.aspect);
+const recul = reculDepart();
 camera.position.set(0.12, 0.45, 0.89).setLength(recul);
 camera.far = Math.max(camera.far, recul + radius * 2);
 camera.updateProjectionMatrix();
@@ -240,7 +243,9 @@ for (const [genre, nom] of Object.entries(NOMS)) {
   b.append(trait, libelle, nombre); genres.append(b);
 }
 const aideLegende = document.createElement('p'); aideLegende.className = 'aide';
-aideLegende.textContent = texte('Click a kind or a module name to isolate it. Drag to rotate, right-drag to pan, scroll to zoom, click a building for details.', 'Clique sur un genre ou un nom de module pour l’isoler. Glisser : tourner ; clic droit : déplacer ; molette : zoomer ; clic sur un bâtiment : sa fiche.');
+aideLegende.textContent = TACTILE
+  ? texte('Tap a kind or a module name to isolate it. Drag to rotate, drag with two fingers to pan, pinch to zoom, tap a building for details.', 'Touche un genre ou un nom de module pour l’isoler. Glisser : tourner ; glisser à deux doigts : déplacer ; pincer : zoomer ; toucher un bâtiment : sa fiche.')
+  : texte('Click a kind or a module name to isolate it. Drag to rotate, right-drag to pan, scroll to zoom, click a building for details.', 'Clique sur un genre ou un nom de module pour l’isoler. Glisser : tourner ; clic droit : déplacer ; molette : zoomer ; clic sur un bâtiment : sa fiche.');
 genres.append(aideLegende);
 legende.open = innerWidth >= 1100 && innerHeight >= 640;
 document.getElementById('symboles').innerHTML = `<div style="margin-top:8px;font-weight:600">${texte('Links between modules (up to 8 bars)', 'Liens entre modules (8 barres max.)')}</div><div><i style="background:#39bcff"></i>${texte('Incoming', 'Entrants')}</div><div><i style="background:#ff9c34"></i>${texte('Outgoing', 'Sortants')}</div>`
@@ -267,6 +272,7 @@ function vise(clientX, clientY) {
   return h ? viseur(h) : null;
 }
 renderer.domElement.addEventListener('pointermove', (ev) => {
+  if (ev.pointerType === 'touch') return; // le doigt ne survole pas : il tourne la vue
   const e = vise(ev.clientX, ev.clientY);
   if (!e) { masquerInfo(); return; }
   // Construite nœud par nœud : le nom vient du projet analysé et ne doit jamais être lu comme du HTML.
@@ -370,15 +376,25 @@ function marquerFiltre() {
   if (isoler) presser(isoler, 'liens', selection.id);
 }
 genres.addEventListener('click', (ev) => { const b = ev.target.closest('.genre'); if (b) filtrer({ type: 'genre', valeur: b.dataset.genre }); });
+// Au doigt, un geste peut commencer sur un nom, qui couvre une bonne part d'un petit écran : l'appui passe
+// au canevas, qui tourne ou zoome ; un simple toucher revient au nom (nomTouche, lu au relâchement).
+let nomTouche = null, relais = -Infinity;
 // Noms des modules (city.js) : un clic, ou Entrée au clavier, isole le module et cadre son secteur.
 for (const { div } of etiquettes.items) {
   div.title = texte('Isolate this module', 'Isoler ce module'); div.setAttribute('aria-pressed', 'false');
-  div.addEventListener('click', () => {
+  div.addEventListener('click', (ev) => {
+    if (ev.isTrusted && performance.now() - relais < 500) return; // toucher déjà traité ci-dessous
     filtrer({ type: 'module', valeur: div.textContent });
     if (filtre) cadrerModule(div.textContent);
   });
   // La molette continue de zoomer quand le curseur passe sur un nom.
   div.addEventListener('wheel', (ev) => { ev.preventDefault(); renderer.domElement.dispatchEvent(new WheelEvent('wheel', ev)); }, { passive: false });
+  div.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType !== 'touch') return;
+    nomTouche = div;
+    renderer.domElement.dispatchEvent(new PointerEvent('pointerdown', ev));
+    nomTouche = null;
+  });
 }
 
 // Fiche de l'élément sélectionné (contenu calculé dans fiche.js). Tout est posé nœud par nœud :
@@ -463,6 +479,21 @@ function cadrer(e = selection) {
   if (!groupe) return;
   boite.setFromObject(groupe);
   cadrerBoite(4.1);
+  degager(e);
+}
+// Fiche en bas d'écran (téléphone) : la vue glisse pour poser le bâtiment au milieu de ce qui reste visible,
+// entre la barre du haut et la fiche. Ni l'angle ni le zoom ne changent.
+const BARRE = 106;
+function degager(e) {
+  const groupe = maillages.get(e.id)?.[0]?.parent;
+  if (!groupe || fiche.hidden || !ETROIT.matches) return;
+  camera.updateMatrixWorld();
+  boite.setFromObject(groupe).getCenter(centre).applyMatrix4(camera.matrixWorldInverse);
+  const demi = -centre.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const voulu = 1 - (BARRE + fiche.offsetTop) / innerHeight;
+  direction.setFromMatrixColumn(camera.matrixWorld, 1).multiplyScalar(centre.y - voulu * demi);
+  camera.position.add(direction); controls.target.add(direction);
+  controls.update();
 }
 function cadrerModule(module) {
   boite.makeEmpty();
@@ -492,6 +523,7 @@ function aLEcran(e) {
   if (!groupe) return true;
   groupe.getWorldPosition(pointecran).project(camera);
   if (pointecran.z > 1 || Math.abs(pointecran.x) > 0.9 || Math.abs(pointecran.y) > 0.9) return false;
+  if (!fiche.hidden && ETROIT.matches) return (1 - pointecran.y) / 2 * innerHeight < fiche.offsetTop - 24;
   return fiche.hidden || (pointecran.x + 1) / 2 * innerWidth < innerWidth - fiche.offsetWidth - 48;
 }
 fiche.addEventListener('click', (ev) => {
@@ -571,23 +603,39 @@ addEventListener('keydown', (ev) => {
 });
 
 // Un clic, c'est un appui et un relâchement gauche à moins de 5 px : au-delà c'est une rotation de
-// la vue (OrbitControls), qui garde la sélection en place.
-const SEUIL_CLIC = 5;
+// la vue (OrbitControls), qui garde la sélection en place. Un doigt tremble plus : 12 px. Un second doigt
+// posé (pincer, déplacer) annule l'appui : le relâcher sans bouger n'est pas un clic.
+const SEUIL_CLIC = 5, SEUIL_TOUCHER = 12;
 let appui = null;
-renderer.domElement.addEventListener('pointerdown', (ev) => { appui = ev.button === 0 ? { x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId } : null; });
+renderer.domElement.addEventListener('pointerdown', (ev) => { appui = ev.button === 0 && ev.isPrimary ? { x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId, nom: nomTouche } : null; });
 renderer.domElement.addEventListener('pointercancel', () => { appui = null; });
 renderer.domElement.addEventListener('pointerup', (ev) => {
   if (!appui || appui.pointerId !== ev.pointerId || ev.button !== 0) return;
   const a = appui; appui = null;
-  if (Math.hypot(ev.clientX - a.x, ev.clientY - a.y) > SEUIL_CLIC) return;
+  if (Math.hypot(ev.clientX - a.x, ev.clientY - a.y) > (ev.pointerType === 'touch' ? SEUIL_TOUCHER : SEUIL_CLIC)) return;
+  if (a.nom) { a.nom.click(); relais = performance.now(); return; }
   const e = vise(ev.clientX, ev.clientY);
-  if (e) selectionner(e); else deselectionner();
+  if (!e) return deselectionner();
+  selectionner(e);
+  if (ETROIT.matches && !aLEcran(e)) degager(e);
 });
 addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; if (selection) deselectionner(); else filtrer(null); });
 
 addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  camera.aspect = innerWidth / innerHeight;
   renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
+  // Téléphone tourné, fenêtre rétrécie : la vue du départ se recalcule pour que le wafer tienne toujours en
+  // entier. La caméra ne suit que si elle y était encore.
+  if (params.get('vue') !== 'proche') {
+    const recul = reculDepart(), auDepart = camera.position.distanceTo(depart.position) < radius * 0.01;
+    depart.position.setLength(recul);
+    controls.maxDistance = Math.max(radius * 5, recul);
+    camera.far = Math.max(camera.far, recul + radius * 2);
+    scene.fog.near = Math.max(scene.fog.near, recul + radius * 0.85);
+    scene.fog.far = scene.fog.near + radius * 3;
+    if (auDepart) vueEnsemble();
+  }
+  camera.updateProjectionMatrix();
 });
 
 // Ville statique : la carte d'ombre du soleil est calculée une seule fois, au premier rendu.

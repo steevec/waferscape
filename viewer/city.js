@@ -285,10 +285,17 @@ export function garderBus({ morceaux }, garde) {
 // Quand la fenêtre est trop petite pour tout porter autour (mesuré à 1280×720 : il reste 21
 // paires à 80 modules, contre 138 avant), une étiquette finit par se poser vers l'intérieur du
 // wafer plutôt que de sortir du cadre.
+// Une étiquette qui dépasserait du bord de la fenêtre glisse vers l'intérieur, d'au plus la moitié de
+// sa taille : elle touche encore son point d'ancrage, et sort peu à peu quand celui-ci quitte l'écran.
 // La visionneuse appelle mettreAJour(camera) à chaque image ; le calcul ne recommence que si la
 // caméra, la fenêtre ou un panneau a bougé.
 const PAS_ETY = 0.07, RAYONS_ETY = 9, INTER_ETY = 6, MARGE_ETY = 4;
 const PANNEAUX_ETY = '#titre, #ensemble, #recherche, #legende, #limites, #fiche';
+// Décalage (px) qui ramène [debut, debut + taille] dans la fenêtre, marge comprise.
+const glisser = (debut, taille, fenetre) => {
+  const voulu = debut < MARGE_ETY ? MARGE_ETY - debut : Math.min(0, fenetre - MARGE_ETY - taille - debut);
+  return Math.max(-taille / 2, Math.min(taille / 2, voulu));
+};
 function etiquettesModules(L) {
   const r0 = L.Rmax + L.ROAD + 1.5, groupe = new THREE.Group(), v = new THREE.Vector3(), items = [];
   for (const s of L.sectors) {
@@ -328,7 +335,8 @@ function etiquettesModules(L) {
         for (let k = 0; k < RAYONS_ETY + INTER_ETY; k++) {
           const d = r0 * (1 + PAS_ETY * (k < RAYONS_ETY ? k : RAYONS_ETY - 1 - k));
           v.set(it.c * d, 1.2, it.n * d).project(camera);
-          const x = (v.x + 1) / 2 * W - l / 2, y = (1 - v.y) / 2 * H - h / 2;
+          const x0 = (v.x + 1) / 2 * W - l / 2, y0 = (1 - v.y) / 2 * H - h / 2;
+          const x = x0 + glisser(x0, l, W), y = y0 + glisser(y0, h, H);
           // Coût d'un emplacement, en px² : déborder de la fenêtre ou recouvrir vraiment une
           // étiquette posée compte 8 fois (dur) ; rester à moins de MARGE_ETY px compte une fois (doux).
           let dur = 0, doux = 0;
@@ -346,10 +354,12 @@ function etiquettesModules(L) {
           // Vers l'intérieur du wafer, l'étiquette recouvre la ville : elle ne s'y pose que si elle
           // perd ailleurs plus du huitième d'elle-même.
           const air = 8 * dur + doux + (k >= RAYONS_ETY ? l * h : 0);
-          if (!meilleur || air < meilleur.air) meilleur = { air, d, x, y, l, h };
+          if (!meilleur || air < meilleur.air) meilleur = { air, d, x, y, l, h, gx: x - x0, gy: y - y0 };
           if (v.z <= 1 && dur === 0 && doux === 0) break;
         }
         it.o.position.set(it.c * meilleur.d, 1.2, it.n * meilleur.d);
+        // CSS2DRenderer pose ce point de l'étiquette (en fraction de sa taille) sur l'ancrage projeté.
+        it.o.center.set(0.5 - meilleur.gx / l, 0.5 - meilleur.gy / h);
         prises.push(meilleur);
       }
     },

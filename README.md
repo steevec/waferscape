@@ -104,6 +104,7 @@ The port is written at the top of that file.
 - **Click a link** in the card: the other end is selected, and framed if it was off screen.
 - **« Voir sur le wafer »** frames the selected building, keeping the direction of the view.
 - **Escape** or a click on empty ground closes the card and clears the selection. Dragging and right-click only move the camera.
+- **On a touch screen**: one finger turns the view, two fingers move it, a pinch zooms. Tap a building to open its card, tap a module name to isolate it. On a phone the card opens at the bottom of the screen.
 - **Search** (field at the top, or **Ctrl+K** / **/**): type part of a file or table name, or of its path. Case and accents are ignored; names that start with what you typed come first, then the path matches; the first 20 are listed with the total. **Up/Down** to move, **Enter** or a click selects it and frames its building. **Escape** clears the field, then leaves it. In a large project a file inside a grouped building leads to that building.
 
 **Large projects** (over 400 elements) are drawn with grouped buildings: neighbouring files of the same module, layer and kind share one building, taller as it holds more files, so that at most 300 buildings and 40 sectors are drawn (the smallest modules share « autres modules »). The title says how many elements were grouped; the card of a grouped building lists its files under « Contenu ». Measured on kanboard (1 857 elements): ready in about 7 s instead of 43 s, no overlapping sector name.
