@@ -79,6 +79,34 @@ SELECT p.id FROM posts p, tags t WHERE p.a = t.a;
   assert.equal(r.instructions, 8);
 });
 
+test('SQL : la ville garde les tables physiques et écarte les alias de WITH', (t) => {
+  const sql = 'WITH actifs AS (SELECT id FROM clients) SELECT * FROM ventes JOIN actifs ON actifs.id=ventes.client_id;';
+  assert.deepEqual(extraire('sql', sql).citations, [['clients', 1, 0, 0], ['ventes', 1, 0, 0]]);
+  const d = projet({ 'rapport.sql': sql, 'autre.sql': 'SELECT * FROM clients JOIN ventes ON clients.id=ventes.client_id;' });
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const modele = analyser(d, { cache: false });
+  assert.deepEqual(modele.elements.filter((e) => e.kind === 'table').map((e) => e.name).sort(), ['clients', 'ventes']);
+});
+
+test('SQL : WITH RECURSIVE, alias successifs et noms qualifiés', () => {
+  const r = releverSql(`WITH RECURSIVE "Arbre"(id) AS (
+    SELECT id FROM racines UNION ALL SELECT n.id FROM noeuds n JOIN "Arbre" a ON n.parent = a.id
+  ), [Actifs] AS NOT MATERIALIZED (SELECT * FROM "Arbre" JOIN etats ON 1=1)
+  SELECT * FROM actifs, "Arbre", magasins JOIN dbo.actifs ON 1=1;`);
+  assert.deepEqual(r.citations, [['racines', 1, 0, 0], ['noeuds', 1, 0, 0], ['etats', 1, 0, 1],
+    ['magasins', 1, 0, 0], ['actifs', 1, 0, 1]]);
+});
+
+test('SQL : un alias de WITH reste local à sa requête', () => {
+  const r = releverSql(`WITH actifs AS(SELECT 1) SELECT * FROM actifs JOIN actifs copie ON 1=1;
+    SELECT * FROM actifs;
+    SELECT * FROM (WITH locaux AS (SELECT ')' FROM lieux) SELECT * FROM locaux) x JOIN locaux ON 1=1;
+    WITH stocks AS (SELECT * FROM stocks) SELECT * FROM ventes JOIN stocks ON 1=1;`);
+  assert.deepEqual(r.citations, [['actifs', 1, 0, 0], ['lieux', 1, 0, 0], ['locaux', 1, 0, 1],
+    ['stocks', 1, 0, 0], ['ventes', 1, 0, 0]]);
+  assert.equal(r.instructions, 3);
+});
+
 // ---- Lecture d'un fichier -------------------------------------------------------------
 
 const php = `<?php

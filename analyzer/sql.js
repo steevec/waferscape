@@ -90,14 +90,55 @@ function citer(r, brut, lecture, ecriture, jointure) {
   return true;
 }
 
+// Dans une requête WITH, suivre aussi les parenthèses, sauf celles des chaînes et identifiants.
+const AVEC_ALIAS = new RegExp(LECTURE.source + /|\bWITH\b|[()]|'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|`[^`]*`|\[[^\]]*\]/.source, 'gi');
+const DEFINITION = /\s*[`"\[]?([\w$]+)[`"\]]?\s*(?:\([^()]*\)\s*)?AS(?:\s+(?:NOT\s+)?MATERIALIZED)?\s*\(/iy;
+
 // « FROM a, b JOIN c » : chaque table lue est citée ; un JOIN seul vaut preuve d'existence.
 function lectures(s, r) {
+  const re = /\bWITH\b/i.test(s) ? AVEC_ALIAS : LECTURE;
+  // Chaque niveau ne retire à sa fermeture que les alias qu'il a rendus visibles.
+  const alias = new Set(), pile = [{ noms: [] }];
+  function ajouter(nom) {
+    if (nom && !alias.has(nom)) {
+      alias.add(nom);
+      pile.at(-1).noms.push(nom);
+    }
+  }
+  function definition(pos, recursive) {
+    DEFINITION.lastIndex = pos;
+    const d = DEFINITION.exec(s);
+    if (!d) return;
+    const nom = d[1].toLowerCase();
+    // Sans RECURSIVE, le corps peut encore lire la table physique de même nom.
+    if (recursive) ajouter(nom);
+    pile.push({ noms: [], nom, recursive });
+    re.lastIndex = DEFINITION.lastIndex;
+  }
+  function lire(brut, jointure) {
+    if (alias.size && !brut.includes('.') && alias.has(brut.replace(/[`"[\]]/g, '').toLowerCase())) return;
+    if (citer(r, brut, true, false, jointure)) n++;
+  }
   let n = 0, m;
-  LECTURE.lastIndex = 0;
-  while ((m = LECTURE.exec(s))) {
-    if (citer(r, m[2], true, false, m[1].toUpperCase() === 'JOIN')) n++;
-    let pos = LECTURE.lastIndex, suite;
-    while ((suite = SUITE.exec(s.slice(pos, pos + 80)))) { if (citer(r, suite[1], true, false, false)) n++; pos += suite[0].length; }
+  re.lastIndex = 0;
+  while ((m = re.exec(s))) {
+    if (m[1]) {
+      lire(m[2], m[1].toUpperCase() === 'JOIN');
+      let pos = re.lastIndex, suite;
+      while ((suite = SUITE.exec(s.slice(pos, pos + 80)))) { lire(suite[1], false); pos += suite[0].length; }
+    } else if (m[0] === '(') pile.push({ noms: [] });
+    else if (m[0] === ')' && pile.length > 1) {
+      const portee = pile.pop();
+      for (const nom of portee.noms) alias.delete(nom);
+      if (portee.nom) {
+        ajouter(portee.nom);
+        const suite = /^\s*,/.exec(s.slice(re.lastIndex));
+        if (suite) definition(re.lastIndex + suite[0].length, portee.recursive);
+      }
+    } else if (m[0].length === 4 && m[0].toUpperCase() === 'WITH') {
+      const rec = /^\s+RECURSIVE\b/i.exec(s.slice(re.lastIndex));
+      definition(re.lastIndex + (rec ? rec[0].length : 0), !!rec);
+    }
   }
   return n;
 }
