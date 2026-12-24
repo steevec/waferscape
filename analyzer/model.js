@@ -20,6 +20,7 @@ import { classer, moduleDe, MODULE_RACINE, coteBibliotheque } from './classer.js
 import { construireLiens } from './liens.js';
 import { lirePaquets } from './paquets.js';
 import { EXTENSIONS } from './scan.js';
+import { LANGAGES } from './langages/index.js';
 
 export const FORMAT = 'waferscape/0';
 
@@ -193,6 +194,7 @@ function messagesDe(cible, { fichiers, coupes, regroupe, plafond, ignorees, comp
     if (compteurs.dossiersGit) notes.push(`${dire(compteurs.dossiersGit, 'dossier non parcouru', 'dossiers non parcourus')} : git n'y garde aucun fichier.`);
     if (compteurs.gros) notes.push(`${dire(compteurs.gros, 'fichier de plus de 2 Mo ignoré', 'fichiers de plus de 2 Mo ignorés')}.`);
     if (compteurs.compres) notes.push(`${dire(compteurs.compres, 'fichier compressé (*.min.js, bundle) ignoré', 'fichiers compressés (*.min.js, bundles) ignorés')}.`);
+    if (compteurs.generes) notes.push(`${dire(compteurs.generes, 'fichier généré par un outil ignoré', 'fichiers générés par un outil ignorés')}.`);
     if (limites.illisibles) notes.push(`${dire(limites.illisibles, 'fichier illisible', 'fichiers illisibles')}.`);
     if (limites.cacheBloque) notes.push('Cache non écrit : le dossier .waferscape-cache n\'est pas inscriptible, chaque lancement relira tout.');
   } else {
@@ -203,6 +205,7 @@ function messagesDe(cible, { fichiers, coupes, regroupe, plafond, ignorees, comp
     if (compteurs.dossiersGit) notes.push(`${dire(compteurs.dossiersGit, 'folder', 'folders')} not scanned: git keeps no files there.`);
     if (compteurs.gros) notes.push(`${dire(compteurs.gros, 'file over 2 MB skipped', 'files over 2 MB skipped')}.`);
     if (compteurs.compres) notes.push(`${dire(compteurs.compres, 'minified or bundled file skipped', 'minified or bundled files skipped')}.`);
+    if (compteurs.generes) notes.push(`${dire(compteurs.generes, 'tool-generated file skipped', 'tool-generated files skipped')}.`);
     if (limites.illisibles) notes.push(`${dire(limites.illisibles, 'unreadable file', 'unreadable files')}.`);
     if (limites.cacheBloque) notes.push('Cannot write to .waferscape-cache. Every run will read all files again.');
   }
@@ -246,7 +249,7 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   for (const f of fichiers) {
     const e = extraits.get(f.chemin);
     if (!e) continue;
-    const r = { chemin: f.chemin, langue: f.langue, e, ...classer(f.chemin, f.langue, e, prior), module: moduleDe(f.chemin) };
+    const r = { chemin: f.chemin, langue: f.langue, e, ...classer(f.chemin, f.langue, e, prior), module: moduleDe(f.chemin, f.langue) };
     const pris = {};
     for (const re of config.regles) {
       if (!correspond(f.chemin, re.motif)) continue;
@@ -279,12 +282,16 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   //    est vraiment, pour ses traits, ses liens HTTP (liens.js) et sa fiche. Une page n'a pas de `role`.
   let entree = recs.find((r) => r.coeur) || null;
   if (!entree) {
-    let cle = Infinity;
-    for (const r of recs) {
-      const rang = ENTREES.indexOf(r.chemin.slice(r.chemin.lastIndexOf('/') + 1).toLowerCase());
-      if (rang < 0 || r.kind === 'test' || r.layer === 'database') continue;
-      const c = r.chemin.split('/').length * 100 + rang;
-      if (c < cle) { entree = r; cle = c; }
+    // Les pages d'abord ; à défaut, l'entrée que nomme un langage de langages/ (Program.cs).
+    for (const noms of [ENTREES, [...LANGAGES.values()].flatMap((l) => l.entrees || [])]) {
+      let cle = Infinity;
+      for (const r of recs) {
+        const rang = noms.indexOf(r.chemin.slice(r.chemin.lastIndexOf('/') + 1).toLowerCase());
+        if (rang < 0 || r.kind === 'test' || r.layer === 'database') continue;
+        const c = r.chemin.split('/').length * 100 + rang;
+        if (c < cle) { entree = r; cle = c; }
+      }
+      if (entree) break;
     }
   }
   for (const r of recs) if (r.coeur && r !== entree) r.kind = 'entry';
@@ -345,7 +352,7 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   const nomDe = (c) => c.slice(c.lastIndexOf('/') + 1);
   const elements = recs.map((r) => ({ id: 'e' + r.n, name: nomDe(r.chemin), path: r.chemin, layer: r.layer, module: r.module, kind: r.kind, ...(r.role && { role: r.role }), lines: r.e.lignes || 0, complexity: arrondi(complexite(r)), features: traits(r) }));
   for (const t of gardees) elements.push({ id: 'e' + t.n, name: t.nom, path: t.fichier, layer: 'database', module: t.module, kind: 'table', lines: t.colonnes, complexity: Math.max(0.05, arrondi(Math.min(1, t.colonnes / 32))), features: { columns: t.colonnes, foreignKeys: new Set(t.fks.map((p) => p.join('>'))).size, rows: 0 } });
-  const { liens } = construireLiens({ recs, tables: gardees, aliasTs: aliasTypescript(racine), paquets: lirePaquets(racine, recs.map((r) => r.chemin)), initsPy: fichiers.map((f) => f.chemin).filter((c) => /(^|\/)__init__\.py$/.test(c)) });
+  const { liens } = construireLiens({ racine, recs, tables: gardees, aliasTs: aliasTypescript(racine), paquets: lirePaquets(racine, recs.map((r) => r.chemin)), initsPy: fichiers.map((f) => f.chemin).filter((c) => /(^|\/)__init__\.py$/.test(c)) });
 
   // 5. Ce que la ville ne montre pas.
   const comptes = new Map();

@@ -1,0 +1,23 @@
+// Waferscape — les langages lus par un module à part.
+//
+// Ajouter un langage : écrire `langages/<nom>.js`, l'ajouter à la liste ci-dessous, puis retirer son nom
+// de NON_LUS (scan.js). Rien d'autre à toucher : ni le reste de l'analyseur, ni la visionneuse.
+//
+// Le contrat, un objet exporté par défaut :
+//   langue       code court, unique (« cs ») : langue du fichier dans l'analyse, et `lang` de son relevé
+//   extensions   extensions de fichier, sans point, en minuscules
+//   extraire(texte, chemin)   ce qu'un fichier montre et cite. Mêmes champs que scan.js pour ce que la
+//                ville sait déjà dessiner (lignes, classes, methodes, fonctions, tests, branchements,
+//                externes, routes, chemins, sql, tables, fks, citations) ; tout champ de plus sert à
+//                `classer` et à `relier`. Le résultat va dans le cache : du JSON, sans Map ni Set.
+//                Coût linéaire, comme partout (voir l'en-tête de scan.js) ; outils dans texte.js
+//   classer({ nom, base, dossiers }, e)   { layer, kind } ; base et dossiers en minuscules pour les dossiers
+//   relier(recs, ajouter, { racine })   les liens entre les fichiers de ce langage ; `ajouter(de, vers,
+//                nature, poids)` se charge des doublons. Un lien incertain ne s'ajoute pas
+//   contenants   (facultatif) dossiers propres à ce langage qui rangent sans nommer un module
+//   entrees      (facultatif) noms de fichiers qui font le cœur de la ville si aucune page ne le fait
+//   genere(chemin)   (facultatif) vrai pour un fichier écrit par un outil : compté, jamais ouvert
+
+import csharp from './csharp.js';
+
+export const LANGAGES = new Map([csharp].map((l) => [l.langue, l]));

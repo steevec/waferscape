@@ -10,6 +10,7 @@
 // une mesure d'exécution : un appel écrit une fois dans une boucle compte pour un.
 
 import { ciblesDePaquet } from './paquets.js';
+import { LANGAGES } from './langages/index.js';
 import { NATURES } from '../viewer/plafond.js';
 
 // Racines d'où le serveur web sert ses fichiers : une adresse « /js/app.js » y est cherchée.
@@ -38,7 +39,7 @@ const dernier = (s) => s.slice(s.lastIndexOf('\\') + 1);
 // recs : fichiers classés, portant n (numéro d'élément), chemin, langue, couche (layer), module et relevé (e).
 // initsPy : chemins de tous les « __init__.py », vides compris (ceux-là ne sont pas dans recs).
 // tables : tables gardées, portant n, nom, fks. Rend { liens: [{ from, to, kind, refs }], coupes }.
-export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier: new Map(), parNom: new Map() }, initsPy = [] }) {
+export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier: new Map(), parNom: new Map() }, initsPy = [], racine = '' }) {
   const parChemin = new Map(), insensibles = new Map(), parBase = new Map(), parNom = new Map(), parFqn = new Map(), parDef = new Map(), parTable = new Map();
   for (const r of recs) {
     parChemin.set(r.chemin, r);
@@ -299,7 +300,7 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
       }
     } else if (r.langue === 'css') {
       for (const s of e.imports || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');
-    } else if (r.langue !== 'html' && r.langue !== 'sql') {
+    } else if (r.langue !== 'html' && r.langue !== 'sql' && !LANGAGES.has(r.langue)) {
       for (const s of e.imports || []) ajouter(r, resoudreJs(s, dossier), 'import', e.noms?.[s] || 1);
     }
     // Les blocs <style> d'un composant .vue ou .svelte.
@@ -312,6 +313,11 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
       }
     }
     for (const c of e.citations || []) ajouter(r, table(c[0]), 'sql');
+  }
+  // Les langages de langages/ relient eux-mêmes leurs fichiers.
+  for (const l of LANGAGES.values()) {
+    const siens = recs.filter((r) => r.langue === l.langue);
+    if (siens.length) l.relier(siens, ajouter, { racine });
   }
   for (const t of tables) for (const [de, vers] of t.fks || []) ajouter(table(de), table(vers), 'fk');
 

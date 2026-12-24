@@ -758,9 +758,9 @@ test('langages non lus : dits en tête du bilan, dans les deux langues', (t) => 
     fr: ['3 fichiers Dart non dessinés : Waferscape ne lit pas ce langage.', '1 fichier compressé (*.min.js, bundle) ignoré.'],
     en: ['3 Dart files not drawn: Waferscape does not read this language.', '1 minified or bundled file skipped.'], surtout: true,
   });
-  assert.deepEqual(bilan({ ...lus, 'x.cs': 'x', 'y.cs': 'x', 'z.go': 'x', 'z.rs': 'x', 'z.c': 'x', 'z.rb': 'x' }), {
-    fr: ['6 fichiers non dessinés, dans des langages que Waferscape ne lit pas : C# (2), C/C++ (1), Go (1), autres (2).'],
-    en: ['6 files not drawn, in languages Waferscape does not read: C# (2), C/C++ (1), Go (1), other (2).'], surtout: true,
+  assert.deepEqual(bilan({ ...lus, 'x.dart': 'x', 'y.dart': 'x', 'z.go': 'x', 'z.rs': 'x', 'z.c': 'x', 'z.rb': 'x' }), {
+    fr: ['6 fichiers non dessinés, dans des langages que Waferscape ne lit pas : Dart (2), C/C++ (1), Go (1), autres (2).'],
+    en: ['6 files not drawn, in languages Waferscape does not read: Dart (2), C/C++ (1), Go (1), other (2).'], surtout: true,
   });
 });
 

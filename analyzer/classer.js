@@ -5,6 +5,8 @@
 // navigateur ou côté serveur. Aucun genre ne crée rien : chacun lit les nombres relevés par scan.js.
 // Là où la devinette se trompe, une règle de .waferscape.json reprend la main.
 
+import { LANGAGES } from './langages/index.js';
+
 export const MODULE_RACINE = 'racine';
 
 // Un nom de dossier au singulier (« controller », « template ») range comme son pluriel.
@@ -138,6 +140,7 @@ export function classer(chemin, langue, e, prior = 'front') {
   if (langue === 'html') return { layer: 'interface', kind: 'page' };
   if (langue === 'css') return { layer: 'front', kind: 'style' };
   if (langue === 'sql') return { layer: 'database', kind: 'model' };
+  if (LANGAGES.has(langue)) return LANGAGES.get(langue).classer({ nom, base, dossiers }, e);
   const test = estTest({ nom, dossiers }, langue, e);
   if (langue === 'prisma') return test ? { layer: 'server', kind: 'test' } : { layer: 'database', kind: 'model' };
   if (langue === 'py') return classerPy(e, base, dossiers, test);
@@ -147,12 +150,13 @@ export function classer(chemin, langue, e, prior = 'front') {
 
 // Le premier dossier qui nomme quelque chose : ni un conteneur générique, ni un dossier de tests,
 // ni — à partir du second niveau — un dossier qui range par type. Un dossier de langues, lui, nomme.
-export function moduleDe(chemin) {
-  const segs = chemin.split('/');
+// Un langage de langages/ ajoute ses propres conteneurs (« Assets » d'un projet Unity), pour ses fichiers seulement.
+export function moduleDe(chemin, langue = '') {
+  const segs = chemin.split('/'), propres = LANGAGES.get(langue)?.contenants || [];
   for (let i = 0; i < segs.length - 1; i++) {
     const d = segs[i].toLowerCase();
     if (dans(LANGUES, d)) return segs[i];
-    if (dans(CONTENANTS, d) || dans(DOSSIERS_TESTS, d) || (i > 0 && dans(PAR_TYPE, d))) continue;
+    if (propres.includes(d) || dans(CONTENANTS, d) || dans(DOSSIERS_TESTS, d) || (i > 0 && dans(PAR_TYPE, d))) continue;
     return segs[i];
   }
   return MODULE_RACINE;
