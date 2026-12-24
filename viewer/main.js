@@ -5,7 +5,7 @@
 // Les autres modules importent 'three' : les deux points d'entrée partagent three.core.js, donc les mêmes classes.
 import { langue, texte, pourcentage } from './langue.js';
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, normalView, attribute, mix, vec2, vec3, vec4, float, materialColor, materialEmissive, screenUV, screenSize, screenCoordinate, positionLocal, positionGeometry, positionViewDirection, uniform, abs, length, max, min, fwidth, renderOutput, saturation, interleavedGradientNoise } from 'three/tsl';
+import { pass, mrt, output, emissive, normalView, attribute, mix, vec2, vec3, vec4, float, materialColor, materialEmissive, screenUV, screenSize, screenCoordinate, positionLocal, positionGeometry, positionViewDirection, uniform, abs, length, max, min, fwidth, renderOutput, saturation, interleavedGradientNoise } from 'three/tsl';
 import { ao as occlusion } from 'three/addons/tsl/display/GTAONode.js';
 import { denoise as debruiter } from 'three/addons/tsl/display/DenoiseNode.js';
 import { bloom as lueur } from 'three/addons/tsl/display/BloomNode.js';
@@ -161,6 +161,10 @@ const halo = new THREE.Mesh(new THREE.PlaneGeometry(radius * 4, radius * 4), mat
 halo.rotation.x = -Math.PI / 2; halo.position.y = -3.3; halo.renderOrder = -1;
 scene.add(halo);
 
+// Seule la lumière émise diffuse un halo (post-traitement, plus bas). Une matière sans éclairage n'a pas
+// d'émission aux yeux de three : celles qui figurent une lumière déclarent ici leur couleur comme telle.
+const LUEUR = params.get('bloom') !== '0';
+const toutEmis = LUEUR ? mrt({ emissive: output }) : null;
 // Impulsions : de petites lumières filent le long des bus, de l'appelant vers l'appelé.
 // Leur CADENCE suit `refs`, le nombre de références relevées dans le code pour ce lien (analyzer/liens.js),
 // sur une échelle logarithmique rapportée au bus le plus chargé : déduite du code, pas mesurée à
@@ -176,7 +180,8 @@ const OPERATIONS = {
 const PROFIL = { sql: [['lecture', 0.62], ['ecriture', 0.3], ['suppression', 0.08]], http: [['lecture', 0.55], ['ecriture', 0.38], ['suppression', 0.07]], call: [['appel', 0.85], ['lecture', 0.15]], import: [['rendu', 1]], include: [['rendu', 1]], fk: [['lecture', 0.8], ['suppression', 0.2]] };
 const PAR_BUS = 4, _alea = (() => { let s = 99; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 const tirer = (kind) => { const p = PROFIL[kind] || PROFIL.call; let x = _alea(); for (const [op, w] of p) { if ((x -= w) <= 0) return op; } return p[0][0]; };
-const impulsions = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffffff' }), flux.length * PAR_BUS);
+const impulsions = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicNodeMaterial({ color: '#ffffff' }), flux.length * PAR_BUS);
+impulsions.material.mrtNode = toutEmis;
 const etat = [], _c = new THREE.Color(), _mat = new THREE.Matrix4(), _pt = new THREE.Vector3(), _q = new THREE.Quaternion(), _sc = new THREE.Vector3();
 // Activité entre 0 et 1 : 0 pour une seule référence, 1 pour le bus le plus chargé. Tous égaux (démo
 // sans `refs`, ou une référence partout) : activité moyenne partout.
@@ -238,13 +243,18 @@ controls.target.set(...cible);
 if (params.get('vue') === 'proche') { const c = cadrageProche(layout); camera.position.set(...c.position); controls.target.set(...c.cible); }
 controls.update();
 
-// Post-traitement : une seule passe de la scène écrit la couleur et les normales (MRT) ; l'occlusion
-// les lit avec la profondeur, puis le débruitage, la lueur, puis le rendu de sortie (AgX, sRGB) du pipeline.
+// Post-traitement : une seule passe de la scène écrit la couleur, les normales et l'émission (MRT) ;
+// l'occlusion lit les normales avec la profondeur, puis le débruitage, la lueur, puis le rendu de sortie (AgX, sRGB) du pipeline.
 // L'occlusion assombrit l'image entière comme le faisait GTAOPass (mélange à 1,1), au lieu de
 // n'agir que sur la lumière indirecte : la ville garde le relief de ses cours et de ses socles.
 const pipeline = new THREE.RenderPipeline(renderer);
 const scenePass = pass(scene, camera);
-if (!LOW) scenePass.setMRT(mrt({ output, normal: normalView }));
+if (!LOW || LUEUR) {
+  const sorties = mrt({ output, ...(!LOW && { normal: normalView }), ...(LUEUR && { emissive: vec4(emissive.mul(output.a), output.a) }) });
+  // Mélangée comme la couleur : sinon un vitrage effacerait l'émission des lumières qu'il recouvre.
+  if (LUEUR) sorties.setBlendMode('emissive', new THREE.BlendMode(THREE.MaterialBlending));
+  scenePass.setMRT(sorties);
+}
 let image = scenePass.getTextureNode('output');
 if (!LOW) {
   const depth = scenePass.getTextureNode('depth'), normal = scenePass.getTextureNode('normal');
@@ -261,8 +271,10 @@ if (!LOW) {
   const lumiere = image.r.max(image.g).max(image.b).smoothstep(1.5, 3);
   image = vec4(image.rgb.mul(mix(mix(float(1), ouverture, 1.1), 1, lumiere)), image.a);
 }
-// Seuil haut : seules les lumières émissives (bien au-delà du blanc de la céramique) diffusent un halo.
-if (params.get('bloom') !== '0') image = image.add(lueur(image, 0.5, 0.3, 2.2));
+// Seule l'émission diffuse un halo. Calculé sur l'image entière jusqu'au 24/12/2026, il prenait aussi les toits
+// clairs en plein reflet du soleil : la vue rapprochée se noyait dans le blanc, et même un seuil de 6 n'y
+// changeait rien. Bornée par l'image, une lumière prise dans la brume du lointain perd son halo avec son éclat.
+if (LUEUR) image = image.add(lueur(min(image, scenePass.getTextureNode('emissive')), 0.5, 0.3, 2.2));
 // Étalonnage : AgX seul rend une image douce, aux couleurs de genre délavées. Après lui, on resserre
 // les ombres et on ravive les teintes ; un grain d'un niveau évite les paliers dans le dégradé du fond.
 pipeline.outputColorTransform = false;
@@ -432,6 +444,7 @@ let traitTravers, lisereTravers;
   const nappe = d.div(MARGE).clamp(0, 1).oneMinus().pow(2).mul(0.45);
   matiereCadre.colorNode = AMBRE.mul(mix(float(1), 3.2, trait));
   matiereCadre.opacityNode = max(trait, nappe);
+  matiereCadre.mrtNode = toutEmis;
 }
 const cadre = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matiereCadre);
 // Dans un quartier dense, voisins et avenues recouvrent le trait : il se devine à travers eux. Même plan, dessiné
