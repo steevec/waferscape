@@ -1,5 +1,5 @@
 // État partageable de la visionneuse ↔ fragment d'adresse (« #fichier=…&genre=… ») : bâtiment ouvert,
-// filtre et caméra. Le fragment, et non « ? » : le changer ne recharge pas la page.
+// filtre, genres masqués et caméra. Le fragment, et non « ? » : le changer ne recharge pas la page.
 // Sans DOM ni three.js : se teste hors navigateur (scripts/etat.test.js).
 //
 // Un fichier s'écrit par son CHEMIN : l'identifiant « eN » dépend de l'ordre des fichiers et change d'une
@@ -23,8 +23,8 @@ export function trouver(entrees, repere) {
 }
 
 // etat : { choix: repère, filtre: { type, valeur } (valeur : un repère pour « liens »), camera: [x, y, z, cx, cy, cz] },
-// chaque partie pouvant être null. Rend le fragment sans « # », vide quand il n'y a rien à dire.
-export function ecrireEtat({ choix = null, filtre = null, camera = null }) {
+// chaque partie pouvant être null ; masques : genres masqués. Rend le fragment sans « # », vide quand il n'y a rien à dire.
+export function ecrireEtat({ choix = null, filtre = null, masques = [], camera = null }) {
   const p = new URLSearchParams();
   if (choix) {
     p.set(choix.groupe ? 'groupe' : 'fichier', choix.chemin);
@@ -34,6 +34,7 @@ export function ecrireEtat({ choix = null, filtre = null, camera = null }) {
     p.set(filtre.valeur.groupe ? 'liens-groupe' : 'liens', filtre.valeur.chemin);
     if (filtre.valeur.nom != null) p.set('liens-nom', filtre.valeur.nom);
   } else if (filtre) p.set(filtre.type, filtre.valeur ?? '1'); // « sans-lien » n'a pas de valeur
+  if (masques.length) p.set('masques', masques.join());
   if (camera) p.set('camera', camera.map((v) => Number(v.toFixed(2))).join());
   // « / » et « , » sont permis dans un fragment : l'adresse reste lisible.
   return p.toString().replace(/%2F/g, '/').replace(/%2C/g, ',');
@@ -44,7 +45,7 @@ export function titreOnglet(projet, batiment = null) {
   return [batiment, projet, 'Waferscape'].filter(Boolean).join(' · ');
 }
 
-// Lecture inverse. Ne lève jamais d'erreur : une partie absente ou mal formée vaut null.
+// Lecture inverse. Ne lève jamais d'erreur : une partie absente ou mal formée vaut null (masques : liste vide).
 export function lireEtat(fragment) {
   const p = new URLSearchParams(String(fragment ?? '').replace(/^#/, ''));
   const repere = (cle, cleNom) => (p.has(cle) ? { chemin: p.get(cle), nom: p.get(cleNom), groupe: cle.endsWith('groupe') } : null);
@@ -53,6 +54,7 @@ export function lireEtat(fragment) {
   return {
     choix: repere('fichier', 'nom') || repere('groupe', 'nom'),
     filtre: !type ? null : type.startsWith('liens') ? { type: 'liens', valeur: repere(type, 'liens-nom') } : { type, valeur: type === 'sans-lien' ? null : p.get(type) },
+    masques: [...new Set((p.get('masques') || '').split(',').filter(Boolean))],
     camera: nombres.length === 6 && nombres.every(Number.isFinite) ? nombres : null,
   };
 }

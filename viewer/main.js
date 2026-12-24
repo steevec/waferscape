@@ -18,7 +18,7 @@ import { NOMS, NOMS_LIEN, batimentDe, fichierDe, genreDe, lignesDe, membresDe, r
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { choisirDirection, coupe, partVue, pointsDuCadre, releverRelief } from './degagement.js';
-import { appliquer, memeFiltre, sansLien } from './filtre.js';
+import { accorder, appliquer, memeFiltre, sansLien } from './filtre.js';
 import { prioritesDe } from './etiquettes.js';
 import { ecrireEtat, lireEtat, repereDe, titreOnglet, trouver } from './etat.js';
 import { buildCity, garderBus } from './city.js';
@@ -283,7 +283,8 @@ const etalonnee = saturation(rendue.rgb.clamp(0, 1).pow(1.1), 1.2).clamp(0, 1);
 pipeline.outputNode = vec4(etalonnee.add(interleavedGradientNoise(screenCoordinate.xy).sub(0.5).div(255)), 1);
 
 // Légende : la lumière dit le genre (noms dans fiche.js, partagés avec la fiche). Seuls les genres
-// présents y figurent, avec leur nombre ; un clic isole les bâtiments de ce genre (filtrer).
+// présents y figurent, avec leur nombre ; un clic isole les bâtiments de ce genre (filtrer), l'œil au bout de la
+// ligne les masque (masquer).
 const effectifs = new Map();
 for (const e of model.elements) effectifs.set(e.kind, (effectifs.get(e.kind) || 0) + (e.membres?.length || 1));
 const legende = document.getElementById('legende'), genres = document.getElementById('genres');
@@ -297,8 +298,19 @@ for (const [genre, nom] of Object.entries(NOMS)) {
     const [, seuil, , description] = REPERES[genre];
     b.title = description + ' ≥ ' + seuil + (model.elements.some((e) => e.kind === genre && e.membres) ? texte(' (average per file)', ' (moyenne par fichier)') : '');
   }
-  b.append(trait, libelle, nombre); genres.append(b);
+  const oeil = document.createElement('button'), ligne = document.createElement('div');
+  oeil.type = 'button'; oeil.className = 'oeil'; oeil.dataset.genre = genre; oeil.setAttribute('aria-pressed', 'false');
+  oeil.setAttribute('aria-label', texte('Hide: ', 'Masquer\u00a0: ') + nom);
+  oeil.title = texte('Hide this kind', 'Masquer ce genre');
+  oeil.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="2"/><path class="barre" d="M3 13 13 3"/></svg>';
+  ligne.className = 'ligne';
+  b.append(trait, libelle, nombre); ligne.append(b, oeil); genres.append(ligne);
 }
+// Posé en face du titre : son apparition ne décale aucune ligne sous le curseur.
+const toutRevoir = document.createElement('button');
+toutRevoir.type = 'button'; toutRevoir.className = 'reafficher'; toutRevoir.hidden = true;
+toutRevoir.textContent = texte('Show all', 'Tout réafficher');
+genres.append(toutRevoir);
 // Dernière entrée : ce qui n'est relié à rien. Absente quand tout est relié.
 const isoles = sansLien(model);
 if (isoles.size) {
@@ -313,8 +325,8 @@ if (isoles.size) {
 const filtreDe = (b) => (b.dataset.genre ? { type: 'genre', valeur: b.dataset.genre } : { type: 'sans-lien', valeur: null });
 const aideLegende = document.createElement('p'); aideLegende.className = 'aide';
 aideLegende.textContent = TACTILE
-  ? texte('Tap a kind or a module name to isolate it. Drag to rotate, drag with two fingers to pan, pinch to zoom, tap a building for details.', 'Touche un genre ou un nom de module pour l’isoler. Glisser : tourner ; glisser à deux doigts : déplacer ; pincer : zoomer ; toucher un bâtiment : sa fiche.')
-  : texte('Click a kind or a module name to isolate it. Drag to rotate, right-drag to pan, scroll to zoom, click a building for details.', 'Clique sur un genre ou un nom de module pour l’isoler. Glisser : tourner ; clic droit : déplacer ; molette : zoomer ; clic sur un bâtiment : sa fiche.');
+  ? texte('Tap a kind or a module name to isolate it, the eye to hide a kind. Drag to rotate, drag with two fingers to pan, pinch to zoom, tap a building for details.', 'Touche un genre ou un nom de module pour l’isoler, l’œil pour masquer un genre. Glisser : tourner ; glisser à deux doigts : déplacer ; pincer : zoomer ; toucher un bâtiment : sa fiche.')
+  : texte('Click a kind or a module name to isolate it, the eye to hide a kind. Drag to rotate, right-drag to pan, scroll to zoom, click a building for details.', 'Clique sur un genre ou un nom de module pour l’isoler, sur l’œil pour masquer un genre. Glisser : tourner ; clic droit : déplacer ; molette : zoomer ; clic sur un bâtiment : sa fiche.');
 genres.append(aideLegende);
 legende.open = innerWidth >= 1100 && innerHeight >= 640;
 document.getElementById('symboles').innerHTML = `<div style="margin-top:8px;font-weight:600">${texte('Links between modules (up to 8 bars)', 'Liens entre modules (8 barres max.)')}</div><div><i style="background:#39bcff"></i>${texte('Incoming', 'Entrants')}</div><div><i style="background:#ff9c34"></i>${texte('Outgoing', 'Sortants')}</div>`
@@ -421,7 +433,7 @@ const assombrie = (mat) => {
 function assombrirDecor(oui) {
   for (const m of decor) { const origine = (m.userData.matiere ??= m.material); m.material = oui ? assombrie(origine) : origine; }
 }
-let filtre = null, tri = null, idSurligne = null, nomsPerimes = false;
+let filtre = null, masques = new Set(), masquesPoses = masques, tri = null, idSurligne = null, nomsPerimes = false;
 function habiller(m) {
   const origine = (m.userData.matiere ??= m.material), e = m.userData.owner;
   if (e.id === idSurligne) m.material = aSurligner(origine) ? surlignante(origine) : origine;
@@ -506,9 +518,24 @@ function surligner(id, oui) {
 let busGardes = null;
 function filtrer(voulu) {
   filtre = memeFiltre(voulu, filtre) ? null : voulu;
-  tri = appliquer(model, filtre);
+  masques = accorder(model, filtre, masques);
+  eclairer();
+}
+// Masque un genre, ou le réaffiche. Le filtre en cours reste, sauf s'il ne montrait plus rien.
+function masquer(genre) {
+  masques = new Set(masques);
+  if (!masques.delete(genre)) masques.add(genre);
+  if (accorder(model, filtre, masques) !== masques) filtre = null;
+  eclairer();
+}
+function toutReafficher() { masques = new Set(); filtrer(null); }
+// Met la ville d'accord avec le filtre et les genres masqués. Un genre masqué ne retire que ses propres annexes et
+// n'assombrit pas le décor : le reste de la ville se lit comme d'habitude. Aucun bâtiment ne change de place.
+function eclairer() {
+  tri = appliquer(model, filtre, masques);
   for (const liste of maillages.values()) for (const m of liste) habiller(m);
   annexes.groupe.visible = !filtre;
+  if (masques !== masquesPoses) { annexes.masquer((e) => masques.has(e.kind) && e.id !== layout.core?.id); masquesPoses = masques; }
   nomsPerimes = true;
   prioriser();
   redessiner();
@@ -527,13 +554,25 @@ function prioriser() { etiquettes.prioriser(prioritesDe(model, filtre, selection
 const presser = (b, type, valeur) => b.setAttribute('aria-pressed', String(memeFiltre(filtre, { type, valeur })));
 function marquerFiltre() {
   for (const b of genres.querySelectorAll('.genre')) { const f = filtreDe(b); presser(b, f.type, f.valeur); }
+  for (const b of genres.querySelectorAll('.oeil')) {
+    const masque = masques.has(b.dataset.genre);
+    b.setAttribute('aria-pressed', String(masque)); b.title = masque ? texte('Show this kind again', 'Réafficher ce genre') : texte('Hide this kind', 'Masquer ce genre');
+  }
+  toutRevoir.hidden = !masques.size;
   for (const { div } of etiquettes.items) presser(div, 'module', div.textContent);
   const isoler = fiche.querySelector('.isoler');
   if (isoler) presser(isoler, 'liens', ouvert);
   const module = fiche.querySelector('.module');
   if (module) presser(module, 'module', module.textContent);
 }
-genres.addEventListener('click', (ev) => { const b = ev.target.closest('.genre'); if (b) filtrer(filtreDe(b)); });
+genres.addEventListener('click', (ev) => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  if (b.classList.contains('oeil')) masquer(b.dataset.genre);
+  // Le bouton pressé disparaît : le clavier reprend au titre de la légende.
+  else if (b === toutRevoir) { toutReafficher(); legende.querySelector('summary').focus({ preventScroll: true }); }
+  else filtrer(filtreDe(b));
+});
 // Au doigt, un geste peut commencer sur un nom, qui couvre une bonne part d'un petit écran : l'appui passe
 // au canevas, qui tourne ou zoome ; un simple toucher revient au nom (nomTouche, lu au relâchement).
 let nomTouche = null, relais = -Infinity;
@@ -997,9 +1036,9 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   selectionner(e.id);
   if (ETROIT.matches && !aLEcran(e)) degager(e);
 });
-addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; if (selection) deselectionner(); else filtrer(null); });
+addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; if (selection) deselectionner(); else toutReafficher(); });
 
-// Adresse partageable (etat.js) : bâtiment ouvert, filtre et caméra suivent dans le fragment. Seul un
+// Adresse partageable (etat.js) : bâtiment ouvert, filtre, genres masqués et caméra suivent dans le fragment. Seul un
 // changement de bâtiment (fermeture comprise) ajoute une entrée à l'historique : Précédent y ramène ; filtre et
 // caméra remplacent l'entrée en cours, sans le remplir. Jamais à chaque image : un choix ou un filtre s'écrit
 // peu après le geste, la vue une fois posée. La fin de l'amorti (OrbitControls), imperceptible mais longue à
@@ -1022,6 +1061,7 @@ function ecrireAdresse() {
   const fragment = ecrireEtat({
     choix: selection && repereDe(entrees, ouvert),
     filtre: filtre?.type === 'liens' ? { type: 'liens', valeur: repereDe(entrees, filtre.valeur) } : filtre,
+    masques: [...masques],
     camera: auDepart ? null : [...p.toArray(), ...c.toArray()],
   });
   if (location.hash.slice(1) !== fragment) history[ouvert === choixNote ? 'replaceState' : 'pushState'](history.state, '', location.pathname + location.search + (fragment ? '#' + fragment : ''));
@@ -1032,9 +1072,11 @@ function ecrireAdresse() {
 // Ce que l'adresse désigne et que ce projet n'a pas (fichier supprimé, module renommé) est ignoré.
 function appliquerAdresse() {
   oublierAttente();
-  const { choix, filtre: voulu, camera: vue } = lireEtat(location.hash);
+  const { choix, filtre: voulu, masques: caches, camera: vue } = lireEtat(location.hash);
   const designe = (repere) => { const entree = trouver(entrees, repere); return entree && (repere.groupe ? entree.batiment : entree.id); };
-  deselectionner(); filtrer(null);
+  deselectionner();
+  masques = new Set(caches.filter((g) => g !== 'entry' && NOMS[g] && effectifs.has(g)));
+  filtrer(null);
   if (selectionner(designe(choix))) fiche.scrollTop = fichesQuittees.get(ouvert)?.haut ?? 0;
   if (voulu?.type === 'liens') {
     const f = { type: 'liens', valeur: designe(voulu.valeur) };

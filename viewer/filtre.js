@@ -1,5 +1,6 @@
 // Ce qui reste allumé quand on isole une partie de la ville : un genre ou ce qui n'a aucun lien
-// (légende), un module (son nom au bord du wafer) ou les liens d'un bâtiment (sa fiche). Un seul filtre à la fois.
+// (légende), un module (son nom au bord du wafer) ou les liens d'un bâtiment (sa fiche). Un seul filtre à la fois,
+// combiné aux genres masqués depuis la légende (les tests, pour lire le code), autant qu'on veut.
 // Sans DOM ni three.js : tout se calcule et se teste hors navigateur (scripts/filtre.test.js).
 
 // filtre : null, ou { type: 'genre' | 'module' | 'liens' | 'sans-lien', valeur } (valeur : genre, module, id
@@ -17,7 +18,7 @@ export function sansLien(model) {
   return isoles;
 }
 
-// Rend { allume(element), garde(lien) }, ou null sans filtre.
+// Ce que garde un filtre, sans compter les genres masqués : { allume(element), garde(lien) }, ou null sans filtre.
 //   genre  : ses bâtiments ; tous les bus restent.
 //   module : ses bâtiments, et les bus qui y entrent, en sortent ou le parcourent.
 //   liens  : le bâtiment, ses voisins directs dans les deux sens, et les seuls bus qui le touchent. Pour un
@@ -25,7 +26,7 @@ export function sansLien(model) {
 //   sans-lien : les bâtiments sans lien, ou qui regroupent au moins un fichier sans lien ; aucun bus.
 // Le cœur reste allumé comme repère, sauf pour ces deux derniers, où il dirait un lien, ou une absence de lien,
 // qui n'existe pas.
-export function appliquer(model, filtre) {
+function choisir(model, filtre) {
   if (!filtre) return null;
   const { type, valeur } = filtre;
   if (type === 'liens') {
@@ -49,4 +50,35 @@ export function appliquer(model, filtre) {
   if (type === 'genre') return { allume, garde: () => true };
   const dedans = new Set((model.elements || []).filter((e) => e.module === valeur).map((e) => e.id));
   return { allume, garde: (l) => dedans.has(l.from) || dedans.has(l.to) };
+}
+
+// Le cœur, repère de la ville, ne se masque jamais, quel que soit son genre.
+const coeurDe = (model) => (model.elements || []).find((e) => e.layer === 'interface');
+
+// Rend { allume(element), garde(lien) }, ou null quand rien n'est à éteindre. masques : genres masqués ; leurs
+// bâtiments s'éteignent, et tout bus qui en touche un avec eux.
+export function appliquer(model, filtre, masques = new Set()) {
+  const choix = choisir(model, filtre);
+  if (!masques.size) return choix;
+  const coeur = coeurDe(model), caches = new Set((model.elements || []).filter((e) => e !== coeur && masques.has(e.kind)).map((e) => e.id));
+  return {
+    allume: (e) => !caches.has(e.id) && (!choix || choix.allume(e)),
+    garde: (l) => !caches.has(l.from) && !caches.has(l.to) && (!choix || choix.garde(l)),
+  };
+}
+
+// Genres masqués qui restent possibles avec ce filtre. Ce qu'on isole doit se voir : si tout ce que le filtre garde
+// est masqué (ou, pour « liens », le bâtiment dont on isole les liens), ses genres se réaffichent. Sinon rend
+// l'ensemble reçu, le même objet.
+export function accorder(model, filtre, masques) {
+  if (!filtre || !masques.size) return masques;
+  // Pas tout ce qui reste allumé : la couche interface, simple repère d'un genre ou d'un module, ne compte pas.
+  const { type, valeur } = filtre, coeur = coeurDe(model);
+  const vise = type === 'liens' ? ((id) => (e) => e.id === id)(model.origine?.vers.get(valeur) ?? valeur)
+    : type === 'sans-lien' ? choisir(model, filtre).allume
+      : (e) => e[type === 'module' ? 'module' : 'kind'] === valeur;
+  const voulus = (model.elements || []).filter((e) => e !== coeur && vise(e));
+  if (!voulus.length || voulus.some((e) => !masques.has(e.kind))) return masques;
+  const genres = new Set(voulus.map((e) => e.kind));
+  return new Set([...masques].filter((g) => !genres.has(g)));
 }

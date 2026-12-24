@@ -234,6 +234,7 @@ export function construireKit(M) {
 const AXE_Y = new THREE.Vector3(0, 1, 0), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _k = new THREE.Vector3();
 
 // Reçoit les annexes en attente des bâtiments, puis les pose en instances (finir, une seule fois).
+const REDUITE = new THREE.Matrix4().makeScale(0, 0, 0).elements;
 export function creerPoseur(M) {
   const lots = new Map();
   return {
@@ -277,6 +278,15 @@ export function creerPoseur(M) {
         groupe, maillages, nombre: [...lots.values()].reduce((somme, lot) => somme + lot.poses.length, 0),
         surligner(id, oui) {
           for (const [mesh, n] of parProprietaire.get(id) || []) { const a = mesh.geometry.attributes.embrasement; a.setX(n, oui ? 1 : 0); a.needsUpdate = true; }
+        },
+        // Retire les annexes des bâtiments pour lesquels cache(element) est vrai, et rend les autres à leur place :
+        // réduite à un point, une instance ne se dessine plus et ne se vise plus.
+        masquer(cache) {
+          for (const mesh of maillages) {
+            const matrices = mesh.instanceMatrix, poses = (mesh.userData.poses ??= matrices.array.slice());
+            mesh.userData.annexes.proprietaires.forEach((e, n) => matrices.array.set(cache(e) ? REDUITE : poses.subarray(n * 16, n * 16 + 16), n * 16));
+            matrices.needsUpdate = true;
+          }
         },
       };
     },

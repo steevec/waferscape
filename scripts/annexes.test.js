@@ -536,6 +536,21 @@ test('creerPoseur : les instances suivent le bâtiment placé, même tourné ou 
   for (const i of instances(A)) assert.equal(i.mesh.geometry.attributes.embrasement.getX(i.n), i.proprietaire === a ? 1 : 0, 'seules celles de a');
 });
 
+test('creerPoseur : masquer retire les annexes des seuls bâtiments visés, puis les rend à leur place exacte', () => {
+  const a = element({ id: 'a', kind: 'table', features: { rows: 1e6, foreignKeys: 2 } }), b = element({ id: 'b', kind: 'routes', features: { routes: 4 } });
+  const poseur = creerPoseur(matieres());
+  for (const [e, x] of [[a, 10], [b, -10]]) { const g = buildElement(matieres(), e, 6); g.position.set(x, 0, 5); g.updateMatrix(); poseur.ajouter(g, e); }
+  const A = poseur.finir(), lire = () => A.maillages.map((mesh) => [...mesh.instanceMatrix.array]), depart = lire();
+  A.masquer((e) => e.id === 'a');
+  A.maillages.forEach((mesh, m) => mesh.userData.annexes.proprietaires.forEach((o, n) => {
+    const matrice = [...mesh.instanceMatrix.array].slice(n * 16, n * 16 + 16);
+    if (o === a) assert.ok([0, 1, 2, 4, 5, 6, 8, 9, 10].every((i) => matrice[i] === 0), 'réduite à un point');
+    else assert.deepEqual(matrice, depart[m].slice(n * 16, n * 16 + 16), 'intacte');
+  }));
+  A.masquer(() => false);
+  assert.deepEqual(lire(), depart);
+});
+
 test('la ville pose les annexes de tous les bâtiments en instances, pareil d un montage à l autre', () => {
   const modele = regrouper(generateDemo({ seed: 0 }));
   const [a, b] = [buildCity(modele, matieres()), buildCity(modele, matieres())];

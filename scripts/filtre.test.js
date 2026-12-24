@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appliquer, memeFiltre, sansLien } from '../viewer/filtre.js';
+import { accorder, appliquer, memeFiltre, sansLien } from '../viewer/filtre.js';
 import { regrouper } from '../viewer/regroupement.js';
 
 const el = (id, kind, module, layer = 'server') => ({ id, kind, module, layer });
@@ -63,4 +63,38 @@ test('sans lien, projet regroupé : fichiers comptés, bâtiment allumé dès qu
   assert.deepEqual([...sansLien(m)], ['a3', 'c']);
   const allumes = m.elements.filter(appliquer(m, { type: 'sans-lien', valeur: null }).allume);
   assert.deepEqual(allumes.map((e) => e.membres?.map((x) => x.id).join() ?? e.id), ['a1,a2,a3', 'c']);
+});
+
+const vusSans = (masques, filtre = null, m = model) => { const f = appliquer(m, filtre, new Set(masques)); return [m.elements.filter(f.allume).map((e) => e.id).join(), m.links.filter(f.garde).map((l) => l.from + l.to).join()]; };
+
+test('genres masqués : leurs bâtiments et tous les bus qui les touchent s’éteignent, le reste ne change pas', () => {
+  assert.equal(appliquer(model, null, new Set()), null);
+  assert.deepEqual(vusSans(['class']), ['coeur,b,t', 'coeurb']);
+  assert.deepEqual(vusSans(['class', 'table']), ['coeur,b', 'coeurb']);
+  // Le cœur reste, même si son genre est masqué ; une autre page de sa couche, non.
+  assert.deepEqual(vusSans(['page'], null, { elements: [el('p', 'page', '*', 'interface'), el('q', 'page', 'x', 'interface'), el('a', 'class', 'x')], links: [{ from: 'p', to: 'a' }, { from: 'q', to: 'a' }] }), ['p,a', 'pa']);
+});
+
+test('genres masqués et filtre se combinent', () => {
+  assert.deepEqual(vusSans(['table'], { type: 'module', valeur: 'stock' }), ['coeur,c', '']);
+  assert.deepEqual(vusSans(['table'], { type: 'liens', valeur: 'a' }), ['a,b', 'ba']);
+});
+
+test('isoler ce qui est masqué le réaffiche, sans toucher aux autres genres masqués', () => {
+  const masques = new Set(['class', 'table']), apres = (filtre) => [...accorder(model, filtre, masques)];
+  assert.deepEqual(apres({ type: 'genre', valeur: 'class' }), ['table']);
+  assert.deepEqual(apres({ type: 'module', valeur: 'stock' }), []);
+  assert.deepEqual(apres({ type: 'liens', valeur: 'a' }), ['table']);
+  // Les pages, allumées comme repère de n'importe quel genre isolé, ne comptent pas comme quelque chose à voir.
+  const pages = { ...model, elements: [...model.elements, el('q', 'page', 'ventes', 'interface')] };
+  assert.deepEqual([...accorder(pages, { type: 'genre', valeur: 'class' }, masques)], ['table']);
+  // Il reste quelque chose à voir, ou pas de filtre : rien ne change.
+  for (const filtre of [null, { type: 'genre', valeur: 'routes' }, { type: 'module', valeur: 'ventes' }, { type: 'liens', valeur: 'b' }]) assert.equal(accorder(model, filtre, masques), masques);
+});
+
+test('genres masqués, projet regroupé : le bâtiment entier s’éteint, et revient quand on isole un de ses fichiers', () => {
+  const m = regrouper({ elements: [el('a1', 'test', 'm'), el('a2', 'test', 'm'), el('a3', 'test', 'm'), el('b', 'routes', 'm'), el('c', 'model', 'm')],
+    links: [{ from: 'a1', to: 'b', kind: 'call' }, { from: 'b', to: 'c', kind: 'call' }] }, { seuil: 1, batimentsMax: 3 });
+  assert.deepEqual(vusSans(['test'], null, m), ['b,c', 'bc']);
+  assert.deepEqual([...accorder(m, { type: 'liens', valeur: 'a1' }, new Set(['test']))], []);
 });

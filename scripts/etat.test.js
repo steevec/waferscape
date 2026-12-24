@@ -10,12 +10,12 @@ const entrees = indexer({ elements: [
   { id: 'groupe:1', name: 'lib · 2 fichiers', path: 'lib', kind: 'script', membres: [{ id: 'e3', name: 'a.js', path: 'lib/a.js' }, { id: 'e4', name: 'b.js', path: 'lib/b.js' }] },
   { id: 'e5', name: 'sans chemin', kind: 'table' },
 ] });
-const vide = { choix: null, filtre: null, camera: null };
+const vide = { choix: null, filtre: null, masques: [], camera: null };
 
 test('aller-retour : accents, espaces et caractères réservés', () => {
   for (const chemin of ['src/été à la mer/#1 & co=50%+.js', 'a?b.js', '<b>x</b>.js', '日本/語.py']) {
     for (const filtre of [null, { type: 'genre', valeur: 'class' }, { type: 'module', valeur: chemin }, { type: 'sans-lien', valeur: null }, { type: 'liens', valeur: { chemin, nom: 'é&#', groupe: false } }]) {
-      const etat = { choix: { chemin, nom: null, groupe: false }, filtre, camera: [1.25, -2, 0, 3, 4.5, -6.01] };
+      const etat = { choix: { chemin, nom: null, groupe: false }, filtre, masques: ['test', 'table'], camera: [1.25, -2, 0, 3, 4.5, -6.01] };
       const fragment = ecrireEtat(etat);
       assert.deepEqual(lireEtat('#' + fragment), etat);
       assert.equal(new URL('http://x/#' + fragment).hash, '#' + fragment);
@@ -31,6 +31,13 @@ test('titre de l’onglet : le bâtiment ouvert, le projet, puis Waferscape', ()
 test('rien à dire : fragment vide ; un chemin simple reste lisible', () => {
   assert.equal(ecrireEtat(vide), '');
   assert.equal(ecrireEtat({ choix: repereDe(entrees, 'e2'), camera: [1.234, 2, 3, 0, 0, 0] }), 'fichier=src/seul.js&camera=1.23,2,3,0,0,0');
+});
+
+test('genres masqués : liste lisible, sans vide ni doublon', () => {
+  assert.equal(ecrireEtat({ masques: ['test', 'table'] }), 'masques=test,table');
+  assert.equal(ecrireEtat({ masques: [] }), '');
+  assert.deepEqual(lireEtat('#masques=test,,test,table').masques, ['test', 'table']);
+  assert.deepEqual(lireEtat('#masques=').masques, []);
 });
 
 test('adresse corrompue ou étrangère : ignorée sans erreur', () => {
