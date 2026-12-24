@@ -831,20 +831,25 @@ function extrairePython(texte, chemin) {
   let classes = 0, methodes = 0, fonctions = 0, cas = 0;
   // Les « def » sont empilés aussi : une fonction écrite dans un test n'est pas un test de plus.
   const pile = [];
-  for (const r of m.matchAll(/^([ \t]*)(?:async\s+)?(class|def)\s+([\p{L}_][\w\u0080-\uFFFF]*)/gmu)) {
+  let principal = -1;   // indentation d'un « if __name__ == '__main__' » ouvert : pytest n'y ramasse aucun test
+  for (const r of m.matchAll(/^([ \t]*)(?:(?:async\s+)?(class|def)\s+([\p{L}_][\w\u0080-\uFFFF]*)|(if\s+__name__)\b|(?:if|elif|else|try|except|finally|with|for|while|match)\b)/gmu)) {
     const indentation = r[1].replace(/\t/g, '  ').length;
     while (pile.length && pile[pile.length - 1].indentation >= indentation) pile.pop();
+    if (indentation <= principal) principal = -1;
+    if (r[4]) principal = indentation;
+    if (!r[2]) continue;   // un « if » ou un « try » ferme les blocs plus profonds : la fonction qu'il contient n'est pas dans la précédente
     const parent = pile[pile.length - 1], dansClasse = !!parent && parent.dansClasse;
     if (r[2] === 'class') {
       classes++;
       // Classe de tests (pytest, unittest, Django) : son nom ou une classe mère le dit.
       BASES_PY.lastIndex = r.index + r[0].length;
       const bases = BASES_PY.exec(m);
-      pile.push({ indentation, dansClasse: true, tests: /^Test|Test(?:s|Case)?$/.test(r[3]) || (!!bases && /Test(?:s|Case)?\b/.test(bases[1])) });
+      pile.push({ indentation, classe: true, dansClasse: true, tests: /^Test|Test(?:s|Case)?$/.test(r[3]) || (!!bases && /Test(?:s|Case)?\b/.test(bases[1])) });
     } else {
-      if (dansClasse) methodes++; else fonctions++;
+      // Une fonction écrite dans une autre (décorateur, fermeture) ne compte pas, comme en JS.
+      if (!parent || parent.classe) { if (dansClasse) methodes++; else fonctions++; }
       // Hors classe de tests, une méthode « test_connection » reste du code applicatif.
-      if (r[3].startsWith('test_') && (!parent || parent.tests)) cas++;
+      if (r[3].startsWith('test_') && principal < 0 && (!parent || parent.tests)) cas++;
       pile.push({ indentation, dansClasse, tests: false });
     }
   }

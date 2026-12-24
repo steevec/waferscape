@@ -591,6 +591,21 @@ test('analyse : un en-tête de classe très long et une méthode sur la ligne de
   assert.equal(ts.methodes, 2);
 });
 
+test('Python : « Classe » ou « Fonctions » selon ce qui domine dans le fichier', () => {
+  const lire = (src) => { const e = extraire('py', src); return [classer('app/outil.py', 'py', e).kind, e.classes, e.methodes, e.fonctions]; };
+  const donnees = (n) => `@dataclass\nclass Donnee${n}:\n    prix: int = 0\n`;
+  const fonctions = (n) => Array.from({ length: n }, (_, i) => `def f${i}():\n    pass\n`).join('');
+  const riche = 'class Panier:\n    def ajouter(self): pass\n    async def vider(self): pass\n';
+  assert.deepEqual(lire(donnees(1) + fonctions(33)), ['functions', 1, 0, 33]);
+  assert.deepEqual(lire(riche + fonctions(1)), ['class', 1, 2, 1]);
+  assert.deepEqual(lire(donnees(1) + donnees(2)), ['class', 2, 0, 0]);
+  assert.deepEqual(lire(donnees(1) + donnees(2) + fonctions(1)), ['class', 2, 0, 1]);
+  assert.deepEqual(lire(riche + fonctions(3)), ['class', 1, 2, 3], 'à égalité, la classe l’emporte');
+  assert.deepEqual(lire(fonctions(1)), ['functions', 0, 0, 1]);
+  // Une fonction écrite dans une fonction ou une méthode ne compte pas ; sous un « if », elle compte.
+  assert.deepEqual(lire('class A:\n    def m(self):\n        def interne(): pass\ndef deco(f):\n    def enveloppe(): pass\n    def autre(): pass\nif X:\n    def g(): pass\n'), ['class', 1, 1, 2]);
+});
+
 test('Python : tests comptés dans les classes et en « async def », pas les méthodes applicatives', () => {
   const tests = (src) => extraire('py', src).tests;
   assert.equal(tests(`class TestA(unittest.TestCase):
@@ -604,5 +619,8 @@ test('Python : tests comptés dans les classes et en « async def », pas les m�
   assert.equal(tests('class PanierTests(\n    SimpleTestCase,\n):\n    def test_a(self): pass\n    def test_b(self): pass\n'), 2);
   // Ni « test_connection » d'une classe ordinaire, ni « test_func » d'une vue Django ne font un fichier de tests.
   assert.equal(tests('class Base:\n    def test_connection(self): pass\nclass Vue(UserPassesTestMixin, View):\n    def test_func(self): return True\n'), 0);
+  // Un essai à la main sous « if __name__ » n'en est pas un ; sous un autre « if », si.
+  assert.equal(tests('class Zone:\n    def lire(self): pass\nif __name__ == "__main__":\n    def test_zone(): pass\n'), 0);
+  assert.equal(tests('def aide():\n    pass\nif X:\n    def test_zone(): pass\n'), 1);
   assert.equal(tests('class TestVide:\n    pass\n'), 1);
 });

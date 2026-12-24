@@ -125,7 +125,9 @@ derniers (`tests`, `test`, `__tests__`, `spec`, `e2e`, `phpunit`, `cypress`…),
 - `data` / `model` : un dossier de modèles, un fichier `models.py`, `schema.py`, l’import d’un ORM
   (`sqlalchemy`, `django.db`, `peewee`…) ou au moins deux requêtes ;
 - `server` / `routes` : `urls.py`, `routes.py`, `views.py`, `api.py`, ou un dossier `api`, `controllers` ;
-- `server` / `class` avec une classe, `functions` sinon.
+- `server` / `functions` : aucune classe, ou plus de fonctions que de classes et de méthodes réunies (une
+  fonction écrite dans une autre ne compte pas) ;
+- `server` / `class` sinon.
 
 **PHP** :
 

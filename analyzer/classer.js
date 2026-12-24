@@ -116,7 +116,10 @@ function classerPy(e, base, dossiers, test) {
   if (test) return { layer: 'server', kind: 'test' };
   if (roleLePlusProfond(dossiers) === 'data' || /^(?:models?|entities|schema|database|db)$/.test(base) || (e.imports || []).some((s) => ORM_PY.test(s.split(':')[0])) || e.sql >= 2) return { layer: 'data', kind: 'model' };
   if (e.routes || /^(?:urls|routes|controllers?|views?|api)$/.test(base) || ['route', 'router', 'api', 'controller', 'view'].includes(canon(dossiers[dossiers.length - 1] || ''))) return { layer: 'server', kind: 'routes' };
-  return { layer: 'server', kind: e.classes ? 'class' : 'functions' };
+  // Une petite classe de données ne fait pas d'un fichier de fonctions une « Classe » : chaque classe et
+  // chaque méthode pèse autant qu'une fonction. Ne comparer qu'aux méthodes ferait basculer cinq classes
+  // de données suivies d'un main() (vu sur la bibliothèque standard de Python, le 24/12/2026).
+  return { layer: 'server', kind: e.classes && e.fonctions <= e.classes + e.methodes ? 'class' : 'functions' };
 }
 
 function classerPhp(e, base, dossiers, test) {
