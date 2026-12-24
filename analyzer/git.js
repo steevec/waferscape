@@ -44,3 +44,17 @@ export function gardesParGit(dossier) {
   if (git(dossier, ['check-ignore', '-q', '.']).status === 0) return null;
   return new Set(liste.stdout.split('\0').filter(Boolean).map((c) => cle(c.replace(/\/$/, ''))));
 }
+
+// Dossiers qui contiennent au moins un chemin de `liste`, à tout niveau : lister() n'ouvre pas les autres.
+export function dossiersDe(liste) {
+  const dossiers = new Set();
+  for (const chemin of liste) {
+    // Un dossier déjà connu a déjà ses parents : chaque dossier n'est remonté qu'une fois.
+    for (let i = chemin.lastIndexOf('/'); i > 0; i = chemin.lastIndexOf('/', i - 1)) {
+      const dossier = chemin.slice(0, i);
+      if (dossiers.has(dossier)) break;
+      dossiers.add(dossier);
+    }
+  }
+  return dossiers;
+}

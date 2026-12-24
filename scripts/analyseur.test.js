@@ -14,7 +14,7 @@ import { extraire, lister, EXTENSIONS } from '../analyzer/scan.js';
 import { classer } from '../analyzer/classer.js';
 import { releverSql, nomTable } from '../analyzer/sql.js';
 import { analyser } from '../analyzer/analyze.js';
-import { construireModele } from '../analyzer/model.js';
+import { analysePour, construireModele } from '../analyzer/model.js';
 import { motif, correspond } from '../analyzer/config.js';
 import { layoutRadial } from '../viewer/layout.js';
 
@@ -450,7 +450,7 @@ test('Parcours : tiers, exclusions, compressés, ordre déterministe', () => {
   const { fichiers, comptes } = lister(d, (c) => c === 'src/a.ts' || c.startsWith('inde'));
   fs.rmSync(d, { recursive: true, force: true });
   assert.deepEqual(fichiers.map((f) => f.chemin), ['a.php', 'src/z.js']);
-  assert.deepEqual(comptes, { tiers: 4, exclus: 2, compres: 1, gros: 1, limite: 0, gitignore: 0 });
+  assert.deepEqual(comptes, { tiers: 4, exclus: 2, compres: 1, gros: 1, limite: 0, gitignore: 0, dossiersGit: 0 });
   assert.ok(EXTENSIONS.vue && EXTENSIONS.svelte && EXTENSIONS.py && EXTENSIONS.sql);
 });
 
@@ -497,16 +497,45 @@ test('Parcours : dans un dépôt git, ce que le .gitignore écarte n’est pas r
   git(d, 'add', '-f', 'suivi.local.js');                  // suivi malgré le motif : gardé
   const { fichiers, comptes } = lister(d);
   assert.deepEqual(fichiers.map((f) => f.chemin), ['a.js', 'lib/c.js', 'src/b.js', 'src/été.js', 'suivi.local.js']);
-  assert.equal(comptes.gitignore, 5);
+  assert.equal(comptes.gitignore, 3);
+  assert.equal(comptes.dossiersGit, 2, 'generated/ et ignore-moi/');
   assert.deepEqual(chemins(d, { gitignore: false }), tout);
   assert.deepEqual(chemins(path.join(d, 'src')), ['b.js', 'été.js'], 'sous-dossier d’un dépôt');
   assert.deepEqual(chemins(path.join(d, 'ignore-moi')), ['d.js'], 'dossier ignoré mais désigné');
 
-  assert.match(analyser(d, { cache: false }).analysis.limits.join('\n'), /5 fichiers ignorés par le \.gitignore du projet\./);
+  const { analysis } = analyser(d, { cache: false });
+  assert.match(analysis.limits.join('\n'), /3 fichiers ignorés par le \.gitignore du projet\.\n2 dossiers non parcourus : git n'y garde aucun fichier\./);
+  assert.match(analysePour(analysis, 'en').limits.join('\n'), /3 files ignored by the project’s \.gitignore\.\n2 folders not scanned: git keeps no files there\./);
   ecrire(d, { '.waferscape.json': '{"gitignore": false}' });
   assert.equal(analyser(d, { cache: false }).analysis.files, 10);
   ecrire(d, { '.waferscape.json': '{"gitignore": "non"}' });
   assert.throws(() => analyser(d), /« gitignore » doit être true ou false/);
+});
+
+test('Parcours : un dossier où git ne garde rien n’est pas ouvert, un dossier utile l’est toujours', (t) => {
+  const d = projet({
+    '.gitignore': 'donnees/\nsorties/\n',
+    'donnees/profil/cache/x.js': 'a', 'donnees/depot/y.js': 'a',
+    'sorties/ancien/garde.js': 'a', 'sorties/ancien/jete.js': 'a', 'sorties/autre/z.js': 'a',
+    'Src/Été/profond/a.js': 'a', 'modules/imbrique/src/b.js': 'a', 'modules/imbrique/tmp/c.js': 'a',
+    'modules/imbrique/.gitignore': 'tmp/\n',
+  });
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  git(d, 'init', '-q');
+  git(path.join(d, 'donnees/depot'), 'init', '-q');       // dépôt dans un dossier ignoré : ignoré aussi
+  git(path.join(d, 'modules/imbrique'), 'init', '-q');
+  git(d, 'add', '-f', 'sorties/ancien/garde.js');         // suivi au fond d'un dossier ignoré : gardé
+
+  const ouverts = [], lire = fs.readdirSync;
+  t.mock.method(fs, 'readdirSync', (dossier, ...reste) => {
+    ouverts.push(path.relative(d, dossier).replaceAll('\\', '/'));
+    return lire(dossier, ...reste);
+  });
+  const { fichiers, comptes } = lister(d);
+  assert.deepEqual(fichiers.map((f) => f.chemin), ['Src/Été/profond/a.js', 'modules/imbrique/src/b.js', 'sorties/ancien/garde.js']);
+  assert.deepEqual(ouverts, ['', 'Src', 'Src/Été', 'Src/Été/profond', 'modules', 'modules/imbrique', 'modules/imbrique/src', 'sorties', 'sorties/ancien']);
+  assert.equal(comptes.dossiersGit, 3, 'donnees/, sorties/autre/ et modules/imbrique/tmp/');
+  assert.equal(comptes.gitignore, 1, 'sorties/ancien/jete.js');
 });
 
 // Un fichier mal formé ou très chargé ne doit pas figer le démarrage : le temps d'analyse reste

@@ -169,6 +169,7 @@ function messagesDe(cible, { fichiers, coupes, regroupe, plafond, ignorees, comp
     if (ignorees) notes.push(`${dire(ignorees, 'table lue une seule fois non dessinée', 'tables lues une seule fois non dessinées')}.`);
     if (compteurs.limite) notes.push(`Parcours arrêté à ${dire(fichiers, 'fichier', 'fichiers')} : ${dire(compteurs.limite, 'fichier ou dossier de plus non lu', 'fichiers ou dossiers de plus non lus')}.`);
     if (compteurs.gitignore) notes.push(`${dire(compteurs.gitignore, 'fichier ignoré', 'fichiers ignorés')} par le .gitignore du projet.`);
+    if (compteurs.dossiersGit) notes.push(`${dire(compteurs.dossiersGit, 'dossier non parcouru', 'dossiers non parcourus')} : git n'y garde aucun fichier.`);
     if (compteurs.gros) notes.push(`${dire(compteurs.gros, 'fichier de plus de 2 Mo ignoré', 'fichiers de plus de 2 Mo ignorés')}.`);
     if (compteurs.compres) notes.push(`${dire(compteurs.compres, 'fichier compressé (*.min.js, bundle) ignoré', 'fichiers compressés (*.min.js, bundles) ignorés')}.`);
     if (limites.illisibles) notes.push(`${dire(limites.illisibles, 'fichier illisible', 'fichiers illisibles')}.`);
@@ -178,6 +179,7 @@ function messagesDe(cible, { fichiers, coupes, regroupe, plafond, ignorees, comp
     if (ignorees) notes.push(`${dire(ignorees, 'table read only once omitted', 'tables read only once omitted')}.`);
     if (compteurs.limite) notes.push(`Scan stopped at ${dire(fichiers, 'file', 'files')}: ${dire(compteurs.limite, 'additional file or folder skipped', 'additional files or folders skipped')}.`);
     if (compteurs.gitignore) notes.push(`${dire(compteurs.gitignore, 'file ignored', 'files ignored')} by the project’s .gitignore.`);
+    if (compteurs.dossiersGit) notes.push(`${dire(compteurs.dossiersGit, 'folder', 'folders')} not scanned: git keeps no files there.`);
     if (compteurs.gros) notes.push(`${dire(compteurs.gros, 'file over 2 MB skipped', 'files over 2 MB skipped')}.`);
     if (compteurs.compres) notes.push(`${dire(compteurs.compres, 'minified or bundled file skipped', 'minified or bundled files skipped')}.`);
     if (limites.illisibles) notes.push(`${dire(limites.illisibles, 'unreadable file', 'unreadable files')}.`);

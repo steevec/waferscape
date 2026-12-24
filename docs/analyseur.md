@@ -70,8 +70,10 @@ Aucun fichier du projet n’est modifié, hors le dossier de cache (voir plus ba
 Quand le dossier analysé est un dépôt git (ou un de ses sous-dossiers), la ville ne montre que la liste
 de `git ls-files --cached --others --exclude-standard` : les fichiers suivis, même si un motif les
 désigne, et les fichiers non suivis qu’aucun `.gitignore`, `.git/info/exclude` ni fichier d’exclusions
-global n’écarte. Le bilan dit combien de fichiers de code ont été ainsi laissés. Un sous-module ou un
-dépôt imbriqué non ignoré suit ses propres règles.
+global n’écarte. Un dossier où git ne garde aucun fichier n’est pas ouvert : de grosses données ignorées
+ne ralentissent pas l’analyse. Le bilan donne donc deux comptes : les dossiers non parcourus (sans dire
+ce qu’ils contiennent) et, dans les dossiers parcourus, les fichiers de code écartés. Un sous-module ou
+un dépôt imbriqué non ignoré suit ses propres règles.
 
 Tout est parcouru, comme hors d’un dépôt, quand git est absent ou ne répond pas en 10 secondes, quand
 le dépôt qui contient le dossier ignore ce dossier en entier, ou quand la liste est vide.

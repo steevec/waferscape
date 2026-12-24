@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { releverSql } from './sql.js';
 import { django, laravel, prisma } from './orm.js';
-import { cle, gardesParGit } from './git.js';
+import { cle, dossiersDe, gardesParGit } from './git.js';
 
 // Extension -> langue. Tout autre fichier n'est pas ouvert.
 export const EXTENSIONS = {
@@ -38,11 +38,13 @@ const FICHIERS_MAX = 50000;
 // Parcourt `racine` et rend les fichiers de code, en chemin relatif à barres obliques, triés par
 // ordre d'octets (deux analyses du même projet donnent le même modèle). Liens symboliques et
 // jonctions ne sont pas suivis ; un dossier illisible est sauté. Dans un dépôt git, ce que ses
-// .gitignore écartent est compté mais pas rendu (option gitignore à faux : tout est rendu).
+// .gitignore écartent est compté mais pas rendu (option gitignore à faux : tout est rendu) ; un dossier
+// où git ne garde aucun fichier n'est pas ouvert, il compte pour un dans `comptes.dossiersGit`.
 export function lister(racine, exclus = () => false, { gitignore = true } = {}) {
-  const fichiers = [], comptes = { tiers: 0, exclus: 0, compres: 0, gros: 0, limite: 0, gitignore: 0 };
-  // `garde` : null sans git, sinon { liste, depuis } — les chemins du dépôt courant, relatifs à `depuis`.
-  const depot = (absolu, rel) => { const liste = gardesParGit(absolu); return liste && { liste, depuis: rel.length }; };
+  const fichiers = [], comptes = { tiers: 0, exclus: 0, compres: 0, gros: 0, limite: 0, gitignore: 0, dossiersGit: 0 };
+  // `garde` : null sans git, sinon { liste, dossiers, depuis } — les chemins du dépôt courant et les dossiers
+  // qui les contiennent, relatifs à `depuis`.
+  const depot = (absolu, rel) => { const liste = gardesParGit(absolu); return liste && { liste, dossiers: dossiersDe(liste), depuis: rel.length }; };
   const estGarde = (garde, relatif) => !garde || garde.liste.has(cle(relatif.slice(garde.depuis)));
   const parcourir = (absolu, rel, garde) => {
     let entrees;
@@ -53,10 +55,12 @@ export function lister(racine, exclus = () => false, { gitignore = true } = {}) 
       if (ent.isDirectory()) {
         if (TIERS.has(nom.toLowerCase())) { comptes.tiers++; continue; }
         if (exclus(relatif + '/')) { comptes.exclus++; continue; }   // barre finale : c'est un dossier
+        const nomGit = garde && cle(relatif.slice(garde.depuis)), imbrique = !!garde && garde.liste.has(nomGit);
+        if (garde && !imbrique && !garde.dossiers.has(nomGit)) { comptes.dossiersGit++; continue; }
         if (fichiers.length >= FICHIERS_MAX) { comptes.limite++; continue; }   // le plafond atteint, on ne descend plus
         const chemin = path.join(absolu, nom);
         // Sous-module ou dépôt imbriqué que le dépôt courant n'ignore pas : ses propres règles valent.
-        parcourir(chemin, relatif + '/', garde && garde.liste.has(cle(relatif.slice(garde.depuis))) ? depot(chemin, relatif + '/') : garde);
+        parcourir(chemin, relatif + '/', imbrique ? depot(chemin, relatif + '/') : garde);
       } else if (ent.isFile()) {
         const langue = EXTENSIONS[nom.slice(nom.lastIndexOf('.') + 1).toLowerCase()];
         if (langue === 'prisma' && nom !== 'schema.prisma') continue;
