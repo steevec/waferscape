@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { Builder, buildCore, buildElement, substrate, seeded } from './kit.js';
 import { creerPoseur } from './annexes.js';
-import { boxUV } from './primitives.js';
+import { boxUV, tubesAPlat } from './primitives.js';
 import { LINK_COLOR } from './materials.js';
 import { layoutRadial } from './layout.js';
 import { liensDessines } from './plafond.js';
@@ -258,7 +258,7 @@ export function buildCity(model, M) {
     for (let i = 0; i <= nArc; i++) { const t = tA + (dt * i) / nArc; pts.push(new THREE.Vector3(rr * Math.cos(t), y, -rr * Math.sin(t))); }
     pts.push(new THREE.Vector3(rB * Math.cos(tB), y, -rB * Math.sin(tB)));
     const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.05);
-    const haut = new THREE.CatmullRomCurve3(pts.map((v) => v.clone().setY(v.y + 0.16)), false, 'catmullrom', 0.05);
+    const haut = new THREE.CatmullRomCurve3(pts.map((v) => v.clone().setY(v.y + HAUT_FLUX)), false, 'catmullrom', 0.05);
     const coul = LINK_COLOR[l.kind] || '#ffffff', seg = Math.max(8, pts.length * 2);
     flux.push({ lien: l, curve: haut, rail: curve, seg, coul, len: haut.getLength(), kind: l.kind, refs: l.refs > 0 ? l.refs : 1 });
   }
@@ -270,6 +270,9 @@ export function buildCity(model, M) {
   city.add(etiquettes.groupe);
   return { city, pickables, layout: L, radius: Rw, flux, bus, etiquettes, annexes, decor };
 }
+
+// Hauteur du filet lumineux d'un bus, où courent les paquets, au-dessus de son rail.
+const HAUT_FLUX = 0.16;
 
 // Au-delà de ce nombre de bus, leurs tubes ont moins de pans : à 2 000 bus en tubes pleins, la carte
 // graphique passait de 22 à 53 ms par image, contre 24 ms en tubes allégés (mesuré le 23/12/2026).
@@ -283,7 +286,8 @@ function tracerBus(M, flux) {
   for (const f of flux) {
     if (!parCouleur.has(f.coul)) parCouleur.set(f.coul, { b: new Builder(), liste: [] });
     const c = parCouleur.get(f.coul);
-    const tubes = [new THREE.TubeGeometry(f.rail, f.seg, 0.2, pansRail, false), new THREE.TubeGeometry(f.curve, f.seg, 0.06, pansGorge, false)];
+    // f.curve est f.rail relevée de HAUT_FLUX : les deux tubes partagent le même parcours.
+    const tubes = tubesAPlat(f.rail, f.seg, [{ rayon: 0.2, pans: pansRail }, { rayon: 0.06, pans: pansGorge, dy: HAUT_FLUX }]);
     c.liste.push({ f, n: tubes.map((t) => t.index.count) });
     c.b.add(M.ceramic(), tubes[0]).add(M.light(f.coul, 0.6), tubes[1]);
   }

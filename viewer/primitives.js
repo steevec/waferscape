@@ -4,7 +4,6 @@
 // construit ici suit la même règle : un tirage déterministe (graine = identifiant) redonne toujours
 // les mêmes objets.
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export { mergeGeometries };
@@ -32,6 +31,58 @@ export function boxUV(geo, tile = 9, parFace = false) {
   return geo;
 }
 
+// Bloc biseauté centré sur l'origine, au bit près celui de RoundedBoxGeometry (2 segments) suivi de boxUV.
+// Ses normales ne dépendent pas des cotes : elles sont calculées une fois, sur un cube de référence, et
+// chaque bloc ne fait qu'écarter les huit coins. RoundedBoxGeometry les recalculait à chaque bloc, avec des
+// coordonnées de texture aussitôt remplacées : 1,4 s sur les 4,7 s d'une ville de 2 451 éléments (24/12/2026).
+let _cube = null;
+function cubeDeReference() {
+  const pas = 5, demi = 0.5 / pas, { array } = new THREE.BoxGeometry(1, 1, 1, pas, pas, pas).toNonIndexed().attributes.position;
+  const coins = new Int8Array(array.length), normales = new Float64Array(array.length), v = new THREE.Vector3();
+  for (let i = 0; i < array.length; i += 3) {
+    v.fromArray(array, i);
+    for (let a = 0; a < 3; a++) coins[i + a] = Math.sign(array[i + a]);
+    v.set(v.x - coins[i] * demi, v.y - coins[i + 1] * demi, v.z - coins[i + 2] * demi).normalize().toArray(normales, i);
+  }
+  return { coins, normales, normales32: new Float32Array(normales) };
+}
+export function blocBiseaute(w, h, d, rayon) {
+  const { coins, normales, normales32 } = (_cube ??= cubeDeReference());
+  const r = Math.min(w / 2, h / 2, d / 2, rayon), x = w / 2 - r, y = h / 2 - r, z = d / 2 - r;
+  const p = new Float32Array(coins.length);
+  for (let i = 0; i < p.length; i += 3) {
+    p[i] = x * coins[i] + normales[i] * r; p[i + 1] = y * coins[i + 1] + normales[i + 1] * r; p[i + 2] = z * coins[i + 2] + normales[i + 2] * r;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normales32.slice(), 3));
+  return boxUV(g);
+}
+
+// Tubes le long d'une même courbe à plat (y constant), au bit près ceux de TubeGeometry : `sortes` donne le
+// rayon, le nombre de pans et la hauteur ajoutée de chacun. La courbe n'est parcourue qu'une fois pour tous.
+export function tubesAPlat(courbe, seg, sortes) {
+  const { normals, binormals } = courbe.computeFrenetFrames(seg, false);
+  const points = Array.from({ length: seg + 1 }, (_, i) => courbe.getPointAt(i / seg)), v = new THREE.Vector3();
+  return sortes.map(({ rayon, pans, dy = 0 }) => {
+    const n = (seg + 1) * (pans + 1), p = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), index = new Uint32Array(seg * pans * 6);
+    const tour = Array.from({ length: pans + 1 }, (_, j) => { const a = j / pans * Math.PI * 2; return [Math.sin(a), -Math.cos(a)]; });
+    let k = 0, f = 0;
+    for (let i = 0; i <= seg; i++) for (let j = 0; j <= pans; j++, k++) {
+      const P = points[i], N = normals[i], B = binormals[i], [s, c] = tour[j];
+      v.set(c * N.x + s * B.x, c * N.y + s * B.y, c * N.z + s * B.z).normalize().toArray(nor, k * 3);
+      p[k * 3] = P.x + rayon * v.x; p[k * 3 + 1] = P.y + dy + rayon * v.y; p[k * 3 + 2] = P.z + rayon * v.z;
+      uv[k * 2] = i / seg; uv[k * 2 + 1] = j / pans;
+      if (i === seg || j === pans) continue;
+      const b = k + pans + 1;
+      index[f++] = k; index[f++] = b; index[f++] = k + 1; index[f++] = b; index[f++] = b + 1; index[f++] = k + 1;
+    }
+    const g = new THREE.BufferGeometry().setIndex(new THREE.BufferAttribute(index, 1));
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    return g;
+  });
+}
+
 // Normales de face : lissées sur le profil, elles s'interpolaient en dents de scie sur les
 // grands disques plats (triangles en éventail jusqu'au centre).
 // Le profil doit tourner dans le sens trigonométrique (r, y) pour que les faces regardent dehors ;
@@ -41,6 +92,30 @@ export function profilGeo(pts, seg = 48) {
   if (aire < 0) pts = [...pts].reverse();
   const g = new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), seg).toNonIndexed(); g.computeVertexNormals();
   return boxUV(g, 9, true);
+}
+
+// Copie non indexée de `geo`, transformée par `m` (rotation, échelle et position), réduite à la position, la
+// normale et la texture. Même résultat que toNonIndexed puis applyMatrix4, en un seul passage.
+const _n3 = new THREE.Matrix3();
+export function deplier(geo, m) {
+  const { position, normal, uv } = geo.attributes, idx = geo.index?.array, total = idx ? idx.length : position.count;
+  const g = new THREE.BufferGeometry(), e = m.elements, k = _n3.getNormalMatrix(m).elements;
+  const p = position.array, p2 = new Float32Array(total * 3), n = normal.array, n2 = new Float32Array(total * 3);
+  for (let i = 0, o = 0; i < total; i++, o += 3) {
+    const s = (idx ? idx[i] : i) * 3;
+    let x = p[s], y = p[s + 1], z = p[s + 2];
+    p2[o] = e[0] * x + e[4] * y + e[8] * z + e[12]; p2[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; p2[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+    x = n[s]; y = n[s + 1]; z = n[s + 2];
+    const a = k[0] * x + k[3] * y + k[6] * z, b = k[1] * x + k[4] * y + k[7] * z, c = k[2] * x + k[5] * y + k[8] * z, inv = 1 / (Math.sqrt(a * a + b * b + c * c) || 1);
+    n2[o] = a * inv; n2[o + 1] = b * inv; n2[o + 2] = c * inv;
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(p2, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n2, 3));
+  if (uv) {
+    const t = uv.array, t2 = new Float32Array(total * 2);
+    for (let i = 0; i < total; i++) { const s = (idx ? idx[i] : i) * 2; t2[i * 2] = t[s]; t2[i * 2 + 1] = t[s + 1]; }
+    g.setAttribute('uv', new THREE.BufferAttribute(t2, 2));
+  }
+  return g;
 }
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
@@ -54,10 +129,8 @@ export class Builder {
   poser(mat, geo, x = 0, y = 0, z = 0, q = _q, k = 1) {
     if (this.decalage) { x += this.decalage[0]; y += this.decalage[1]; z += this.decalage[2]; }
     _p.set(x, y, z); _m.compose(_p, q, _s.setScalar(k));
-    const g = (geo.index ? geo.toNonIndexed() : geo); g.applyMatrix4(_m);
-    for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(a)) g.deleteAttribute(a);
     if (!this.parts.has(mat)) this.parts.set(mat, []);
-    this.parts.get(mat).push(g);
+    this.parts.get(mat).push(deplier(geo, _m));
     return this;
   }
   add(mat, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, k = 1) {
@@ -67,7 +140,7 @@ export class Builder {
   // Bloc biseauté posé sur y (y = base du bloc).
   box(mat, w, h, d, x, y, z, ry = 0, bevel = 0.12) {
     const r = Math.max(0.005, Math.min(bevel, w / 2.2, h / 2.2, d / 2.2));
-    return this.add(mat, boxUV(new RoundedBoxGeometry(w, h, d, 2, r)), x, y + h / 2, z, 0, ry, 0);
+    return this.add(mat, blocBiseaute(w, h, d, r), x, y + h / 2, z, 0, ry, 0);
   }
   // Pavé net (lumières, fentes) : moins de sommets qu'un bloc biseauté.
   slab(mat, w, h, d, x, y, z, ry = 0) { return this.add(mat, new THREE.BoxGeometry(w, h, d), x, y + h / 2, z, 0, ry, 0); }
@@ -103,7 +176,7 @@ export class Pose {
   }
   // Bloc biseauté posé sur y (y = base du bloc).
   box(mat, w, h, d, x, y, z, ry = 0, bevel = 0.03) {
-    return this.add(mat, boxUV(new RoundedBoxGeometry(w, h, d, 2, Math.max(0.004, Math.min(bevel, w / 2.2, h / 2.2, d / 2.2)))), x, y + h / 2, z, 0, ry, 0);
+    return this.add(mat, blocBiseaute(w, h, d, Math.max(0.004, Math.min(bevel, w / 2.2, h / 2.2, d / 2.2))), x, y + h / 2, z, 0, ry, 0);
   }
   slab(mat, w, h, d, x, y, z, ry = 0) { return this.add(mat, boxUV(new THREE.BoxGeometry(w, h, d)), x, y + h / 2, z, 0, ry, 0); }
   // Cylindre debout : y = base.

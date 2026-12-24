@@ -19,6 +19,7 @@
 - Left alone, the city is redrawn less often, and returns to full speed at the first move.
 - The system's “reduce motion” setting is respected: nothing moves by itself, and the city is only redrawn when something changes.
 - Only lights glow: pale roofs in full sun keep their details up close instead of burning out to white.
+- The city is built about twice as fast on large projects, with the same image.
 
 ## 0.2.0 (2026-12-23)
 
