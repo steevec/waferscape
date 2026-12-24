@@ -39,6 +39,11 @@ export function ecrireEtat({ choix = null, filtre = null, camera = null }) {
   return p.toString().replace(/%2F/g, '/').replace(/%2C/g, ',');
 }
 
+// Titre de l'onglet, du plus précis au plus général : un onglet étroit n'en montre que le début.
+export function titreOnglet(projet, batiment = null) {
+  return [batiment, projet, 'Waferscape'].filter(Boolean).join(' · ');
+}
+
 // Lecture inverse. Ne lève jamais d'erreur : une partie absente ou mal formée vaut null.
 export function lireEtat(fragment) {
   const p = new URLSearchParams(String(fragment ?? '').replace(/^#/, ''));

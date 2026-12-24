@@ -19,7 +19,7 @@ import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { choisirDirection, coupe, partVue, pointsDuCadre, releverRelief } from './degagement.js';
 import { appliquer, memeFiltre } from './filtre.js';
-import { ecrireEtat, lireEtat, repereDe, trouver } from './etat.js';
+import { ecrireEtat, lireEtat, repereDe, titreOnglet, trouver } from './etat.js';
 import { buildCity, garderBus } from './city.js';
 import { cadrageDepart, cadrageProche, cadrageZone, dansZone } from './layout.js';
 import { REPERES } from './silhouettes.js';
@@ -113,7 +113,9 @@ const model = regrouper(await reponseModele.json());
 if (model.arretSeul) new EventSource('./api/flux');
 M.parts = await loadParts(params.get('modeles') === '0' ? [] : model.models);
 const rg = model.regroupement;
-document.getElementById('projet').textContent = (model.project?.name || texte('Unnamed project', 'Projet sans nom'))
+const nomProjet = model.project?.name || texte('Unnamed project', 'Projet sans nom');
+document.title = titreOnglet(nomProjet);
+document.getElementById('projet').textContent = nomProjet
   + (rg ? ` · ${rg.elements.toLocaleString(langue)} ${texte('items grouped into', 'éléments regroupés en')} ${rg.batiments.toLocaleString(langue)} ${texte('buildings', 'bâtiments')}` : '');
 // Ce que la ville ne montre pas (textes du serveur, posés en textContent) : au centre quand elle est vide,
 // sinon dans un bloc replié. La démonstration n'a ni l'un ni l'autre.
@@ -613,6 +615,7 @@ const parId = new Map(model.elements.map((e) => [e.id, e])), parIdOrigine = new 
 let selection = null, ouvert = null;
 function deselectionner() {
   if (!selection) return;
+  noterVueQuittee();
   surligner(selection.id, false); selection = ouvert = null;
   fiche.hidden = true; fiche.replaceChildren();
   noterEtat();
@@ -623,6 +626,7 @@ function selectionner(id, cherche = null) {
   const vue = vueDe(model, id);
   if (!vue) return null;
   if (ouvert === id) return vue.batiment;
+  noterVueQuittee();
   deselectionner();
   selection = vue.batiment; ouvert = id; surligner(selection.id, true);
   remplirFiche(vue, cherche);
@@ -919,19 +923,24 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
 });
 addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; if (selection) deselectionner(); else filtrer(null); });
 
-// Adresse partageable (etat.js) : bâtiment ouvert, filtre et caméra suivent dans le fragment, sans remplir
-// l'historique. Jamais à chaque image : un choix ou un filtre s'écrit peu après le geste, la vue une fois
-// posée. La fin de l'amorti (OrbitControls), imperceptible mais longue à basse cadence, ne repousse plus rien.
-// La vue du départ ne s'écrit pas : elle dépend de l'écran.
+// Adresse partageable (etat.js) : bâtiment ouvert, filtre et caméra suivent dans le fragment. Seul un
+// changement de bâtiment (fermeture comprise) ajoute une entrée à l'historique : Précédent y ramène ; filtre et
+// caméra remplacent l'entrée en cours, sans le remplir. Jamais à chaque image : un choix ou un filtre s'écrit
+// peu après le geste, la vue une fois posée. La fin de l'amorti (OrbitControls), imperceptible mais longue à
+// basse cadence, ne repousse plus rien. La vue du départ ne s'écrit pas : elle dépend de l'écran.
 const marge = radius * 0.001, vueNotee = { position: camera.position.clone(), cible: controls.target.clone() };
-let minuteurGeste = 0, minuteurVue = 0;
+let minuteurGeste = 0, minuteurVue = 0, choixNote = null; // choixNote : id ouvert dans l'entrée d'historique en cours
 function noterEtat() { clearTimeout(minuteurGeste); minuteurGeste = setTimeout(ecrireAdresse, 150); }
 function noterVue() {
   if (camera.position.distanceTo(vueNotee.position) < marge && controls.target.distanceTo(vueNotee.cible) < marge) return;
   vueNotee.position.copy(camera.position); vueNotee.cible.copy(controls.target);
   clearTimeout(minuteurVue); minuteurVue = setTimeout(ecrireAdresse, 250);
 }
+// Un bâtiment choisi pendant que la vue glisse encore : l'entrée que l'on quitte garde la vue de cet instant.
+function noterVueQuittee() { if (minuteurVue) ecrireAdresse(); }
+function oublierAttente() { clearTimeout(minuteurGeste); clearTimeout(minuteurVue); minuteurVue = 0; }
 function ecrireAdresse() {
+  oublierAttente();
   const { position: p } = camera, { target: c } = controls;
   const auDepart = p.distanceTo(depart.position) < marge && c.distanceTo(depart.cible) < marge;
   const fragment = ecrireEtat({
@@ -939,10 +948,14 @@ function ecrireAdresse() {
     filtre: filtre?.type === 'liens' ? { type: 'liens', valeur: repereDe(entrees, filtre.valeur) } : filtre,
     camera: auDepart ? null : [...p.toArray(), ...c.toArray()],
   });
-  if (location.hash.slice(1) !== fragment) history.replaceState(history.state, '', location.pathname + location.search + (fragment ? '#' + fragment : ''));
+  if (location.hash.slice(1) !== fragment) history[ouvert === choixNote ? 'replaceState' : 'pushState'](history.state, '', location.pathname + location.search + (fragment ? '#' + fragment : ''));
+  choixNote = ouvert;
+  // Après l'entrée d'historique, pas au clic : sinon celle que l'on quitte prendrait le nom du nouveau bâtiment.
+  document.title = titreOnglet(nomProjet, entrees.find((e) => e.id === ouvert)?.nom ?? selection?.name);
 }
 // Ce que l'adresse désigne et que ce projet n'a pas (fichier supprimé, module renommé) est ignoré.
 function appliquerAdresse() {
+  oublierAttente();
   const { choix, filtre: voulu, camera: vue } = lireEtat(location.hash);
   const designe = (repere) => { const entree = trouver(entrees, repere); return entree && (repere.groupe ? entree.batiment : entree.id); };
   deselectionner(); filtrer(null);
@@ -956,11 +969,15 @@ function appliquerAdresse() {
   if (vue && Math.hypot(...vue.slice(3)) < radius * 2 && Math.hypot(...vue.slice(0, 3)) < controls.maxDistance + radius * 2) {
     camera.position.set(...vue.slice(0, 3)); controls.target.set(...vue.slice(3)); controls.update();
   } else vueEnsemble();
+  choixNote = ouvert; // l'entrée existe déjà : la réécrire, ne pas en ajouter une
 }
 controls.addEventListener('change', noterVue);
 // Gestes, amorti et cadrages passent tous par controls.update(), qui émet « change » tant que la vue bouge.
 controls.addEventListener('change', () => { redessiner(); dernierGeste = performance.now(); });
-// Une autre adresse collée dans le même onglet ne recharge pas la page ; replaceState n'émet pas cet événement.
+// Une autre adresse collée dans le même onglet ne recharge pas la page, Précédent et Suivant non plus ;
+// replaceState et pushState n'émettent pas cet événement. « popstate » passe avant lui : une écriture encore en
+// attente mettrait l'état que l'on quitte dans l'entrée où l'on arrive.
+addEventListener('popstate', oublierAttente);
 addEventListener('hashchange', appliquerAdresse);
 
 addEventListener('resize', () => {

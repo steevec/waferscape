@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ecrireEtat, lireEtat, repereDe, trouver } from '../viewer/etat.js';
+import { ecrireEtat, lireEtat, repereDe, titreOnglet, trouver } from '../viewer/etat.js';
 import { indexer } from '../viewer/recherche.js';
 
 const entrees = indexer({ elements: [
@@ -21,6 +21,11 @@ test('aller-retour : accents, espaces et caractères réservés', () => {
       assert.equal(new URL('http://x/#' + fragment).hash, '#' + fragment);
     }
   }
+});
+
+test('titre de l’onglet : le bâtiment ouvert, le projet, puis Waferscape', () => {
+  assert.equal(titreOnglet('kanboard'), 'kanboard · Waferscape');
+  assert.equal(titreOnglet('kanboard', 'Task.php'), 'Task.php · kanboard · Waferscape');
 });
 
 test('rien à dire : fragment vide ; un chemin simple reste lisible', () => {

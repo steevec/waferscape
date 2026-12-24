@@ -4,6 +4,8 @@
 
 ### Viewer
 
+- The browser's Back and Forward buttons go through the buildings you opened, each with its view.
+- The tab is named after the project, and after the open building.
 - Left alone, the city is redrawn less often, and returns to full speed at the first move.
 - The system's “reduce motion” setting is respected: nothing moves by itself, and the city is only redrawn when something changes.
 
