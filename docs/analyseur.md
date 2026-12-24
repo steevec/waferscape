@@ -38,7 +38,7 @@ Un fichier modifié, ajout ou retiré apparaît dès que tu recharges.
 | PHP | `.php`, `.phtml` |
 | JavaScript et TypeScript | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.vue`, `.svelte` |
 | Python | `.py` |
-| C# | `.cs` |
+| C# et Razor | `.cs`, `.razor`, `.cshtml` |
 | Dart | `.dart` |
 | Shell | `.sh`, `.bash`, `.zsh`, `.bats` |
 | SQL | `.sql` |
@@ -146,6 +146,12 @@ derniers (`tests`, `test`, `__tests__`, `spec`, `e2e`, `phpunit`, `cypress`…),
 - `front` / `component` : un écran (`Window`, `Page`, `ComponentBase`…, `.xaml.cs`, `.razor.cs`) ou une
   classe dans un dossier `UI`, `Views`, `Widgets`… ;
 - `server` / `class` avec un type déclaré, `functions` sinon.
+
+**Razor** (`.razor`, `.cshtml`), après le même test de dossier que C# :
+
+- `interface` / `page` : un écran qui a une adresse (`@page`, `[Route]`), ou une vue qu’un contrôleur rend (dans
+  `Views`, hors de `Shared` et de `Components`, sans `_` devant son nom) ;
+- `front` / `component` : tout le reste, `_Imports.razor` et `_ViewStart.cshtml` compris.
 
 **Dart et Flutter** :
 
@@ -264,8 +270,8 @@ Six natures :
 
 | Nature | Ce qui le crée |
 |---|---|
-| `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP ; un `source` ou « `.` » de Shell, un `load` de Bats |
-| `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un type C# employé ; un `import`, `export` ou `part` de Dart ; un `@import`, `@use` ou `@forward` d’une feuille de style |
+| `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP ; un `source` ou « `.` » de Shell, un `load` de Bats ; une vue partielle, une mise en page, un script ou une feuille de style qu’un écran Razor nomme |
+| `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un type C# employé, un composant Blazor posé dans une balise ; un `import`, `export` ou `part` de Dart ; un `@import`, `@use` ou `@forward` d’une feuille de style |
 | `http` | une adresse demandée par un écran (un lien, un `fetch`, une adresse en clair) qui mène à une route déclarée ou à un fichier servi |
 | `call` | une fonction PHP définie dans le projet et appelée ailleurs ; un fichier du projet lancé par un script Shell |
 | `sql` | un fichier qui cite une table dessinée |
@@ -290,6 +296,12 @@ mère, champ, paramètre, `new`, argument générique, attribut, conversion, `Ty
 l’espace de noms du fichier, puis dans ceux qui le contiennent et ceux de ses `using`. Un `global using`
 vaut pour le dossier du fichier qui l’écrit. Deux fichiers possibles : pas de lien. Une classe `partial`
 mène au fichier qui porte son nom (`Carte.cs` plutôt que `Carte.Rendu.cs`), et à aucun s’il n’existe pas.
+
+**Razor** se lit avec C#, et cherche ses types de la même façon : `@inject`, `@model`, `@inherits`, `@using`, blocs
+`@code` et expressions `@…`. S’y ajoutent les composants posés dans les balises (`<Panier />`), les vues nommées
+(`<partial name>`, `Html.PartialAsync`, `Layout`), les fichiers de `wwwroot/` et le code associé (`X.razor.cs`).
+Les `@using` de `_Imports.razor` et de `_ViewImports.cshtml` valent pour leur dossier. L’espace de noms d’un
+composant est son `@namespace`, à défaut le `<RootNamespace>` ou le nom du `.csproj`, suivi de ses sous-dossiers.
 
 **Dart** : `import`, `export` et `part` citent un fichier, depuis le dossier de celui qui les écrit ou par
 `package:nom/…`, qui mène au dossier `lib/` du paquet de ce nom (lu dans les `pubspec.yaml` du projet). Deux
@@ -444,6 +456,7 @@ Le 16/12/2026, Node 24, sur un poste de bureau récent.
 | django | 2 782 | 22 | 2 000 | 2,1 s | 0,32 s |
 
 Pour C#, le 24/12/2026, à froid : eShop (538 fichiers `.cs`) en 0,5 à 0,9 s, Newtonsoft.Json (948) en 2,6 à 3 s.
+Avec ses 58 écrans Razor en plus, eShop passe de 997 à 1 101 liens, en 0,6 à 1,5 s selon la charge du poste.
 Pour Dart, le même jour, à froid : flame 1.30.1 (537 fichiers, 1 374 liens) en 0,25 à 0,35 s, provider 6.1.2 (38) en 0,08 s.
 
 Côté visionneuse, dans un vrai Chrome sans fenêtre, carte graphique réelle :
@@ -464,9 +477,12 @@ Sans carte graphique (rendu logiciel), kanboard mettait 108 secondes avant ce re
   sont regroupés d’office, le reste (les gabarits surtout) se regroupe avec `rules`.
 - **Une fonction PHP déclarée dans plusieurs fichiers** : les appels mènent au premier trouvé, par ordre
   de chemin.
+- **Razor, ce qui n’est pas suivi** : `asp-page`, `asp-controller` et `asp-action`, la navigation d’une page à
+  l’autre, les composants de vue (`Component.InvokeAsync`, `<vc:…>`), les tag helpers du projet, le contrôleur qui
+  rend une vue, le JavaScript des balises `<script>`.
 - **C#, ce qui n’est pas suivi** : méthodes d’extension, type deviné derrière un `var`, membres venus d’un
   `using static`, réflexion, espaces de noms ajoutés par le SDK (`ImplicitUsings`), schéma d’Entity Framework, préfixe
-  d’un groupe de routes, fichiers `.razor` et `.xaml`, références posées dans l’éditeur d’Unity (scènes, prefabs).
+  d’un groupe de routes, fichiers `.xaml`, références posées dans l’éditeur d’Unity (scènes, prefabs).
   Un type imbriqué mène au fichier du type qui le contient. Toutes les branches d’un `#if` sont lues, même
   celles qu’aucune compilation ne garde : un lien peut ne valoir que pour une cible.
 - **Dart, ce qui n’est pas suivi** : les routes de navigation, les adresses demandées par un client HTTP, les
@@ -515,7 +531,7 @@ Le pipeline tient dans `analyzer/` :
 |---|---|
 | `scan.js` | parcourt le dossier, masque chaînes et commentaires, relève par motifs |
 | `texte.js` | outils de lecture partagés : masque, accolades, comptages |
-| `langages/` | un module par langage ajouté (`csharp.js`, `dart.js`, `shell.js`) ; `index.js` dit comment en écrire un |
+| `langages/` | un module par langage ajouté (`csharp.js`, `dart.js`, `shell.js`) ; `razor.js` prépare les écrans que `csharp.js` lit ; `index.js` dit comment en écrire un |
 | `git.js` | ce que le `.gitignore` du projet laisse voir |
 | `sql.js` | tables créées, citées, clés étrangères |
 | `orm.js` | déclarations de tables et relations Laravel, Django et Prisma |

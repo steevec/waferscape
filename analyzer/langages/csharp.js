@@ -9,8 +9,11 @@
 // Non suivis : méthodes d'extension, réflexion, membres venus de « using static », types imbriqués
 // (l'emploi de « Externe.Interne » mène à Externe), schéma d'Entity Framework, références posées dans
 // un éditeur (scènes et prefabs d'Unity, XAML).
+//
+// Les écrans Razor (.razor, .cshtml) sont lus ici aussi : razor.js en tire le C#, le reste est commun.
 
 import { Masque, apparier, compter, compterLignes, dansPlages, profondeurs, sqlDesChaines } from '../texte.js';
+import { classerRazor, completer, formeRazor, rattacher, relierEcrans, traduire } from './razor.js';
 
 // ---- Masquage ---------------------------------------------------------------------
 
@@ -20,11 +23,14 @@ const OUVERTURE = /(\$*)(@?)(\$?)("+)/y, CARACTERE = /'(?:\\[^\n]{1,9}?|[^'\\\n]
 // Masque commentaires, directives (« #region ») et chaînes : simples, verbatim (@"…"), brutes ("""…""") et
 // interpolées ($"…{x}…"), dont le code entre accolades reste lisible, accolades comprises. Les chaînes
 // ouvertes sont empilées, sans récursion : un fichier mal formé peut en imbriquer des milliers.
-function masquer(t) {
-  const M = new Masque(t), chaines = [], pile = [];
-  let i = 0, litteral = false;   // litteral : on lit le texte de la chaîne en haut de pile, pas du code
+// Avec `de`, ne lit que la chaîne qui commence là : `m` en est le masque et `fin` l'indice qui la suit.
+function masquer(t, de = -1) {
+  const M = new Masque(t), chaines = [], pile = [], seule = de >= 0;
+  let i = seule ? de : 0, litteral = false;   // litteral : on lit le texte de la chaîne en haut de pile, pas du code
+  if (seule) M.debut = de;
   while (i < t.length) {
     const c = pile[pile.length - 1];
+    if (seule && !c && i > de) break;
     if (litteral) {
       // `k` : la fin de ce morceau ; `saut` : les signes qui le ferment (guillemets, accolades d'un trou).
       let k = i, saut = 0, trou = false;
@@ -85,7 +91,8 @@ function masquer(t) {
     M.blanc(i, fin); i = fin; litteral = true;
     pile.push({ verbatim, brute, dollars: r[1].length + r[3].length, prof: 0, valeur: [] });
   }
-  return { m: M.texte(), chaines };
+  // Le dernier morceau masqué finit la chaîne : `texte()` y ajouterait tout le reste du fichier.
+  return { m: seule && i < t.length ? M.morceaux.join('') : M.texte(), chaines, fin: i };
 }
 
 // ---- Relevé -----------------------------------------------------------------------
@@ -190,8 +197,17 @@ function declarations(m) {
   return { espaces: [...espaces], types };
 }
 
-function extraire(t) {
+function extraire(t, chemin = '') {
+  if (formeRazor(chemin)) {
+    const { m, chaines, infos } = traduire(t, chemin, masquer);
+    return completer({ ...relever(m, m, chaines), lignes: compterLignes(t) }, chemin, infos);
+  }
   const { m, chaines } = masquer(t);
+  return relever(m, t, chaines);
+}
+
+// Ce que montre un texte C# : `m` son masque, `t` le texte d'origine, `chaines` le contenu de ses chaînes.
+function relever(m, t, chaines) {
   const { espaces, types } = declarations(m);
   const e = { lang: 'cs', lignes: compterLignes(t), classes: 0 };
 
@@ -339,6 +355,7 @@ const CONTROLEURS = mots('Controller ControllerBase ODataController ApiControlle
 
 function classer({ nom, base, dossiers }, e) {
   if (e.tests || dossiers.some((d) => TESTS_DOSSIER.test(d)) || /[a-z\d]Tests\.cs$/.test(nom)) return { layer: 'server', kind: 'test' };
+  if (e.razor) return classerRazor(base, dossiers, e);
   const bases = e.bases || [], une = (ensemble) => bases.some((b) => ensemble.has(b));
   if (e.routes || une(CONTROLEURS)) return { layer: 'server', kind: 'routes' };
   let role = '';
@@ -356,12 +373,13 @@ function classer({ nom, base, dossiers }, e) {
 
 const dossierDe = (chemin) => chemin.slice(0, chemin.lastIndexOf('/') + 1);
 
-function relier(recs, ajouter) {
+function relier(recs, ajouter, { racine, tous }) {
   // Nom complet d'un type -> fichiers qui le déclarent, `partiel` si tous le disent en morceaux.
   const types = new Map();
-  const globaux = [];
+  const globaux = [], ecrans = rattacher(recs, racine);
   for (const r of recs) {
-    for (const [espace, nom, partiel] of r.e.declare || []) {
+    // Un composant .razor est une classe partielle, que son fichier .razor.cs complète.
+    for (const [espace, nom, partiel] of r.e.nomme ? [[ecrans.get(r).espace, r.e.nomme, 1]] : r.e.declare || []) {
       const cle = espace ? espace + '.' + nom : nom;
       if (!types.has(cle)) types.set(cle, { nom, fichiers: new Set(), partiel: true });
       const t = types.get(cle);
@@ -369,20 +387,24 @@ function relier(recs, ajouter) {
     }
     if (r.e.globaux) globaux.push([dossierDe(r.chemin), r.e.globaux]);
   }
-  // Le fichier d'un type : le seul qui le déclare ou, pour une classe partielle, celui qui porte son nom.
+  // Le fichier d'un type : le seul qui le déclare ou, pour une classe partielle, celui qui porte son nom (l'écran d'abord).
   const cibles = new Map();
   for (const [cle, t] of types) {
     let f = [...t.fichiers];
-    if (f.length > 1) f = t.partiel ? f.filter((r) => r.chemin.slice(r.chemin.lastIndexOf('/') + 1) === t.nom + '.cs') : [];
+    if (f.length > 1) {
+      const nommes = (x) => f.filter((r) => (x === '.razor' ? r.e.nomme : r.chemin.slice(r.chemin.lastIndexOf('/') + 1) === t.nom + x));
+      const ecran = t.partiel ? nommes('.razor') : [];
+      f = !t.partiel ? [] : ecran.length ? ecran : nommes('.cs');
+    }
     cibles.set(cle, f.length === 1 ? f[0] : null);   // null : le type existe, son fichier est incertain
   }
 
   for (const r of recs) {
-    const e = r.e, siens = e.espaces?.length ? e.espaces : [''], parents = new Set(['']);
+    const e = r.e, ecran = ecrans.get(r), siens = ecran ? [ecran.espace] : e.espaces?.length ? e.espaces : [''], parents = new Set(['']);
     for (const s of siens) for (let k = s.lastIndexOf('.'); k > 0; k = s.lastIndexOf('.', k - 1)) parents.add(s.slice(0, k));
-    const visibles = new Set([...parents, ...(e.ouverts || [])]);
+    const ouverts = [...(e.ouverts || []), ...(ecran?.ouverts || [])], visibles = new Set([...parents, ...ouverts]);
     // « using Outils; » écrit dans « namespace Jeu » peut désigner Jeu.Outils.
-    for (const u of e.ouverts || []) for (const s of [...siens, ...parents]) if (s) visibles.add(s + '.' + u);
+    for (const u of ouverts) for (const s of [...siens, ...parents]) if (s) visibles.add(s + '.' + u);
     for (const [dossier, noms] of globaux) if (r.chemin.startsWith(dossier)) for (const n of noms) visibles.add(n);
 
     // Rend la clé du type que `nom` désigne parmi ces espaces ; '' si aucun, null si plusieurs.
@@ -419,12 +441,19 @@ function relier(recs, ajouter) {
     // [Exemple] désigne ExempleAttribute, à défaut Exemple.
     for (const n of e.attributs || []) lier(designe(n + 'Attribute') || designe(n));
     for (const n of [...(e.entiers || []), ...Object.values(e.alias || {})]) lier(complet(n));
+    // Une balise à majuscule peut aussi nommer un paramètre (« <Entete> ») : seul un écran, ou une classe qui a
+    // une classe mère, peut être un composant.
+    for (const n of e.composants || []) {
+      const cle = designe(n), cible = cle && cibles.get(cle);
+      if (cible && (cible.e.razor || cible.e.bases)) lier(cle);
+    }
   }
+  relierEcrans(ecrans, ajouter, tous);
 }
 
 export default {
   langue: 'cs',
-  extensions: ['cs'],
+  extensions: ['cs', 'razor', 'cshtml'],
   extraire,
   classer,
   relier,
