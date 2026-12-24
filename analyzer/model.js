@@ -161,8 +161,29 @@ export function analysePour(analysis, cible) {
   return messages ? { ...analysis, ...messages } : analysis;
 }
 
+// Le code dont le langage n'est pas lu : trois langages nommés au plus, le reste additionné.
+function phraseNonLus(cible, nonLus) {
+  const tries = Object.entries(nonLus).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  if (!tries.length) return '';
+  const total = tries.reduce((s, [, n]) => s + n, 0), fr = cible === 'fr';
+  if (tries.length === 1) {
+    const [nom] = tries[0];
+    return fr
+      ? `${nombre(total, cible)} ${total > 1 ? `fichiers ${nom} non dessinés` : `fichier ${nom} non dessiné`} : Waferscape ne lit pas ce langage.`
+      : `${nombre(total, cible)} ${nom} ${total > 1 ? 'files' : 'file'} not drawn: Waferscape does not read this language.`;
+  }
+  const detail = tries.slice(0, 3).map(([nom, n]) => `${nom} (${nombre(n, cible)})`);
+  const reste = tries.slice(3).reduce((s, [, n]) => s + n, 0);
+  if (reste) detail.push(`${fr ? 'autres' : 'other'} (${nombre(reste, cible)})`);
+  return fr
+    ? `${nombre(total, cible)} fichiers non dessinés, dans des langages que Waferscape ne lit pas : ${detail.join(', ')}.`
+    : `${nombre(total, cible)} files not drawn, in languages Waferscape does not read: ${detail.join(', ')}.`;
+}
+
 function messagesDe(cible, { fichiers, coupes, regroupe, plafond, ignorees, compteurs, limites, vide }) {
-  const notes = [];
+  const notes = [], nonLus = phraseNonLus(cible, compteurs.nonLus || {});
+  // En tête : c'est ce qui manque le plus à la ville. Une ville vide le dit déjà dans `empty`.
+  if (nonLus && !vide) notes.push(nonLus);
   const dire = (n, un, plusieurs) => `${nombre(n, cible)} ${(cible === 'fr' ? n > 1 : n !== 1) ? plusieurs : un}`;
   if (cible === 'fr') {
     if (coupes) notes.push(`${regroupe ? dire(coupes, 'lien entre bâtiments non dessiné', 'liens entre bâtiments non dessinés') : dire(coupes, 'lien non dessiné', 'liens non dessinés')} (plafond de ${nombre(plafond, cible)}). Lever le plafond : "maxLinks" dans .waferscape.json.`);
@@ -188,9 +209,10 @@ function messagesDe(cible, { fichiers, coupes, regroupe, plafond, ignorees, comp
   const messages = notes.length ? { limits: notes } : {};
   if (vide) {
     const extensions = Object.keys(EXTENSIONS).map((x) => '.' + x).join(', ');
+    const suite = nonLus ? nonLus + ' ' : '';
     messages.empty = cible === 'fr'
-      ? `Rien à dessiner : aucun fichier à lire dans ce dossier. Waferscape n'ouvre que les fichiers ${extensions}.`
-      : `Nothing to draw: no supported files in this folder. Waferscape reads only ${extensions}.`;
+      ? `Rien à dessiner : aucun fichier à lire dans ce dossier. ${suite}Waferscape n'ouvre que les fichiers ${extensions}.`
+      : `Nothing to draw: no supported files in this folder. ${suite}Waferscape reads only ${extensions}.`;
   }
   return messages;
 }
@@ -341,6 +363,9 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   const coupes = ville.links.length - liensDessines(ville).length;
   const analysis = { files: recs.length, tables: gardees.length, links: liens.length };
   const stats = { fichiers: recs.length, coupes, regroupe: !!ville.regroupement, plafond: config.maxLinks, ignorees, compteurs, limites, vide: !elements.length };
+  // Plus de code non lu que de code lu : la visionneuse montre alors la première limite sans qu'on déplie rien.
+  const nonLus = Object.values(compteurs.nonLus || {}).reduce((s, n) => s + n, 0);
+  if (elements.length && nonLus > recs.length) analysis.mostlyUnread = true;
   const messages = { fr: messagesDe('fr', stats), en: messagesDe('en', stats) };
   traductions.set(analysis, messages);
   Object.assign(analysis, messages[langue]);

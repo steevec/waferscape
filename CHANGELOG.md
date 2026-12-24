@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Analysis
+
+- Code in a language Waferscape does not read (C#, Dart, Go…) is counted and named in the terminal and in “What the city does not show”; when it outweighs the code that is read, the page says so up front.
+
 ### Viewer
 
 - The browser's Back and Forward buttons go through the buildings you opened, each with its view.

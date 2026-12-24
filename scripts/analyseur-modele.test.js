@@ -712,8 +712,33 @@ test('« $lib » de SvelteKit désigne le src/lib de l application, sans configu
   assert.deepEqual(liensDe(modele, 'apps/web/src/routes/+page.svelte'), ['import:C.svelte']);
 });
 
+test('langages non lus : dits en tête du bilan, dans les deux langues', (t) => {
+  const bilan = (arbre) => {
+    const { analysis } = analyser(projet(t, arbre), { cache: false });
+    return { fr: analysis.limits, en: analysePour(analysis, 'en').limits, surtout: analysis.mostlyUnread };
+  };
+  const lus = { 'a.js': 'a()\n', 'b.js': 'b()\n' };
+  assert.deepEqual(bilan(lus), { fr: undefined, en: undefined, surtout: undefined });
+  assert.deepEqual(bilan({ ...lus, 'x.sh': 'x' }), {
+    fr: ['1 fichier Shell non dessiné : Waferscape ne lit pas ce langage.'],
+    en: ['1 Shell file not drawn: Waferscape does not read this language.'], surtout: undefined,
+  });
+  assert.equal(bilan({ ...lus, 'x.sh': 'x', 'y.sh': 'x' }).surtout, undefined, 'à égalité, rien d’alarmant');
+  assert.deepEqual(bilan({ ...lus, 'x.dart': 'x', 'y.dart': 'x', 'z.dart': 'x', 'c.min.js': 'c' }), {
+    fr: ['3 fichiers Dart non dessinés : Waferscape ne lit pas ce langage.', '1 fichier compressé (*.min.js, bundle) ignoré.'],
+    en: ['3 Dart files not drawn: Waferscape does not read this language.', '1 minified or bundled file skipped.'], surtout: true,
+  });
+  assert.deepEqual(bilan({ ...lus, 'x.cs': 'x', 'y.cs': 'x', 'z.go': 'x', 'z.rs': 'x', 'z.c': 'x', 'z.rb': 'x' }), {
+    fr: ['6 fichiers non dessinés, dans des langages que Waferscape ne lit pas : C# (2), C/C++ (1), Go (1), autres (2).'],
+    en: ['6 files not drawn, in languages Waferscape does not read: C# (2), C/C++ (1), Go (1), other (2).'], surtout: true,
+  });
+});
+
 test('dossier sans fichier lisible : le modèle le dit et nomme les extensions lues', (t) => {
   const m = analyser(projet(t, { 'LISEZ.md': '# Lisez-moi\n', 'main.go': 'package main\n' }), { cache: false });
   assert.equal(m.elements.length, 0);
   assert.match(m.analysis.empty, /^Rien à dessiner .*\.php, .*\.py, /);
+  assert.match(m.analysis.empty, /1 fichier Go non dessiné : Waferscape ne lit pas ce langage\./);
+  assert.match(analysePour(m.analysis, 'en').empty, /1 Go file not drawn/);
+  assert.equal(m.analysis.limits, undefined, 'dit une seule fois');
 });

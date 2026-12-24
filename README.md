@@ -42,7 +42,7 @@ Waferscape : http://127.0.0.1:4173/
 Projet « waferscape » : 26 fichiers, 0 table, 43 liens (51 ms).
 ```
 
-- **Read:** PHP, JS/TS/JSX/Vue/Svelte, Python, SQL, Prisma (`schema.prisma`), HTML, CSS. Third-party and generated folders (`node_modules`, `vendor`, `dist`…), minified files and files over 2 MB are skipped. In a git repository, so is whatever its `.gitignore` excludes.
+- **Read:** PHP, JS/TS/JSX/Vue/Svelte, Python, SQL, Prisma (`schema.prisma`), HTML, CSS. Third-party and generated folders (`node_modules`, `vendor`, `dist`…), minified files and files over 2 MB are skipped. In a git repository, so is whatever its `.gitignore` excludes. Code in other languages (C#, Dart, Go…) is not drawn, but Waferscape says how many files that leaves out.
 - **Database:** the central disk shows tables and foreign keys from SQL, Laravel `Schema::create` migrations, Django `models.Model` classes and Prisma models. Waferscape reads declarations without running the project or tracing calls to ORM models.
 - **Placed by inference**, from folder names and file contents: a layer (`interface`, `front`, `server`, `data`, `database`), a kind, and a module (the first folder that says something about the project).
 - **Linked** by what the code does: `include`, `import`, `http` (a page calling a route), `call`, `sql`, `fk`. At most 2 000 links are drawn (counted between buildings once a large project is grouped); the terminal says so when more were found, and each building’s panel still lists them all.

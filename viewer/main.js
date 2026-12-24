@@ -119,7 +119,7 @@ document.getElementById('projet').textContent = nomProjet
   + (rg ? ` · ${rg.elements.toLocaleString(langue)} ${texte('items grouped into', 'éléments regroupés en')} ${rg.batiments.toLocaleString(langue)} ${texte('buildings', 'bâtiments')}` : '');
 // Ce que la ville ne montre pas (textes du serveur, posés en textContent) : au centre quand elle est vide,
 // sinon dans un bloc replié. La démonstration n'a ni l'un ni l'autre.
-const { empty, limits = [] } = model.analysis || {};
+const { empty, limits = [], mostlyUnread } = model.analysis || {};
 if (empty || limits.length) {
   const bloc = document.getElementById(empty ? 'vide' : 'limites');
   const liste = document.createElement('ul');
@@ -129,7 +129,16 @@ if (empty || limits.length) {
     message.textContent = empty;
     suite.textContent = texte('Add code or choose another folder, then reload the page.', 'Ajoute du code ou vise un autre dossier, puis recharge la page.');
     bloc.append(message, ...(limits.length ? [liste] : []), suite);
-  } else bloc.append(liste);
+  } else {
+    bloc.append(liste);
+    // Le gros du projet n'est pas lu : la première limite, qui le dit, se voit bloc replié.
+    if (mostlyUnread && limits.length) {
+      const alerte = document.createElement('span');
+      alerte.className = 'alerte';
+      alerte.textContent = limits[0];
+      bloc.querySelector('summary').append(alerte);
+    }
+  }
   bloc.hidden = false;
 }
 const { city, pickables, radius, flux, bus, layout, etiquettes, annexes, decor } = buildCity(model, M);

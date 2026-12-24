@@ -44,6 +44,13 @@ Un fichier modifié, ajout ou retiré apparaît dès que tu recharges.
 | CSS | `.css`, `.scss`, `.less`, `.sass`, `.styl`, `.pcss` |
 
 Tout autre fichier n’est pas ouvert.
+Le code écrit dans un autre langage connu (C#, Dart, Go, Java, Rust, Swift, C/C++, Shell…) est compté, et
+le bilan le dit en premier : « 150 fichiers Dart non dessinés : Waferscape ne lit pas ce langage. »
+Trois langages sont nommés au plus, les suivants sont additionnés. Ce compte suit les mêmes règles que les
+fichiers lus : dossiers tiers, `exclude` et `.gitignore` en sont retirés.
+Quand ces fichiers sont plus nombreux que les fichiers lus, la page affiche la phrase sans qu’il faille
+déplier « Ce que la ville ne montre pas ».
+
 Quelques fichiers de réglage sont lus à part, pour un seul renseignement chacun :
 `.waferscape.json` (réglages de l’analyse), `package.json`, `composer.json` et `pyproject.toml`
 (nom du projet), les `package.json` des dossiers de code (paquets du dépôt), `tsconfig.json` et
@@ -429,7 +436,7 @@ Elle rend le modèle au format `waferscape/0`, celui que la visionneuse consomme
 | `modules` | les secteurs, du plus fourni au moins fourni |
 | `elements` | un bâtiment par fichier et par table : `id`, `name`, `path`, `layer`, `module`, `kind`, `lines`, `complexity`, `features` |
 | `links` | un lien par paire : `from`, `to`, `kind`, `refs` (références relevées dans le code pour la paire, dans les deux sens — une fonction appelée, une table citée, chaque nom qu’un import fait entrer : elles règlent la cadence des impulsions) |
-| `analysis` | `files`, `tables`, `links`, `limits` (facultatif : ce que la ville ne montre pas), `empty` (facultatif : pourquoi la ville est vide), `cache` (`reused`, `read`), `ms` |
+| `analysis` | `files`, `tables`, `links`, `limits` (facultatif : ce que la ville ne montre pas), `mostlyUnread` (facultatif, vrai quand le code d’un langage non lu dépasse le code lu : `limits` commence alors par lui), `empty` (facultatif : pourquoi la ville est vide), `cache` (`reused`, `read`), `ms` |
 
 Le pipeline tient en huit fichiers de `analyzer/` :
 

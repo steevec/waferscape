@@ -79,6 +79,8 @@
   #limites[hidden], #vide[hidden] { display:none; }
   #limites { right:22px; bottom:20px; max-width:min(340px, calc(100% - 180px)); max-height:calc(100% - 100px); padding:12px 14px; }
   #limites summary { cursor:pointer; }
+  #limites .alerte { display:block; margin-top:6px; color:#ffcf8a; }
+  #limites[open] .alerte { display:none; }   /* dépliée, la liste la porte déjà */
   #limites ul, #vide ul { margin:8px 0 0; padding-left:16px; }
   #vide { left:50%; top:50%; transform:translate(-50%, -50%); box-sizing:border-box; width:min(560px, calc(100% - 44px)); max-height:calc(100% - 140px); padding:22px 28px; font-size:14px; }
   #vide h1 { margin:0; font-size:18px; font-weight:600; }

@@ -30,6 +30,16 @@ export const EXTENSIONS = {
   css: 'css', scss: 'css', less: 'css', sass: 'css', styl: 'css', pcss: 'css',
 };
 
+// Langages connus mais non lus : leurs fichiers sont comptés, jamais ouverts, pour que le bilan dise ce qui
+// manque à la ville. Un .h sert au C comme au C++ : les deux sont comptés ensemble.
+const NON_LUS = new Map(Object.entries({
+  'C#': 'cs', 'Visual Basic': 'vb', 'F#': 'fs fsx', 'C/C++': 'c h cc cpp cxx hh hpp hxx ino', 'Objective-C': 'm mm',
+  Java: 'java', Kotlin: 'kt kts', Scala: 'scala', Groovy: 'groovy', Clojure: 'clj cljs cljc',
+  Go: 'go', Rust: 'rs', Zig: 'zig', Nim: 'nim', Swift: 'swift', Dart: 'dart', Ruby: 'rb', Perl: 'pl pm', Lua: 'lua', R: 'r', Julia: 'jl',
+  Elixir: 'ex exs', Erlang: 'erl', Haskell: 'hs', OCaml: 'ml mli', Pascal: 'pas', Fortran: 'f90 f95', Solidity: 'sol', GDScript: 'gd',
+  CoffeeScript: 'coffee', Astro: 'astro', Razor: 'cshtml razor', Shell: 'sh bash zsh', PowerShell: 'ps1 psm1', Batch: 'bat cmd',
+}).flatMap(([nom, extensions]) => extensions.split(' ').map((x) => [x, nom])));
+
 // Dépendances tierces, sorties d'outils, réglages d'éditeur : jamais parcourus.
 const TIERS = new Set(['.git', '.hg', '.svn', 'node_modules', 'vendor', 'bower_components', 'third_party', 'third-party', 'thirdparty', '__pypackages__', '.venv', 'venv', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.svelte', '.angular', '.output', '.vercel', '.netlify', '.cache', '.parcel-cache', '.turbo', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.tox', '__pycache__', '.idea', '.vscode', '.waferscape-cache']);
 const OCTETS_MAX = 2 * 1024 * 1024;
@@ -40,8 +50,9 @@ const FICHIERS_MAX = 50000;
 // jonctions ne sont pas suivis ; un dossier illisible est sauté. Dans un dépôt git, ce que ses
 // .gitignore écartent est compté mais pas rendu (option gitignore à faux : tout est rendu) ; un dossier
 // où git ne garde aucun fichier n'est pas ouvert, il compte pour un dans `comptes.dossiersGit`.
+// `comptes.nonLus` : { langage: fichiers } du code que la ville aurait montré si son langage était lu.
 export function lister(racine, exclus = () => false, { gitignore = true } = {}) {
-  const fichiers = [], comptes = { tiers: 0, exclus: 0, compres: 0, gros: 0, limite: 0, gitignore: 0, dossiersGit: 0 };
+  const fichiers = [], comptes = { tiers: 0, exclus: 0, compres: 0, gros: 0, limite: 0, gitignore: 0, dossiersGit: 0, nonLus: {} };
   // `garde` : null sans git, sinon { liste, dossiers, depuis } — les chemins du dépôt courant et les dossiers
   // qui les contiennent, relatifs à `depuis`.
   const depot = (absolu, rel) => { const liste = gardesParGit(absolu); return liste && { liste, dossiers: dossiersDe(liste), depuis: rel.length }; };
@@ -62,7 +73,12 @@ export function lister(racine, exclus = () => false, { gitignore = true } = {}) 
         // Sous-module ou dépôt imbriqué que le dépôt courant n'ignore pas : ses propres règles valent.
         parcourir(chemin, relatif + '/', imbrique ? depot(chemin, relatif + '/') : garde);
       } else if (ent.isFile()) {
-        const langue = EXTENSIONS[nom.slice(nom.lastIndexOf('.') + 1).toLowerCase()];
+        const point = nom.lastIndexOf('.'), extension = nom.slice(point + 1).toLowerCase(), langue = EXTENSIONS[extension];
+        const nonLu = !langue && point > 0 && NON_LUS.get(extension);
+        if (nonLu) {
+          if (!exclus(relatif) && estGarde(garde, relatif)) comptes.nonLus[nonLu] = (comptes.nonLus[nonLu] || 0) + 1;
+          continue;
+        }
         if (langue === 'prisma' && nom !== 'schema.prisma') continue;
         if (!langue || exclus(relatif)) { if (langue) comptes.exclus++; continue; }
         if (!estGarde(garde, relatif)) { comptes.gitignore++; continue; }

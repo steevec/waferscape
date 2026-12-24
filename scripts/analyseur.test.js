@@ -450,7 +450,7 @@ test('Parcours : tiers, exclusions, compressés, ordre déterministe', () => {
   const { fichiers, comptes } = lister(d, (c) => c === 'src/a.ts' || c.startsWith('inde'));
   fs.rmSync(d, { recursive: true, force: true });
   assert.deepEqual(fichiers.map((f) => f.chemin), ['a.php', 'src/z.js']);
-  assert.deepEqual(comptes, { tiers: 4, exclus: 2, compres: 1, gros: 1, limite: 0, gitignore: 0, dossiersGit: 0 });
+  assert.deepEqual(comptes, { tiers: 4, exclus: 2, compres: 1, gros: 1, limite: 0, gitignore: 0, dossiersGit: 0, nonLus: {} });
   assert.ok(EXTENSIONS.vue && EXTENSIONS.svelte && EXTENSIONS.py && EXTENSIONS.sql);
 });
 
@@ -510,6 +510,22 @@ test('Parcours : dans un dépôt git, ce que le .gitignore écarte n’est pas r
   assert.equal(analyser(d, { cache: false }).analysis.files, 10);
   ecrire(d, { '.waferscape.json': '{"gitignore": "non"}' });
   assert.throws(() => analyser(d), /« gitignore » doit être true ou false/);
+});
+
+test('Parcours : le code d’un langage non lu est compté, sous les mêmes filtres que le code lu', (t) => {
+  const d = projet({
+    '.gitignore': 'secret.go\n', 'a.js': 'a', 'main.go': 'x', 'secret.go': 'x', 'lib/B.CS': 'x', 'lib/c.cs': 'x',
+    'node_modules/p/x.go': 'x', 'ecarte/y.go': 'x', 'go': 'x', '.sh': 'x', 'notes.md': 'x', 'image.png': 'x',
+  });
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const { nonLus } = lister(d).comptes;
+  assert.deepEqual(nonLus, { Go: 3, 'C#': 2 }, 'ni dossier tiers, ni fichier sans extension');
+  git(d, 'init', '-q');
+  const { fichiers, comptes } = lister(d, (c) => correspond(c, motif('ecarte/')));
+  assert.deepEqual(comptes.nonLus, { Go: 1, 'C#': 2 }, 'ni fichier ignoré par git, ni dossier exclu');
+  assert.deepEqual(fichiers.map((f) => f.chemin), ['a.js']);
+  assert.equal(comptes.gitignore, 0, 'le compte du .gitignore reste celui des fichiers lisibles');
+  assert.equal(lister(d, (c) => correspond(c, motif('lib/c.cs'))).comptes.nonLus['C#'], 1, 'fichier exclu par son nom');
 });
 
 test('Parcours : un dossier où git ne garde rien n’est pas ouvert, un dossier utile l’est toujours', (t) => {
