@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { cadrageDepart, cadrageProche, layoutRadial } from '../viewer/layout.js';
+import { cadrageDepart, cadrageProche, cadrageZone, dansZone, layoutRadial } from '../viewer/layout.js';
 import { generateDemo } from '../demo/generate-demo.js';
 
 function rng(seed) {
@@ -185,4 +185,16 @@ test('vue du départ : le sommet du cœur et le bord du wafer tiennent à l’é
     assert.equal(vue.recul, rayon * 2.62);
     assert.deepEqual(vue.cible, [0, -0.15 * rayon, 0]);
   }
+});
+
+test('cadrage dans une zone libre : tout y tient, au plus près, et rien à refaire ensuite', () => {
+  const zone = { gauche: -0.4, droite: 0.2, bas: -0.25, haut: 0.2 }; // fiche à droite : zone décentrée
+  const nuages = [[[0, 0, 0]], [[-10, 0, 3], [30, 4, -20], [5, 9, 12]], [[0, -40, 0], [1, 25, 6]]];
+  for (const points of nuages) {
+    const { recul, position } = cadrageZone(points, zone), vus = (z) => points.map((p) => p.map((v, k) => v - position(z)[k]));
+    assert.ok(dansZone(vus(recul + 1e-6), zone));
+    assert.ok(!dansZone(vus(recul - 0.01), zone), 'un recul plus court coupe un point');
+    assert.ok(dansZone(vus(recul + 50), zone), 'un recul plus long reste centré dans la zone');
+  }
+  assert.ok(!dansZone([[0, 0, 5]], zone), 'un point derrière la caméra n’est pas vu');
 });

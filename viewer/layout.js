@@ -281,6 +281,24 @@ export function cadrageProche(L) {
   };
 }
 
+// Cadrage d'un groupe de points dans une zone libre de l'écran (hors fiche, légende, recherche), sans
+// changer la direction de la vue. Tout se compte dans le repère de la caméra : `points` = [droite, haut,
+// vers l'arrière] ; `zone` = { gauche, droite, bas, haut }, pentes des bords de la zone (abscisse / profondeur).
+// Chaque bord donne une contrainte linéaire sur la caméra, d'où un recul exact, sans recherche pas à pas.
+export function cadrageZone(points, zone) {
+  const axe = (k, min, max) => {
+    let a = -Infinity, b = Infinity;
+    for (const p of points) { a = Math.max(a, p[k] + max * p[2]); b = Math.min(b, p[k] + min * p[2]); }
+    // Recul le plus court qui fait tenir l'axe, puis position centrée entre les deux bords pour un recul donné.
+    return { recul: (a - b) / (max - min), centre: (z) => (a - max * z + b - min * z) / 2 };
+  };
+  const x = axe(0, zone.gauche, zone.droite), y = axe(1, zone.bas, zone.haut);
+  return { recul: Math.max(x.recul, y.recul), position: (z) => [x.centre(z), y.centre(z), z] };
+}
+// Vrai si tous les points tiennent déjà dans la zone, vus d'une caméra posée à l'origine du repère.
+export const dansZone = (points, zone) => points.every(([x, y, z]) => z < 0
+  && x >= zone.gauche * -z && x <= zone.droite * -z && y >= zone.bas * -z && y <= zone.haut * -z);
+
 // Cadrage de la vue du départ : le wafer entier ET le sommet des bâtiments, sous la barre de recherche.
 // Jusqu'au 23/12/2026 le recul ne suivait que le rayon : sur trois vrais projets sur trois, le haut du
 // processeur central sortait de l'écran. La vue garde le recul et la cible d'origine quand tout y tient

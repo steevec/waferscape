@@ -20,7 +20,7 @@ import { chercher, indexer } from './recherche.js';
 import { appliquer, memeFiltre } from './filtre.js';
 import { ecrireEtat, lireEtat, repereDe, trouver } from './etat.js';
 import { buildCity, garderBus } from './city.js';
-import { cadrageDepart, cadrageProche } from './layout.js';
+import { cadrageDepart, cadrageProche, cadrageZone, dansZone } from './layout.js';
 import { REPERES } from './silhouettes.js';
 import { loadParts } from './parts.js';
 import { profile } from './variants.js';
@@ -116,7 +116,7 @@ if (empty || limits.length) {
   } else bloc.append(liste);
   bloc.hidden = false;
 }
-const { city, pickables, radius, flux, bus, layout, etiquettes, annexes } = buildCity(model, M);
+const { city, pickables, radius, flux, bus, layout, etiquettes, annexes, decor } = buildCity(model, M);
 // Ce que la disposition n'a pas pu placer ne disparaît pas en silence.
 if (layout.ignores.length) console.warn(`Waferscape : ${layout.ignores.length} ${texte('unplaced item(s)', 'élément(s) non placé(s)')} — ${layout.ignores.join(' ; ')}`);
 scene.add(city);
@@ -359,6 +359,17 @@ for (const m of annexes.maillages) if (aSurligner(m.material)) m.material = embr
 // Matière d'un maillage : celle d'origine, l'ambre du bâtiment choisi, ou l'anthracite de ce que le
 // filtre écarte (genre, module ou liens : filtre.js). Une seule fonction décide, pour que choix et filtre se croisent sans se défaire.
 const ETEINTE = new THREE.MeshStandardMaterial({ color: '#2b3037', roughness: 0.9, metalness: 0 });
+// Décor pendant un filtre : des copies assombries, car ses matières servent aussi aux bâtiments. Il reste
+// lisible (on sait où l'on est), mais passe derrière ce qu'on isole.
+const assombries = new Map();
+const assombrie = (mat) => {
+  let s = assombries.get(mat);
+  if (!s) { s = mat.clone(); s.color.multiplyScalar(0.05); s.emissiveIntensity *= 0.02; assombries.set(mat, s); }
+  return s;
+};
+function assombrirDecor(oui) {
+  for (const m of decor) { const origine = (m.userData.matiere ??= m.material); m.material = oui ? assombrie(origine) : origine; }
+}
 let filtre = null, tri = null, idSurligne = null;
 function habiller(m) {
   const origine = (m.userData.matiere ??= m.material), e = m.userData.owner;
@@ -379,6 +390,7 @@ function filtrer(voulu) {
   tri = appliquer(model, filtre);
   for (const liste of maillages.values()) for (const m of liste) habiller(m);
   annexes.groupe.visible = !filtre;
+  assombrirDecor(!!filtre);
   if (busGardes) { scene.remove(busGardes); busGardes.traverse((o) => o.geometry?.dispose()); busGardes = null; }
   for (const f of flux) f.eteint = !!tri && !tri.garde(f.lien);
   bus.groupe.visible = !flux.some((f) => f.eteint);
@@ -524,6 +536,35 @@ function cadrerModule(module) {
   // est étroit. Jamais plus loin que la vue du départ : un module qui fait presque tout le wafer y tient déjà.
   if (!boite.isEmpty()) cadrerBoite(2.1 / Math.min(1, camera.aspect), depart.position.distanceTo(depart.cible));
 }
+// « Isoler ses liens » : le bâtiment et ses voisins directs, dans la part de l'écran que la fiche, la légende
+// et la recherche laissent libre. Rien ne bouge si tout y est déjà ; jamais plus loin que la vue du départ.
+const reperes = new THREE.Matrix4();
+function cadrerLiens(id) {
+  const groupes = model.elements.filter((e) => tri.allume(e)).map((e) => maillages.get(e.id)?.[0]?.parent).filter(Boolean);
+  const coins = groupes.flatMap((g) => {
+    const { min, max } = boite.setFromObject(g);
+    return [min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => new THREE.Vector3(x, y, z))));
+  });
+  const AIR = 24, bas = ETROIT.matches && !fiche.hidden;
+  const x0 = legende.open && !ETROIT.matches ? legende.getBoundingClientRect().right + AIR : AIR;
+  const x1 = innerWidth - AIR - (bas || fiche.hidden ? 0 : fiche.offsetWidth + AIR);
+  const y0 = ETROIT.matches ? BARRE : document.getElementById('champ').getBoundingClientRect().bottom + 16, y1 = (bas ? fiche.offsetTop : innerHeight) - AIR;
+  if (!coins.length || x1 - x0 < 80 || y1 - y0 < 80) return cadrer();
+  const pente = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / (innerHeight / 2);
+  const zone = { gauche: (x0 - innerWidth / 2) * pente, droite: (x1 - innerWidth / 2) * pente, bas: (innerHeight / 2 - y1) * pente, haut: (innerHeight / 2 - y0) * pente };
+  camera.updateMatrixWorld();
+  const points = coins.map((p) => p.applyMatrix4(camera.matrixWorldInverse).toArray());
+  if (dansZone(points, zone)) return;
+  const { recul, position } = cadrageZone(points, zone);
+  // Recul compté depuis le milieu du groupe, où se pose la cible. Plancher : le cadrage de « Voir ».
+  const z = points.map((p) => p[2]), milieu = (Math.min(...z) + Math.max(...z)) / 2;
+  const plancher = Math.max(8, boite.setFromObject(maillages.get(id)[0].parent).getSize(centre).length() * 4.1);
+  const distance = Math.min(Math.max(recul - milieu, plancher), depart.position.distanceTo(depart.cible));
+  const vers = position(milieu + distance);
+  camera.position.set(...vers).applyMatrix4(reperes.copy(camera.matrixWorld));
+  controls.target.set(vers[0], vers[1], milieu).applyMatrix4(reperes);
+  controls.update();
+}
 function cadrerBoite(recul, max = controls.maxDistance) {
   boite.getCenter(centre);
   direction.copy(camera.position).sub(controls.target).normalize();
@@ -553,7 +594,7 @@ fiche.addEventListener('click', (ev) => {
   if (!b) return;
   if (b.dataset.action === 'fermer') return deselectionner();
   if (b.dataset.action === 'voir') return cadrer();
-  if (b.dataset.action === 'isoler') return filtrer({ type: 'liens', valeur: selection.id });
+  if (b.dataset.action === 'isoler') { filtrer({ type: 'liens', valeur: selection.id }); if (filtre) cadrerLiens(selection.id); return; }
   const autre = parId.get(b.dataset.id);
   if (autre) { selectionner(autre); if (!aLEcran(autre)) cadrer(autre); }
 });
@@ -710,8 +751,10 @@ sun.shadow.autoUpdate = false;
 // compilation de leurs shaders (un à-coup d'une image ou deux). Rien n'est dessiné ici. La
 // compilation passe par la passe de la scène : ses cibles (MRT) font partie de la clé des shaders.
 for (const id of maillages.keys()) for (const m of maillages.get(id)) { m.userData.matiere = m.material; if (aSurligner(m.material)) m.material = surlignante(m.material); }
+assombrirDecor(true);
 await scenePass.compileAsync(renderer);
 for (const liste of maillages.values()) for (const m of liste) habiller(m);
+assombrirDecor(false);
 sun.shadow.needsUpdate = true;
 
 let images = 0, avant = performance.now();

@@ -215,6 +215,9 @@ export function buildCity(model, M) {
   city.add(ground.build(null));
   city.add(deco.build(null));
   composants(M, city, poses);
+  // Tout ce qui est posé jusqu'ici est du décor (sol, routes, rempart, petits composants) : main.js
+  // l'assombrit le temps d'un filtre.
+  const decor = city.children.flatMap((g) => (g.isMesh ? [g] : g.children));
 
   // Cœur : l'interface.
   if (L.core) { const c = buildCore(M, L.core, L.R0); city.add(c); pickables.push(...c.children.filter((o) => o.isMesh)); }
@@ -264,7 +267,7 @@ export function buildCity(model, M) {
   // Noms des modules au bord du wafer (voir etiquettesModules).
   const etiquettes = etiquettesModules(L);
   city.add(etiquettes.groupe);
-  return { city, pickables, layout: L, radius: Rw, flux, bus, etiquettes, annexes };
+  return { city, pickables, layout: L, radius: Rw, flux, bus, etiquettes, annexes, decor };
 }
 
 // Au-delà de ce nombre de bus, leurs tubes ont moins de pans : à 2 000 bus en tubes pleins, la carte
