@@ -282,7 +282,7 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   //    est vraiment, pour ses traits, ses liens HTTP (liens.js) et sa fiche. Une page n'a pas de `role`.
   let entree = recs.find((r) => r.coeur) || null;
   if (!entree) {
-    // Les pages d'abord ; à défaut, l'entrée que nomme un langage de langages/ (Program.cs).
+    // Les pages d'abord ; à défaut, l'entrée que nomme un langage de langages/ (Program.cs, main.dart).
     for (const noms of [ENTREES, [...LANGAGES.values()].flatMap((l) => l.entrees || [])]) {
       let cle = Infinity;
       for (const r of recs) {

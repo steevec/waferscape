@@ -514,18 +514,18 @@ test('Parcours : dans un dépôt git, ce que le .gitignore écarte n’est pas r
 
 test('Parcours : le code d’un langage non lu est compté, sous les mêmes filtres que le code lu', (t) => {
   const d = projet({
-    '.gitignore': 'secret.go\n', 'a.js': 'a', 'main.go': 'x', 'secret.go': 'x', 'lib/B.DART': 'x', 'lib/c.dart': 'x',
+    '.gitignore': 'secret.go\n', 'a.js': 'a', 'main.go': 'x', 'secret.go': 'x', 'lib/B.RS': 'x', 'lib/c.rs': 'x',
     'node_modules/p/x.go': 'x', 'ecarte/y.go': 'x', 'go': 'x', '.sh': 'x', 'notes.md': 'x', 'image.png': 'x',
   });
   t.after(() => fs.rmSync(d, { recursive: true, force: true }));
   const { nonLus } = lister(d).comptes;
-  assert.deepEqual(nonLus, { Go: 3, Dart: 2 }, 'ni dossier tiers, ni fichier sans extension');
+  assert.deepEqual(nonLus, { Go: 3, Rust: 2 }, 'ni dossier tiers, ni fichier sans extension');
   git(d, 'init', '-q');
   const { fichiers, comptes } = lister(d, (c) => correspond(c, motif('ecarte/')));
-  assert.deepEqual(comptes.nonLus, { Go: 1, Dart: 2 }, 'ni fichier ignoré par git, ni dossier exclu');
+  assert.deepEqual(comptes.nonLus, { Go: 1, Rust: 2 }, 'ni fichier ignoré par git, ni dossier exclu');
   assert.deepEqual(fichiers.map((f) => f.chemin), ['a.js']);
   assert.equal(comptes.gitignore, 0, 'le compte du .gitignore reste celui des fichiers lisibles');
-  assert.equal(lister(d, (c) => correspond(c, motif('lib/c.dart'))).comptes.nonLus.Dart, 1, 'fichier exclu par son nom');
+  assert.equal(lister(d, (c) => correspond(c, motif('lib/c.rs'))).comptes.nonLus.Rust, 1, 'fichier exclu par son nom');
 });
 
 test('Parcours : un dossier où git ne garde rien n’est pas ouvert, un dossier utile l’est toujours', (t) => {

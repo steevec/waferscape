@@ -8,7 +8,7 @@
 //   extensions   extensions de fichier, sans point, en minuscules
 //   extraire(texte, chemin)   ce qu'un fichier montre et cite. Mêmes champs que scan.js pour ce que la
 //                ville sait déjà dessiner (lignes, classes, methodes, fonctions, tests, branchements,
-//                externes, routes, chemins, sql, tables, fks, citations) ; tout champ de plus sert à
+//                externes, fetch, evenements, routes, chemins, sql, tables, fks, citations) ; tout champ de plus sert à
 //                `classer` et à `relier`. Le résultat va dans le cache : du JSON, sans Map ni Set.
 //                Coût linéaire, comme partout (voir l'en-tête de scan.js) ; outils dans texte.js
 //   classer({ nom, base, dossiers }, e)   { layer, kind } ; base et dossiers en minuscules pour les dossiers
@@ -19,5 +19,6 @@
 //   genere(chemin)   (facultatif) vrai pour un fichier écrit par un outil : compté, jamais ouvert
 
 import csharp from './csharp.js';
+import dart from './dart.js';
 
-export const LANGAGES = new Map([csharp].map((l) => [l.langue, l]));
+export const LANGAGES = new Map([csharp, dart].map((l) => [l.langue, l]));

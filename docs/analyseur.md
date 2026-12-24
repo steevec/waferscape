@@ -39,14 +39,15 @@ Un fichier modifié, ajout ou retiré apparaît dès que tu recharges.
 | JavaScript et TypeScript | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.vue`, `.svelte` |
 | Python | `.py` |
 | C# | `.cs` |
+| Dart | `.dart` |
 | SQL | `.sql` |
 | Prisma | `schema.prisma` |
 | HTML | `.html`, `.htm` |
 | CSS | `.css`, `.scss`, `.less`, `.sass`, `.styl`, `.pcss` |
 
 Tout autre fichier n’est pas ouvert.
-Le code écrit dans un autre langage connu (Dart, Go, Java, Rust, Swift, C/C++, Shell…) est compté, et
-le bilan le dit en premier : « 150 fichiers Dart non dessinés : Waferscape ne lit pas ce langage. »
+Le code écrit dans un autre langage connu (Go, Java, Rust, Swift, C/C++, Shell…) est compté, et
+le bilan le dit en premier : « 150 fichiers Go non dessinés : Waferscape ne lit pas ce langage. »
 Trois langages sont nommés au plus, les suivants sont additionnés. Ce compte suit les mêmes règles que les
 fichiers lus : dossiers tiers, `exclude` et `.gitignore` en sont retirés.
 Quand ces fichiers sont plus nombreux que les fichiers lus, la page affiche la phrase sans qu’il faille
@@ -68,6 +69,8 @@ Ne sont jamais parcourus :
 - les fichiers compressés (`*.min.js`, `*.bundle.js`, `*.chunk.js`, `*.packed.js`) ;
 - les fichiers C# écrits par un outil : dossiers `obj/` et `Library/PackageCache/`, `*.g.cs`, `*.g.i.cs`,
   `*.designer.cs`, `*.generated.cs` ; le bilan les compte ;
+- les fichiers Dart écrits par un outil, comptés de même : `*.g.dart`, `*.freezed.dart`, `*.mocks.dart`, `*.pb.dart`…,
+  `firebase_options.dart`, les dossiers `.dart_tool/`, `lib/gen/`, `l10n/gen/` et `lib/**/generated/` ;
 - les fichiers de plus de 2 Mo ;
 - au-delà de 50 000 fichiers : le parcours s’arrête, le bilan le dit ;
 - les liens symboliques et jonctions, qui ne sont pas suivis ;
@@ -143,6 +146,17 @@ derniers (`tests`, `test`, `__tests__`, `spec`, `e2e`, `phpunit`, `cypress`…),
   classe dans un dossier `UI`, `Views`, `Widgets`… ;
 - `server` / `class` avec un type déclaré, `functions` sinon.
 
+**Dart et Flutter** :
+
+- `server` / `test` : un nom en `_test.dart`, un dossier `test` ou `integration_test`, ou un appel à `test(…)`,
+  `testWidgets(…)` dans un fichier qui importe une bibliothèque de tests ;
+- `server` / `routes` : des routes de `shelf_router` ;
+- `front` / `page` : un widget dans un dossier `screens`, `pages`, `views`, ou nommé `…_screen.dart`, `…Page`… ;
+- `front` / `component` : un autre widget, un `State`, un `CustomPainter`, un composant de Flame, ou une classe
+  dans un dossier `widgets`, `components`, `ui`… ;
+- `data` / `model` : un dossier `models`, `data`, `repositories`…, une table Drift, ou au moins deux requêtes ;
+- `server` / `class` avec un type déclaré, `functions` sinon.
+
 **JavaScript et TypeScript** : le dossier le plus profond qui parle l’emporte (`client`, `components`,
 `pages`, `views`, `public` → navigateur ; `server`, `services`, `controllers`, `api`, `bin` → serveur ;
 `models`, `db`, `migrations` → données).
@@ -166,7 +180,7 @@ Elle devient le cœur de la ville, en tête des éléments.
 C’est le fichier auquel une règle donne le genre `entry` ; sinon le plus proche de la racine parmi
 `index.html`, `index.htm`, `index.php`, `index.vue`, `index.jsx`, `index.tsx`, `index.js`, `index.ts`,
 `app.py`, `main.py`, `manage.py`, `wsgi.py`, `app.js`, `server.js`, `main.js`.
-À défaut, `Program.cs`.
+À défaut, `Program.cs` ou `main.dart`.
 Un projet sans aucune de ces entrées n’a pas de cœur.
 
 Un serveur ou un script peut ainsi se retrouver au cœur sans être une page. Dans le modèle, il y prend
@@ -183,7 +197,8 @@ Ne comptent pas :
 - les dossiers de tests ;
 - à partir du second niveau, les dossiers qui rangent par type (`components`, `pages`, `views`,
   `controllers`, `models`, `services`, `utils`…) ;
-- pour les fichiers C#, les dossiers habituels d’Unity (`Assets`, `_Project`, `Runtime`, `Editor`, `EditMode`…).
+- pour les fichiers C#, les dossiers habituels d’Unity (`Assets`, `_Project`, `Runtime`, `Editor`, `EditMode`…) ;
+- pour les fichiers Dart, `features`, `screens`, `widgets`, `presentation`, `domain`, `data`…
 
 Un dossier de langues (`lang`, `locales`, `i18n`) nomme le module, à tous les niveaux :
 ses sous-dossiers, une langue chacun, ne font pas un secteur par langue.
@@ -245,7 +260,7 @@ Six natures :
 | Nature | Ce qui le crée |
 |---|---|
 | `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP |
-| `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un type C# employé ; un `@import`, `@use` ou `@forward` d’une feuille de style |
+| `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un type C# employé ; un `import`, `export` ou `part` de Dart ; un `@import`, `@use` ou `@forward` d’une feuille de style |
 | `http` | une adresse demandée par un écran (un lien, un `fetch`, une adresse en clair) qui mène à une route déclarée ou à un fichier servi |
 | `call` | une fonction PHP définie dans le projet et appelée ailleurs |
 | `sql` | un fichier qui cite une table dessinée |
@@ -270,6 +285,11 @@ mère, champ, paramètre, `new`, argument générique, attribut, conversion, `Ty
 l’espace de noms du fichier, puis dans ceux qui le contiennent et ceux de ses `using`. Un `global using`
 vaut pour le dossier du fichier qui l’écrit. Deux fichiers possibles : pas de lien. Une classe `partial`
 mène au fichier qui porte son nom (`Carte.cs` plutôt que `Carte.Rendu.cs`), et à aucun s’il n’existe pas.
+
+**Dart** : `import`, `export` et `part` citent un fichier, depuis le dossier de celui qui les écrit ou par
+`package:nom/…`, qui mène au dossier `lib/` du paquet de ce nom (lu dans les `pubspec.yaml` du projet). Deux
+paquets du même nom : celui qui contient le fichier, sinon aucun lien. Un import conditionnel relie toutes ses
+variantes, `show a, b` compte deux références. `dart:…` et les paquets externes restent sans lien.
 
 **Composants** : dans un `.vue` ou un `.svelte`, le `src` d’un `<script>`, d’un `<style>` ou d’un
 `<template>` hors commentaire relie le composant au fichier à part. Une adresse distante reste sans lien.
@@ -411,6 +431,7 @@ Le 16/12/2026, Node 24, sur un poste de bureau récent.
 | django | 2 782 | 22 | 2 000 | 2,1 s | 0,32 s |
 
 Pour C#, le 24/12/2026, à froid : eShop (538 fichiers `.cs`) en 0,5 à 0,9 s, Newtonsoft.Json (948) en 2,6 à 3 s.
+Pour Dart, le même jour, à froid : flame 1.30.1 (537 fichiers, 1 374 liens) en 0,25 à 0,35 s, provider 6.1.2 (38) en 0,08 s.
 
 Côté visionneuse, dans un vrai Chrome sans fenêtre, carte graphique réelle :
 express et ses 154 bâtiments sont prêts en 3 à 4 secondes, kanboard et ses 1 857 en 43 secondes
@@ -435,6 +456,8 @@ Sans carte graphique (rendu logiciel), kanboard mettait 108 secondes avant ce re
   d’un groupe de routes, fichiers `.razor` et `.xaml`, références posées dans l’éditeur d’Unity (scènes, prefabs).
   Un type imbriqué mène au fichier du type qui le contient. Toutes les branches d’un `#if` sont lues, même
   celles qu’aucune compilation ne garde : un lien peut ne valoir que pour une cible.
+- **Dart, ce qui n’est pas suivi** : les routes de navigation, les adresses demandées par un client HTTP, les
+  tables déclarées en Dart (Drift, Floor), le code écrit par un générateur.
 - **Les tables, par leur nom.** Vues, procédures stockées et déclencheurs ne sont pas suivis. Une
   requête écrite en clair dans une chaîne du programme n’est une table que si deux fichiers la nomment.
 - **Un gros projet n’a pas un bâtiment par fichier.** Au-delà de 400 éléments, les fichiers voisins
@@ -476,7 +499,7 @@ Le pipeline tient dans `analyzer/` :
 |---|---|
 | `scan.js` | parcourt le dossier, masque chaînes et commentaires, relève par motifs |
 | `texte.js` | outils de lecture partagés : masque, accolades, comptages |
-| `langages/` | un module par langage ajouté (`csharp.js`) ; `index.js` dit comment en écrire un |
+| `langages/` | un module par langage ajouté (`csharp.js`, `dart.js`) ; `index.js` dit comment en écrire un |
 | `git.js` | ce que le `.gitignore` du projet laisse voir |
 | `sql.js` | tables créées, citées, clés étrangères |
 | `orm.js` | déclarations de tables et relations Laravel, Django et Prisma |

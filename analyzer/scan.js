@@ -40,7 +40,7 @@ export const EXTENSIONS = {
 const NON_LUS = new Map(Object.entries({
   'Visual Basic': 'vb', 'F#': 'fs fsx', 'C/C++': 'c h cc cpp cxx hh hpp hxx ino', 'Objective-C': 'm mm',
   Java: 'java', Kotlin: 'kt kts', Scala: 'scala', Groovy: 'groovy', Clojure: 'clj cljs cljc',
-  Go: 'go', Rust: 'rs', Zig: 'zig', Nim: 'nim', Swift: 'swift', Dart: 'dart', Ruby: 'rb', Perl: 'pl pm', Lua: 'lua', R: 'r', Julia: 'jl',
+  Go: 'go', Rust: 'rs', Zig: 'zig', Nim: 'nim', Swift: 'swift', Ruby: 'rb', Perl: 'pl pm', Lua: 'lua', R: 'r', Julia: 'jl',
   Elixir: 'ex exs', Erlang: 'erl', Haskell: 'hs', OCaml: 'ml mli', Pascal: 'pas', Fortran: 'f90 f95', Solidity: 'sol', GDScript: 'gd',
   CoffeeScript: 'coffee', Astro: 'astro', Razor: 'cshtml razor', Shell: 'sh bash zsh', PowerShell: 'ps1 psm1', Batch: 'bat cmd',
 }).flatMap(([nom, extensions]) => extensions.split(' ').map((x) => [x, nom])));
