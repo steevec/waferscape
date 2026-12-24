@@ -25,6 +25,7 @@ import { cadrageDepart, cadrageProche, cadrageZone, dansZone } from './layout.js
 import { REPERES } from './silhouettes.js';
 import { loadParts } from './parts.js';
 import { profile } from './variants.js';
+import { NOMS_MAX, TAILLE, assezPres, choisirNoms, nomCourt } from './noms.js';
 
 const params = new URLSearchParams(location.search);
 const LOW = params.get('q') === 'low';
@@ -372,7 +373,7 @@ const assombrie = (mat) => {
 function assombrirDecor(oui) {
   for (const m of decor) { const origine = (m.userData.matiere ??= m.material); m.material = oui ? assombrie(origine) : origine; }
 }
-let filtre = null, tri = null, idSurligne = null;
+let filtre = null, tri = null, idSurligne = null, nomsPerimes = false;
 function habiller(m) {
   const origine = (m.userData.matiere ??= m.material), e = m.userData.owner;
   if (e.id === idSurligne) m.material = aSurligner(origine) ? surlignante(origine) : origine;
@@ -412,14 +413,23 @@ const matiereTravers = new THREE.MeshBasicNodeMaterial({ transparent: true, dept
 cadre.add(new THREE.Mesh(cadre.geometry, matiereTravers));
 cadre.rotation.order = 'YXZ'; cadre.rotation.x = -Math.PI / 2; cadre.visible = false;
 scene.add(cadre);
+// Un modèle 3D est mis à l'échelle et posé par son maillage. Lues telles quelles jusqu'au 24/12/2026, ses positions
+// donnaient des tours hautes de 0,5, qui ne cachaient jamais rien : emprise et relief passent donc par sa matrice.
+function empriseDe(liste) {
+  const emprise = new THREE.Box3(), boite = new THREE.Box3();
+  for (const m of liste) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); emprise.union(boite.copy(m.geometry.boundingBox).applyMatrix4(m.matrix)); }
+  return emprise;
+}
+function dansLeBatiment(m) {
+  const { index, attributes: { position: p } } = m.geometry, place = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3), v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrix); place.setXYZ(i, v.x, v.y, v.z); }
+  return { index, attributes: { position: place } };
+}
 function poserCadre(id) {
   const liste = maillages.get(id);
   cadre.visible = !!liste;
   if (!liste) return;
-  // Emprise dans le repère du bâtiment : les géométries d'un même groupe y sont déjà.
-  const emprise = new THREE.Box3(), groupe = liste[0].parent;
-  for (const m of liste) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); emprise.union(m.geometry.boundingBox); }
-  const { min: a, max: b } = emprise, coeurChoisi = id === layout.core?.id;
+  const groupe = liste[0].parent, { min: a, max: b } = empriseDe(liste), coeurChoisi = id === layout.core?.id;
   demiCadre.value.set((b.x - a.x) / 2, (b.z - a.z) / 2);
   hautCadre.value = b.y;
   rayonCadre.value = coeurChoisi ? demiCadre.value.x : 0.12;
@@ -449,6 +459,7 @@ function filtrer(voulu) {
   tri = appliquer(model, filtre);
   for (const liste of maillages.values()) for (const m of liste) habiller(m);
   annexes.groupe.visible = !filtre;
+  nomsPerimes = true;
   assombrirDecor(!!filtre);
   if (busGardes) { scene.remove(busGardes); busGardes.traverse((o) => o.geometry?.dispose()); busGardes = null; }
   for (const f of flux) f.eteint = !!tri && !tri.garde(f.lien);
@@ -588,11 +599,10 @@ const volumes = new Map();
 function volumeDe(id) {
   let v = volumes.get(id);
   if (!v) {
-    const liste = maillages.get(id), emprise = new THREE.Box3();
-    for (const m of liste) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); emprise.union(m.geometry.boundingBox); }
+    const liste = maillages.get(id), emprise = empriseDe(liste);
     const versLui = liste[0].parent.matrixWorld.clone().invert(), min = emprise.min.toArray(), max = emprise.max.toArray();
     let releve = null; // au premier segment qui entre dans sa boîte, puis gardé : la ville ne bouge pas
-    v = { min, max, versLui, matrice: liste[0].parent.matrixWorld, get relief() { return (releve ??= releverRelief(liste.map((m) => m.geometry), min, max)); } };
+    v = { min, max, versLui, matrice: liste[0].parent.matrixWorld, get relief() { return (releve ??= releverRelief(liste.map(dansLeBatiment), min, max)); } };
     volumes.set(id, v);
   }
   return v;
@@ -617,6 +627,70 @@ function mesureur(e) {
     const etats = points.map((q, n) => (coupe(lui, q, oeilLui) ? 'soi' : voisins.some((w, i) => coupe(w.v, w.points[n], yeux[i])) ? 'voisin' : 'libre'));
     return { corps: partVue(etats.slice(0, toits.length)), trait: partVue(etats.slice(toits.length)) };
   };
+}
+// Noms des bâtiments proches (choix dans noms.js), posés sur les toits : le clic traverse le nom et ouvre bien ce
+// bâtiment-là. Recalculés quand la vue, un panneau ou le filtre change, jamais sur une vue immobile. Un petit lot
+// d'éléments sert tour à tour à tous les bâtiments ; les largeurs se mesurent hors de la page, une fois par nom.
+const calqueNoms = document.createElement('div');
+Object.assign(calqueNoms.style, { position: 'fixed', inset: '0', overflow: 'hidden', pointerEvents: 'none' });
+calqueNoms.setAttribute('aria-hidden', 'true');
+labels.domElement.before(calqueNoms);
+const lotNoms = Array.from({ length: NOMS_MAX }, () => { const div = document.createElement('div'); div.className = 'nom-batiment'; div.hidden = true; calqueNoms.append(div); return { div, id: null }; });
+const regle = document.createElement('canvas').getContext('2d');
+regle.font = '11px ' + getComputedStyle(document.body).fontFamily;
+const nommables = model.elements.filter((e) => maillages.has(e.id)).map((e) => {
+  const sphere = new THREE.Box3().setFromObject(maillages.get(e.id)[0].parent).getBoundingSphere(new THREE.Sphere());
+  return { id: e.id, e, sphere, toit: null, nom: null, l: 0 };
+});
+const nommable = new Map(nommables.map((n) => [n.id, n]));
+// Cinq points du toit, dans la ville ; le premier, au milieu, porte le nom. Le toit est la cinquième hauteur de 25 relevées :
+// les plus hautes sont des antennes, la médiane tombait au pied des tours, plus étroites que leur dalle.
+function toitDe(n) {
+  if (n.toit) return n.toit;
+  const { min: a, max: b, relief, matrice } = volumeDe(n.id), sur = (v, k) => (a[k] + b[k]) / 2 + v * (b[k] - a[k]) / 2;
+  const points = [[0, 0], [-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]].map(([x, z]) => [sur(x, 0), sur(z, 2)]), pas = [-0.6, -0.3, 0, 0.3, 0.6];
+  const haut = pas.flatMap((x) => pas.map((z) => relief.hauteur(sur(x, 0), sur(z, 2)))).sort((p, q) => q - p)[4] + 0.05;
+  return (n.toit = points.map(([x, z]) => new THREE.Vector3(x, haut, z).applyMatrix4(matrice)));
+}
+// Part du toit que les autres bâtiments laissent voir. Les sphères écartent d'abord presque tous les voisins.
+const segment = new THREE.Line3(), procheDuTrait = new THREE.Vector3(), oeilLocal = new THREE.Vector3(), pointLocal = new THREE.Vector3();
+function partDuToit(id) {
+  const toit = toitDe(nommable.get(id));
+  segment.set(toit[0], camera.position);
+  const large = toit[0].distanceTo(toit[1]);
+  const genants = nommables.filter((n) => n.id !== id && segment.closestPointToPoint(n.sphere.center, true, procheDuTrait).distanceTo(n.sphere.center) < n.sphere.radius + large).map((n) => {
+    const v = volumeDe(n.id);
+    return { v, oeil: oeilLocal.copy(camera.position).applyMatrix4(v.versLui).toArray() };
+  });
+  return toit.filter((p) => !genants.some(({ v, oeil }) => coupe(v, pointLocal.copy(p).applyMatrix4(v.versLui).toArray(), oeil))).length / toit.length;
+}
+// Relever un toit coûte : 215 ms d'un coup sur un gros projet (24/12/2026). Au-delà de RELEVE_MS, la suite attend l'image suivante.
+const RELEVE_MS = 6;
+let reculEnsemble = recul, nomsMontres = false;
+function nommerProches() {
+  nomsPerimes = false;
+  nomsMontres = assezPres(camera.position.distanceTo(controls.target) / reculEnsemble, nomsMontres);
+  const fin = performance.now() + RELEVE_MS, candidats = [], pente = innerHeight / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  if (nomsMontres) for (const n of nommables) {
+    if (tri && !tri.allume(n.e)) continue;
+    const taille = (n.sphere.radius * pente) / camera.position.distanceTo(n.sphere.center);
+    if (taille < TAILLE.rester) continue;
+    pointecran.copy(n.sphere.center).project(camera);
+    if (pointecran.z > 1 || Math.abs(pointecran.x) > 1.3 || Math.abs(pointecran.y) > 1.3) continue;
+    if (!n.toit && performance.now() > fin) { nomsPerimes = true; return; }
+    pointecran.copy(toitDe(n)[0]).project(camera);
+    if (n.nom === null) { n.nom = nomCourt(n.e); n.l = Math.ceil(regle.measureText(n.nom).width) + 12; }
+    candidats.push({ id: n.id, x: (pointecran.x + 1) / 2 * innerWidth, y: (1 - pointecran.y) / 2 * innerHeight, l: n.l, taille });
+  }
+  const affiches = new Set(lotNoms.map((p) => p.id).filter((id) => id !== null));
+  const poses = new Map(choisirNoms({ candidats, largeur: innerWidth, hauteur: innerHeight, obstacles: etiquettes.occupees, affiches, partVisible: partDuToit }).map((p) => [p.id, p]));
+  // Un nom qui reste garde son élément ; les autres prennent ceux qui se libèrent.
+  for (const place of lotNoms) if (place.id !== null && !poses.has(place.id)) { place.id = null; place.div.hidden = true; }
+  for (const p of poses.values()) {
+    let place = lotNoms.find((q) => q.id === p.id);
+    if (!place) { place = lotNoms.find((q) => q.id === null); place.id = p.id; place.div.textContent = nommable.get(p.id).nom; place.div.hidden = false; }
+    place.div.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+  }
 }
 // Fiche en bas d'écran (téléphone) : la vue glisse pour poser le bâtiment au milieu de ce qui reste visible,
 // entre la barre du haut et la fiche. Ni l'angle ni le zoom ne changent.
@@ -837,7 +911,7 @@ addEventListener('resize', () => {
   if (params.get('vue') !== 'proche') {
     const { position, cible, recul } = vueDepart(), auDepart = camera.position.distanceTo(depart.position) < radius * 0.01;
     depart.position.set(...position); depart.cible.set(...cible);
-    controls.maxDistance = Math.max(radius * 5, recul);
+    controls.maxDistance = Math.max(radius * 5, recul); reculEnsemble = recul;
     camera.far = Math.max(camera.far, recul + radius * 2);
     scene.fog.near = Math.max(scene.fog.near, recul + radius * 0.85);
     scene.fog.far = scene.fog.near + radius * 3;
@@ -869,7 +943,7 @@ if (!perdu) renderer.setAnimationLoop(() => {
   coeur.intensity = 13 + Math.sin(performance.now() / 700) * 3;
   doserVoile();
   pipeline.render();
-  etiquettes.mettreAJour(camera);
+  if (etiquettes.mettreAJour(camera) || nomsPerimes) nommerProches();
   labels.render(scene, camera);
   // Après la première image seulement : la carte d'ombre, calculée une fois, doit voir la ville sans filtre.
   if (images === 0 && location.hash) appliquerAdresse();

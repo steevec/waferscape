@@ -395,7 +395,7 @@ function etiquettesModules(L) {
   // Les panneaux passent devant les étiquettes : leur place est prise d'avance. Leurs rectangles ne
   // sont relus que si l'un d'eux change de taille (ouvert, fermé, caché) ou si la fenêtre change.
   const panneaux = [...document.querySelectorAll(PANNEAUX_ETY)];
-  let rects = [], fenetre = '';
+  let rects = [], fenetre = '', occupees = [];
   const veille = new ResizeObserver(() => { fenetre = ''; cle = ''; });
   for (const p of panneaux) veille.observe(p);
   return {
@@ -415,11 +415,14 @@ function etiquettesModules(L) {
     },
     // Éclaire le secteur de ce nom (son élément), ou plus aucun (null).
     eclairer(div) { actif = items.find((it) => it.div === div) || null; tracerActif(); },
+    // Rectangles pris à l'écran par les noms des modules et les panneaux, après mettreAJour.
+    get occupees() { return occupees; },
+    // Rend vrai quand la vue, la fenêtre ou un panneau a bougé : les noms des bâtiments (main.js) suivent alors.
     mettreAJour(camera) {
       // Taille réelle lue dans le DOM dès que les étiquettes y sont (pas avant le premier rendu).
       const W = innerWidth, H = innerHeight, mesure = items.length > 0 && items[0].div.offsetWidth > 0;
       const c2 = W + 'x' + H + '|' + mesure + '|' + camera.matrixWorld.elements.map((e) => e.toFixed(3)).join();
-      if (c2 === cle) return;
+      if (c2 === cle) return false;
       cle = c2; vue = camera;
       if (fenetre !== W + 'x' + H) {
         fenetre = W + 'x' + H;
@@ -468,6 +471,8 @@ function etiquettesModules(L) {
         it.trait = bord && traitDeRappel(...bord, meilleur);
       }
       tracer();
+      occupees = prises;
+      return true;
     },
   };
 }

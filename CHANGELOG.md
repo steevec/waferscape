@@ -11,6 +11,7 @@
 ### Viewer
 
 - The selected building keeps its materials and details: an amber frame on the ground marks it.
+- Up close, the nearest buildings show their name, without overlap and without getting in the way of clicks.
 - Click a kind in the legend, a module name, or "Isolate its links" in a card to keep only that part lit.
 - The address keeps the open building, the filter and the camera: reload or share it to find the same view.
 - Touch controls and a layout for small screens.
