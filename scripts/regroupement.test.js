@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nommerLots } from '../viewer/noms.js';
 import { generateDemo } from '../demo/generate-demo.js';
-import { liensDe, lignesDe, membresDe } from '../viewer/fiche.js';
+import { liensDe, lignesDe, membresDe, vueDe } from '../viewer/fiche.js';
+import { appliquer } from '../viewer/filtre.js';
+import { chercher, indexer } from '../viewer/recherche.js';
 import { layoutRadial } from '../viewer/layout.js';
 import { liensDessines } from '../viewer/plafond.js';
-import { AUTRES, BATIMENTS_MAX, MODULES_MAX, regrouper } from '../viewer/regroupement.js';
+import { AUTRES, BATIMENTS_MAX, MODULES_MAX, PETIT_MODULE, SECTEURS_MOYEN, regrouper } from '../viewer/regroupement.js';
 
 // Un gros projet synthétique : un module racine énorme, quelques moyens, beaucoup de minuscules
 // (la forme mesurée sur kanboard : 811 fichiers dans la racine, 57 modules de 3 fichiers ou moins).
@@ -33,6 +35,62 @@ function grosProjet() {
 test('un projet sous le seuil est rendu tel quel, même objet (la démo)', () => {
   const m = generateDemo();
   assert.equal(regrouper(m), m);
+});
+
+// Un projet moyen très découpé, comme un App Router de Next.js : un module par dossier de route.
+function projetDecoupe(tailles) {
+  const elements = [{ id: 'coeur', name: 'layout.tsx', path: 'app/layout.tsx', layer: 'interface', module: '*', kind: 'entry', lines: 30, complexity: 0.3, features: {} }];
+  for (const [module, n] of Object.entries(tailles)) for (let i = 0; i < n; i++) {
+    elements.push({ id: `${module}/${i}`, name: `f${i}.tsx`, path: `app/${module}/f${i}.tsx`, layer: i % 2 ? 'server' : 'front', module, kind: 'functions', lines: 40 + i, complexity: 0.4, features: {} });
+  }
+  const links = elements.slice(1).map((e) => ({ from: 'coeur', to: e.id, kind: 'import' }));
+  return { format: 'waferscape/0', project: { name: 'decoupe' }, elements, links, modules: Object.keys(tailles), layers: ['interface', 'front', 'server'] };
+}
+const routes = (n, taille = 1) => Object.fromEntries(Array.from({ length: n }, (_, i) => ['route' + i, taille]));
+
+test('un projet moyen très découpé réunit ses petits modules, sans regrouper ses fichiers', () => {
+  const m = projetDecoupe({ gros0: 90, gros1: 60, gros2: 40, ...routes(40) }), g = regrouper(m);
+  assert.deepEqual(g.modules, ['gros0', 'gros1', 'gros2', AUTRES], 'aucun secteur d’un seul fichier');
+  assert.deepEqual(g.elements.map((e) => e.id), m.elements.map((e) => e.id), 'un bâtiment par fichier, mêmes identifiants');
+  assert.equal(g.links, m.links);
+  assert.equal(g.regroupement, undefined, 'le titre n’annonce pas un regroupement');
+  assert.equal(g.elements[0], m.elements[0], 'le cœur ne bouge pas');
+  assert.ok(m.elements.every((e) => !e.moduleOrigine), 'le modèle d’origine est intact');
+  const avant = layoutRadial(m), apres = layoutRadial(g);
+  assert.equal(apres.ignores.length, 0);
+  assert.equal(apres.sectors.length, 4);
+  assert.ok(apres.Rmax < avant.Rmax && apres.R0 < avant.R0 / 2, `cœur ${avant.R0} → ${apres.R0}, disque ${avant.Rmax} → ${apres.Rmax}`);
+});
+
+test('les petits modules les plus fournis gardent leur secteur, jusqu’au plafond', () => {
+  const g = regrouper(projetDecoupe({ gros: 60, ...routes(30, 3) }));
+  assert.equal(g.modules.length, SECTEURS_MOYEN);
+  assert.equal(g.modules.at(-1), AUTRES);
+  // Rien que des modules d’un fichier : ils ne finissent pas tous dans un seul secteur.
+  assert.equal(regrouper(projetDecoupe(routes(40))).modules.length, SECTEURS_MOYEN);
+});
+
+test('un vrai module garde son secteur, et un projet à peu de modules ne bouge pas', () => {
+  const peu = projetDecoupe({ gros: 50, ...routes(SECTEURS_MOYEN - 1) });
+  assert.equal(regrouper(peu), peu);
+  const pleins = projetDecoupe(routes(40, PETIT_MODULE + 1));
+  assert.equal(regrouper(pleins), pleins);
+  // Quinze vrais modules et un seul petit de trop : le déplacer seul ne ferait que perdre son nom.
+  const unDeTrop = projetDecoupe({ ...routes(SECTEURS_MOYEN, PETIT_MODULE + 1), seul: 1 });
+  assert.equal(regrouper(unDeTrop), unDeTrop);
+});
+
+test('un fichier d’un petit module réuni se retrouve par la recherche, la fiche et le filtre', () => {
+  const g = regrouper(projetDecoupe({ gros: 90, ...routes(40) }));
+  const e = g.elements.find((x) => x.moduleOrigine);
+  assert.equal(e.module, AUTRES);
+  assert.ok(lignesDe(e).some(([k, v]) => k === 'Module d’origine' && v === e.moduleOrigine));
+  assert.equal(vueDe(g, e.id).element.id, e.id);
+  const trouve = chercher(indexer(g), e.path).resultats.find((r) => r.id === e.id);
+  assert.equal(trouve.module, e.moduleOrigine);
+  const { allume, garde } = appliquer(g, { type: 'module', valeur: AUTRES });
+  assert.ok(allume(e) && !allume(g.elements.find((x) => x.module === 'gros')));
+  assert.ok(garde({ from: 'coeur', to: e.id }));
 });
 
 test('un gros projet tient sous les plafonds de bâtiments et de secteurs', () => {

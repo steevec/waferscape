@@ -495,6 +495,9 @@ Sans carte graphique (rendu logiciel), kanboard mettait 108 secondes avant ce re
 - **Un gros projet n’a pas un bâtiment par fichier.** Au-delà de 400 éléments, les fichiers voisins
   partagent un bâtiment (300 au plus) et les plus petits modules partagent le secteur « autres modules »
   (30 secteurs au plus). La recherche et la fiche du bâtiment mènent à chaque fichier.
+- **Un projet moyen très découpé n’a pas un secteur par petit dossier.** Jusqu’à 400 éléments, chaque fichier
+  garde son bâtiment ; au-delà de 16 modules, les plus petits (5 éléments au plus) partagent le secteur
+  « autres modules ». La fiche de chaque fichier donne son module d’origine, et la recherche le montre.
 
 ## Se servir de l’analyseur dans un programme
 

@@ -16,7 +16,8 @@ import { texte } from './langue.js';
 //    module a des bâtiments plus gros, pas seulement plus nombreux. Avec une taille de paquet égale
 //    partout (premier essai, 17/12/2026), le dossier racine de kanboard (811 fichiers) prenait 103
 //    bâtiments sur 274 (52 désormais), imposait la profondeur des anneaux à tous les secteurs et laissait le wafer vide.
-// Un projet sous le seuil est rendu tel quel, même objet. La démo : 166 éléments depuis le 17/12/2026
+// Sous le seuil, chaque fichier garde son bâtiment ; seuls les modules minuscules d'un projet très découpé
+// partagent un secteur (fondrePetits). Sans eux, le projet est rendu tel quel, même objet. La démo : 166 éléments depuis le 17/12/2026
 // (158 avant ses huit fichiers de configuration) ; express : 154.
 //
 // Un bâtiment regroupé : id « groupe:N », nom = dossier commun et ce qui le distingue (nommer), lignes et
@@ -30,6 +31,13 @@ export const SEUIL = 400;
 // pour 709 fichiers sur 2 804 dans « autres modules » (611 à 40). Kanboard : 189 à 40, 170 à 30.
 export const MODULES_MAX = 30;
 export const BATIMENTS_MAX = 300;
+// Projet sous le seuil : au-delà de SECTEURS_MOYEN modules, les plus petits partagent « autres modules », mais
+// jamais un module de plus de PETIT_MODULE éléments : quarante vrais modules restent quarante secteurs.
+// Mesuré le 24/12/2026 sur un projet Next.js (chaque dossier de route est un module) : 398 éléments,
+// 47 modules dont 20 d'un seul fichier. À 16 secteurs, le rayon du cœur passe de 62 à 23 et celui du disque de
+// 126 à 94 ; à 24, le cœur reste à 32 ; à 10, 72 fichiers perdent leur secteur au lieu de 45.
+export const SECTEURS_MOYEN = 16;
+export const PETIT_MODULE = 5;
 export const AUTRES = texte('other modules', 'autres modules');
 
 const cheminDe = (e) => String(e.path || e.name || e.id || '');
@@ -97,18 +105,43 @@ function nommer(batiments, dejaPris) {
   }
 }
 
-export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, batimentsMax = BATIMENTS_MAX } = {}) {
+const moduleDe = (e) => e.module || texte('no module', 'sans module');
+// Modules de ces éléments, du plus fourni au moins fourni, et leur effectif.
+function compterModules(elements) {
+  const comptes = new Map();
+  for (const e of elements) comptes.set(moduleDe(e), (comptes.get(moduleDe(e)) || 0) + 1);
+  return { comptes, parTaille: [...comptes.keys()].sort((a, b) => comptes.get(b) - comptes.get(a) || (a < b ? -1 : 1)) };
+}
+// Ordre des secteurs : celui que le modèle déclare, puis les autres modules gardés, « autres modules » en dernier.
+const ordonner = (model, parTaille, gardes) => [...new Set([
+  ...(Array.isArray(model.modules) ? model.modules.filter((m) => gardes.has(m)) : []),
+  ...parTaille.filter((m) => gardes.has(m)), ...(gardes.size < parTaille.length ? [AUTRES] : [])])];
+const deplacer = (e) => ({ ...e, module: AUTRES, moduleOrigine: moduleDe(e) });
+
+// Projet sous le seuil : mêmes bâtiments, mêmes identifiants, mêmes liens ; seul le secteur des petits modules change.
+function fondrePetits(model, valides, secteursMax) {
+  const core = valides.find((e) => e.layer === 'interface');
+  const { comptes, parTaille } = compterModules(valides.filter((e) => e !== core));
+  if (parTaille.length <= secteursMax) return model;
+  // Un module d'un seul élément ne garde pas son secteur : sur quarante routes d'un fichier, l'alphabet en
+  // choisirait douze. Sauf s'il ne reste pas deux modules plus fournis : tout finirait dans un seul secteur.
+  const plancher = parTaille.filter((m) => comptes.get(m) > 1).length > 1 ? 1 : 0;
+  const gardes = new Set(parTaille.filter((m, i) => (i < secteursMax - 1 && comptes.get(m) > plancher) || comptes.get(m) > PETIT_MODULE));
+  // Un seul module à déplacer ne ferait que perdre son nom.
+  if (parTaille.length - gardes.size < 2) return model;
+  const elements = model.elements.map((e) => (!e || typeof e !== 'object' || e === core || gardes.has(moduleDe(e)) ? e : deplacer(e)));
+  return { ...model, modules: ordonner(model, parTaille, gardes), elements };
+}
+
+export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, batimentsMax = BATIMENTS_MAX, secteursMoyen = SECTEURS_MOYEN } = {}) {
   const tous = Array.isArray(model?.elements) ? model.elements : [];
   const valides = tous.filter((e) => e && typeof e === 'object');
-  if (valides.length <= seuil) return model;
+  if (valides.length <= seuil) return fondrePetits(model, valides, secteursMoyen);
   const core = valides.find((e) => e.layer === 'interface');
   const autres = valides.filter((e) => e !== core);
 
   // 1. Secteurs : les modules les plus fournis gardent le leur, les autres partagent AUTRES.
-  const moduleDe = (e) => e.module || texte('no module', 'sans module');
-  const comptes = new Map();
-  for (const e of autres) comptes.set(moduleDe(e), (comptes.get(moduleDe(e)) || 0) + 1);
-  const parTaille = [...comptes.keys()].sort((a, b) => comptes.get(b) - comptes.get(a) || (a < b ? -1 : 1));
+  const { parTaille } = compterModules(autres);
   const gardes = new Set(parTaille.length > modulesMax ? parTaille.slice(0, modulesMax - 1) : parTaille);
   const secteurDe = (e) => (gardes.has(moduleDe(e)) ? moduleDe(e) : AUTRES);
 
@@ -147,7 +180,7 @@ export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, bati
       const secteur = secteurDe(paquet[0]);
       if (paquet.length === 1) {
         const e = paquet[0];
-        const pose = secteur === moduleDe(e) ? e : { ...e, module: secteur, moduleOrigine: moduleDe(e) };
+        const pose = secteur === moduleDe(e) ? e : deplacer(e);
         elements.push(pose); vers.set(e.id, e.id);
         continue;
       }
@@ -190,8 +223,7 @@ export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, bati
   // Une entrée qui n'est pas un élément reste dans la liste : la disposition la signale (layout.js).
   elements.push(...tous.filter((e) => !e || typeof e !== 'object'));
 
-  const declares = Array.isArray(model.modules) ? model.modules.filter((m) => gardes.has(m)) : [];
-  const modules = [...new Set([...declares, ...parTaille.filter((m) => gardes.has(m)), ...(gardes.size < parTaille.length ? [AUTRES] : [])])];
+  const modules = ordonner(model, parTaille, gardes);
   return {
     ...model,
     modules,
