@@ -411,7 +411,9 @@ genres.addEventListener('click', (ev) => { const b = ev.target.closest('.genre')
 // Au doigt, un geste peut commencer sur un nom, qui couvre une bonne part d'un petit écran : l'appui passe
 // au canevas, qui tourne ou zoome ; un simple toucher revient au nom (nomTouche, lu au relâchement).
 let nomTouche = null, relais = -Infinity;
-// Noms des modules (city.js) : un clic, ou Entrée au clavier, isole le module et cadre son secteur.
+// Noms des modules (city.js) : un clic, ou Entrée au clavier, isole le module et cadre son secteur ;
+// au survol ou au clavier, le secteur du nom s'éclaire.
+etiquettes.brancher(labels.domElement);
 for (const { div } of etiquettes.items) {
   div.title = texte('Isolate this module', 'Isoler ce module'); div.setAttribute('aria-pressed', 'false');
   div.addEventListener('click', (ev) => {
@@ -419,6 +421,10 @@ for (const { div } of etiquettes.items) {
     filtrer({ type: 'module', valeur: div.textContent });
     if (filtre) cadrerModule(div.textContent);
   });
+  div.addEventListener('pointerenter', (ev) => { if (ev.pointerType !== 'touch') etiquettes.eclairer(div); });
+  div.addEventListener('pointerleave', () => etiquettes.eclairer(null));
+  div.addEventListener('focus', () => { if (div.matches(':focus-visible')) etiquettes.eclairer(div); });
+  div.addEventListener('blur', () => etiquettes.eclairer(null));
   // La molette continue de zoomer quand le curseur passe sur un nom.
   div.addEventListener('wheel', (ev) => { ev.preventDefault(); renderer.domElement.dispatchEvent(new WheelEvent('wheel', ev)); }, { passive: false });
   div.addEventListener('pointerdown', (ev) => {

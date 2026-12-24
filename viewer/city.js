@@ -340,13 +340,56 @@ const glisser = (debut, taille, fenetre) => {
   const voulu = debut < MARGE_ETY ? MARGE_ETY - debut : Math.min(0, fenetre - MARGE_ETY - taille - debut);
   return Math.max(-taille / 2, Math.min(taille / 2, voulu));
 };
+// Trait de rappel : quand un nom s'est écarté de son bord, un trait fin le relie à l'ancrage (ax, ay) de son
+// secteur. Rend [x1, y1, x2, y2], de l'ancrage au contour arrondi du nom, ou null si le nom y touche presque.
+const ECART_RAPPEL = 6;
+export function traitDeRappel(ax, ay, { x, y, l, h }) {
+  const r = h / 2, cx = Math.max(x + r, Math.min(x + l - r, ax)), cy = y + r, d = Math.hypot(ax - cx, ay - cy);
+  if (d <= r + ECART_RAPPEL) return null;
+  return [ax, ay, cx + (ax - cx) * r / d, cy + (ay - cy) * r / d];
+}
+// Au-delà de ce nombre de modules, les noms se resserrent (index.html, .serree) : ils s'écartent moins du bord.
+const NOMS_SERRES = 16;
+// Un nom écarté ne revient vers son bord que s'il y a cette marge (px) : sinon il saute à chaque image d'une rotation.
+const MARGE_RETOUR = 14;
 function etiquettesModules(L) {
   const r0 = L.Rmax + L.ROAD + 1.5, groupe = new THREE.Group(), v = new THREE.Vector3(), items = [];
   for (const s of L.sectors) {
-    const div = document.createElement('button'); div.type = 'button'; div.className = 'etiquette-module'; div.textContent = s.module;
+    const div = document.createElement('button'); div.type = 'button'; div.className = 'etiquette-module' + (L.sectors.length > NOMS_SERRES ? ' serree' : ''); div.textContent = s.module;
     const o = new CSS2DObject(div), c = Math.cos((s.t0 + s.t1) / 2), n = -Math.sin((s.t0 + s.t1) / 2);
     o.position.set(c * r0, 1.2, n * r0); groupe.add(o);
-    items.push({ o, div, c, n, estime: 28 + 11 * s.module.length });
+    items.push({ o, div, c, n, t0: s.t0, t1: s.t1, rang: 0, estime: 28 + 11 * s.module.length });
+  }
+  // Tracés posés sous les noms par brancher() ; sans page (tests), il n'y en a pas.
+  let traces = null, actif = null, vue = null;
+  // Point du sol projeté à l'écran, en px ; null derrière la caméra.
+  const projeter = (r, c, n) => {
+    v.set(c * r, 1.2, n * r).project(vue);
+    return v.z > 1 ? null : [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
+  };
+  const px = (p) => p[0].toFixed(1) + ' ' + p[1].toFixed(1);
+  function tracer() {
+    if (!traces || !vue) return;
+    let traits = '', points = '';
+    for (const it of items) if (it.trait) {
+      const [x1, y1, x2, y2] = it.trait;
+      traits += `M${px([x1, y1])}L${px([x2, y2])}`; points += `M${px([x1, y1])}h0`;
+    }
+    traces.ombre.setAttribute('d', traits); traces.trait.setAttribute('d', traits); traces.point.setAttribute('d', points);
+    tracerActif();
+  }
+  // Nom survolé ou atteint au clavier : son secteur entier s'éclaire, son trait aussi.
+  function tracerActif() {
+    if (!traces || !vue) return;
+    let contour = [];
+    if (actif) {
+      const pas = Math.max(2, Math.ceil((actif.t1 - actif.t0) / 0.05));
+      const arc = (r) => Array.from({ length: pas + 1 }, (_, i) => { const t = actif.t0 + (actif.t1 - actif.t0) * i / pas; return projeter(r, Math.cos(t), -Math.sin(t)); });
+      contour = [...arc(L.R0), ...arc(r0).reverse()];
+      if (contour.includes(null)) contour = [];
+    }
+    traces.secteur.setAttribute('d', contour.length ? 'M' + contour.map(px).join('L') + 'Z' : '');
+    traces.vif.setAttribute('d', actif?.trait ? `M${px(actif.trait)}L${px(actif.trait.slice(2))}` : '');
   }
   let cle = '';
   // Les panneaux passent devant les étiquettes : leur place est prise d'avance. Leurs rectangles ne
@@ -358,12 +401,26 @@ function etiquettesModules(L) {
   return {
     groupe,
     items,
+    // Pose les tracés dans la page, juste avant le calque des noms : ils passent dessous et ignorent la souris.
+    brancher(calque) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'rappels'); svg.setAttribute('aria-hidden', 'true');
+      traces = {};
+      for (const nom of ['secteur', 'ombre', 'trait', 'vif', 'point']) {
+        traces[nom] = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        traces[nom].setAttribute('class', nom); svg.appendChild(traces[nom]);
+      }
+      calque.before(svg);
+      cle = '';
+    },
+    // Éclaire le secteur de ce nom (son élément), ou plus aucun (null).
+    eclairer(div) { actif = items.find((it) => it.div === div) || null; tracerActif(); },
     mettreAJour(camera) {
       // Taille réelle lue dans le DOM dès que les étiquettes y sont (pas avant le premier rendu).
       const W = innerWidth, H = innerHeight, mesure = items.length > 0 && items[0].div.offsetWidth > 0;
       const c2 = W + 'x' + H + '|' + mesure + '|' + camera.matrixWorld.elements.map((e) => e.toFixed(3)).join();
       if (c2 === cle) return;
-      cle = c2;
+      cle = c2; vue = camera;
       if (fenetre !== W + 'x' + H) {
         fenetre = W + 'x' + H;
         rects = panneaux.map((p) => p.getBoundingClientRect()).filter((r) => r.width && r.height)
@@ -384,6 +441,7 @@ function etiquettesModules(L) {
           // Coût d'un emplacement, en px² : déborder de la fenêtre ou recouvrir vraiment une
           // étiquette posée compte 8 fois (dur) ; rester à moins de MARGE_ETY px compte une fois (doux).
           let dur = 0, doux = 0;
+          const marge = k < it.rang ? MARGE_RETOUR : MARGE_ETY;
           if (v.z > 1) dur = 1e7;
           else {
             dur = (Math.max(0, -x) + Math.max(0, x + l - W)) * h + (Math.max(0, -y) + Math.max(0, y + h - H)) * l;
@@ -392,20 +450,24 @@ function etiquettesModules(L) {
             for (const p of prises) {
               const dx = Math.min(x + l, p.x + p.l) - Math.max(x, p.x), dy = Math.min(y + h, p.y + p.h) - Math.max(y, p.y);
               dur += Math.max(0, dx) * Math.max(0, dy);
-              doux += Math.max(0, dx + MARGE_ETY) * Math.max(0, dy + MARGE_ETY);
+              doux += Math.max(0, dx + marge) * Math.max(0, dy + marge);
             }
           }
           // Vers l'intérieur du wafer, l'étiquette recouvre la ville : elle ne s'y pose que si elle
           // perd ailleurs plus du huitième d'elle-même.
           const air = 8 * dur + doux + (k >= RAYONS_ETY ? l * h : 0);
-          if (!meilleur || air < meilleur.air) meilleur = { air, d, x, y, l, h, gx: x - x0, gy: y - y0 };
+          if (!meilleur || air < meilleur.air) meilleur = { air, k, d, x, y, l, h, gx: x - x0, gy: y - y0 };
           if (v.z <= 1 && dur === 0 && doux === 0) break;
         }
         it.o.position.set(it.c * meilleur.d, 1.2, it.n * meilleur.d);
         // CSS2DRenderer pose ce point de l'étiquette (en fraction de sa taille) sur l'ancrage projeté.
         it.o.center.set(0.5 - meilleur.gx / l, 0.5 - meilleur.gy / h);
         prises.push(meilleur);
+        it.rang = meilleur.k;
+        const bord = projeter(r0, it.c, it.n);
+        it.trait = bord && traitDeRappel(...bord, meilleur);
       }
+      tracer();
     },
   };
 }

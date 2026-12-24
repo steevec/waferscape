@@ -82,6 +82,13 @@
   #vide h1 { margin:0; font-size:18px; font-weight:600; }
   #vide p { margin:10px 0 0; }
   .etiquette-module { pointer-events:auto; cursor:pointer; padding:4px 10px; font-family:inherit; font-size:12px; font-weight:600; letter-spacing:.32em; text-transform:uppercase; color:#3a414a; background:rgba(255,255,255,.78); border:1px solid rgba(255,255,255,.95); border-radius:999px; box-shadow:0 4px 14px rgba(40,50,70,.14); }
+  .etiquette-module.serree { padding:3px 8px; font-size:11px; letter-spacing:.1em; }
+  .rappels { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; fill:none; stroke-linecap:round; }
+  .rappels .ombre { stroke:rgba(16,20,26,.6); stroke-width:3.5; }
+  .rappels .trait { stroke:#e6edf5; stroke-width:1.3; }
+  .rappels .point { stroke:#e6edf5; stroke-width:6; }
+  .rappels .vif { stroke:#8fc9ff; stroke-width:2.6; }
+  .rappels .secteur { fill:rgba(143,201,255,.2); stroke:#8fc9ff; stroke-width:1.6; stroke-linejoin:round; }
   .etiquette-module:hover, .etiquette-module:focus-visible { background:#ffffff; }
   .etiquette-module:focus-visible { outline:2px solid #8fc9ff; outline-offset:2px; }
   .etiquette-module[aria-pressed="true"] { color:#1c2229; background:#ffb347; border-color:#ffd9a0; }
@@ -112,6 +119,7 @@
     #legende[open] ~ #limites, #legende:has(~ #limites[open]), #legende:has(~ #fiche:not([hidden])), #limites:has(~ #fiche:not([hidden])) { display:none; }
     #fiche { left:8px; right:8px; top:auto; bottom:8px; width:auto; max-width:none; max-height:46%; box-sizing:border-box; }
     .etiquette-module { padding:4px 8px; font-size:11px; letter-spacing:.1em; }
+    .etiquette-module.serree { padding:3px 6px; font-size:10px; letter-spacing:.03em; }
   }
   /* Au doigt : cibles d'au moins 40 px. Le champ passe à 16 px, sans quoi iOS zoome la page à la saisie. */
   @media (pointer:coarse) {

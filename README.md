@@ -96,6 +96,7 @@ The port is written at the top of that file.
 ### In the viewer
 
 - **Click a kind in the legend** (bottom left) to isolate it: everything else goes dark, and roads, ramparts and small parts are dimmed, whichever filter is on. The legend lists the kinds present in the project, with their count. Click again, or press **Escape** with no card open, to light the city up again.
+- **Hover a module name** (or reach it with **Tab**) to light up its sector. When many names compete for room, a thin line ties each displaced name to its sector.
 - **Click a module name** at the edge of the wafer (or reach it with **Tab** and press **Enter**) to isolate that module and frame its sector: its buildings and the core stay lit, with the links that touch it. Click again or press **Escape** to light the city up again.
 - **« Isoler ses liens »** (**Isolate its links**), in a building's card: only that building, the ones directly linked to it and the links between them stay lit, to see what a change could affect. If some of them are off screen or behind the card, the view moves to show them together. The button is absent when the building has no links.
 - **« Vue d'ensemble »** (**Overview** in English, under the title) or the **Home** key goes back to the starting view.
