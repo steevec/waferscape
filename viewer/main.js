@@ -5,7 +5,7 @@
 // Les autres modules importent 'three' : les deux points d'entrée partagent three.core.js, donc les mêmes classes.
 import { langue, texte, pourcentage } from './langue.js';
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, normalView, attribute, mix, vec2, vec3, vec4, float, materialColor, materialEmissive, screenUV, screenSize, screenCoordinate, positionLocal, renderOutput, saturation, interleavedGradientNoise } from 'three/tsl';
+import { pass, mrt, output, normalView, attribute, mix, vec2, vec3, vec4, float, materialColor, materialEmissive, screenUV, screenSize, screenCoordinate, positionLocal, positionGeometry, positionViewDirection, uniform, abs, length, max, min, fwidth, renderOutput, saturation, interleavedGradientNoise } from 'three/tsl';
 import { ao as occlusion } from 'three/addons/tsl/display/GTAONode.js';
 import { denoise as debruiter } from 'three/addons/tsl/display/DenoiseNode.js';
 import { bloom as lueur } from 'three/addons/tsl/display/BloomNode.js';
@@ -317,20 +317,29 @@ document.getElementById('limites').addEventListener('pointerenter', masquerInfo)
 const maillages = new Map();
 for (const m of pickables) { if (!m.userData.owner) continue; if (!maillages.has(m.userData.owner.id)) maillages.set(m.userData.owner.id, []); maillages.get(m.userData.owner.id).push(m); }
 
-// Surbrillance : chaque maillage du bâtiment sélectionné porte une copie de sa matière, teintée
-// ambre et faiblement émissive. Les matières de la ville sont partagées (materials.js) : modifier
-// l'une allumerait tous les bâtiments de même teinte. Une copie par matière d'origine, gardée d'une
-// sélection à l'autre. Les maillages restent les mêmes, donc le nombre d'appels de dessin ne bouge
-// pas. Émission tenue à 0,9 (mesuré le 16/12/2026, démo, 1920×1080) : à 1,2 une céramique au
-// soleil dépasse le seuil de la lueur (2,45) et le bâtiment sélectionné s'entoure d'un halo blanc ;
-// à 0,45 la teinte pâle se repère à peine. Les matières lumineuses (émission au-delà de 2, sans
-// carte d'émission) restent telles quelles : leurs voyants disent le genre.
+// Surbrillance : le bâtiment choisi garde ses matières (couleur, cartes, reflets) et reçoit un voile
+// ambre, plus marqué sur les bords fuyants ; c'est le cadre au sol (plus bas) qui le désigne. Peint en
+// ambre plein à toute distance, comme avant le 24/12/2026, il devenait un bloc uni où l'on ne lisait
+// plus rien. De loin, quand il ne fait plus que quelques dizaines de pixels et qu'aucun détail ne se lit
+// de toute façon, il repasse à cet ambre plein (uniforme « loin », de 0 à 1) : on le repère d'un coup
+// d'œil. Émission pleine tenue à 0,9 : à 1,2 une céramique au soleil dépasse le seuil de la lueur. Les
+// matières de la ville sont partagées (materials.js) : modifier l'une allumerait tous les bâtiments de
+// même teinte. Une copie en matière à nœuds par matière d'origine, gardée d'une sélection à l'autre.
+// Les matières lumineuses restent telles quelles : leurs voyants disent le genre.
 const SURBRILLANCE = new THREE.Color('#ffb347');
-const EMISSION = 0.9;
+const AMBRE = vec3(...SURBRILLANCE.toArray());
+const bord = normalView.dot(positionViewDirection).clamp(0, 1).oneMinus().pow(3);
+const loin = uniform(0);
+const voilee = (mat, dose) => {
+  const s = renderer.library.fromMaterial(mat.clone());
+  s.colorNode = mix(materialColor.rgb, AMBRE, loin.mul(dose));
+  s.emissiveNode = materialEmissive.add(AMBRE.mul(mix(bord.mul(0.5).add(0.04), 0.9, loin)).mul(dose));
+  return s;
+};
 const surlignantes = new WeakMap();
 const surlignante = (mat) => {
   let s = surlignantes.get(mat);
-  if (!s) { s = mat.clone(); s.color.copy(SURBRILLANCE); s.emissiveMap = null; s.emissive = SURBRILLANCE; s.emissiveIntensity = EMISSION; surlignantes.set(mat, s); }
+  if (!s) surlignantes.set(mat, s = voilee(mat, float(1)));
   return s;
 };
 // Lumière : émission forte sans carte d'émission. Les coques des bâtiments complexes portent une
@@ -339,20 +348,12 @@ const estLumiere = (mat) => mat.emissiveIntensity > 2 && !mat.emissiveMap;
 const aSurligner = (mat) => !Array.isArray(mat) && mat.emissive && !estLumiere(mat);
 // Annexes (annexes.js, city.js) : un dessin par sorte sert tous les bâtiments et prend les matières
 // de la ville, partagées. Leur surbrillance ne peut donc pas les échanger. Chaque matière reçoit une
-// copie en matière à nœuds (TSL) : l'attribut d'instance « embrasement » (annexes.surligner) teinte et
-// allume les seules instances du bâtiment choisi. Même teinte et même émission que lui, et le nombre
-// d'appels de dessin ne bouge pas. La copie passe par la bibliothèque du moteur, comme toute matière
-// classique que WebGPURenderer convertit lui-même : mêmes réglages, mêmes cartes.
+// copie dont le même voile est dosé par l'attribut d'instance « embrasement » (annexes.surligner) : seules
+// les instances du bâtiment choisi s'éclairent, et le nombre d'appels de dessin ne bouge pas.
 const embrasantes = new WeakMap();
-const EMBRASE = vec3(...SURBRILLANCE.toArray());
 const embrasante = (mat) => {
   let e = embrasantes.get(mat);
-  if (e) return e;
-  e = renderer.library.fromMaterial(mat.clone());
-  const embrasement = attribute('embrasement', 'float');
-  e.colorNode = mix(materialColor.rgb, EMBRASE, embrasement);
-  e.emissiveNode = materialEmissive.add(EMBRASE.mul(EMISSION).mul(embrasement));
-  embrasantes.set(mat, e);
+  if (!e) embrasantes.set(mat, e = voilee(mat, attribute('embrasement', 'float')));
   return e;
 };
 for (const m of annexes.maillages) if (aSurligner(m.material)) m.material = embrasante(m.material);
@@ -376,10 +377,49 @@ function habiller(m) {
   if (e.id === idSurligne) m.material = aSurligner(origine) ? surlignante(origine) : origine;
   else m.material = tri && !tri.allume(e) ? ETEINTE : origine;
 }
+// Cadre de sélection : un trait ambre posé au sol autour du socle, et sa lueur. Un seul plan, déplacé et
+// retaillé d'un bâtiment à l'autre ; le trait se calcule au pixel (distance à un rectangle arrondi, un
+// cercle pour le cœur) et ne descend pas sous deux pixels, pour se voir encore de très loin.
+const MARGE = 2.2;
+const demiCadre = uniform(new THREE.Vector2(1, 1)), rayonCadre = uniform(0);
+const matiereCadre = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+{
+  const q = abs(positionGeometry.xy.mul(demiCadre.add(MARGE)).mul(2)).sub(demiCadre).add(rayonCadre);
+  const d = length(max(q, 0)).add(min(max(q.x, q.y), 0)).sub(rayonCadre); // 0 au bord du socle, positif dehors
+  const pixel = fwidth(d), demi = max(float(0.11), pixel.mul(1.2)), ecart = abs(d.sub(0.3));
+  const trait = ecart.smoothstep(demi, demi.add(pixel)).oneMinus();
+  const nappe = d.div(MARGE).clamp(0, 1).oneMinus().pow(2).mul(0.45);
+  matiereCadre.colorNode = AMBRE.mul(mix(float(1), 3.2, trait));
+  matiereCadre.opacityNode = max(trait, nappe);
+}
+const cadre = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matiereCadre);
+cadre.rotation.order = 'YXZ'; cadre.rotation.x = -Math.PI / 2; cadre.visible = false;
+scene.add(cadre);
+function poserCadre(id) {
+  const liste = maillages.get(id);
+  cadre.visible = !!liste;
+  if (!liste) return;
+  // Emprise dans le repère du bâtiment : les géométries d'un même groupe y sont déjà.
+  const emprise = new THREE.Box3(), groupe = liste[0].parent;
+  for (const m of liste) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); emprise.union(m.geometry.boundingBox); }
+  const { min: a, max: b } = emprise, coeurChoisi = id === layout.core?.id;
+  demiCadre.value.set((b.x - a.x) / 2, (b.z - a.z) / 2);
+  rayonCadre.value = coeurChoisi ? demiCadre.value.x : 0.12;
+  cadre.position.set((a.x + b.x) / 2, coeurChoisi ? 0.6 : 0.05, (a.z + b.z) / 2).applyMatrix4(groupe.matrixWorld);
+  cadre.rotation.y = groupe.rotation.y;
+  cadre.scale.set(b.x - a.x + 2 * MARGE, b.z - a.z + 2 * MARGE, 1);
+}
+// Taille du bâtiment choisi à l'écran, en pixels CSS : détails gardés au-delà de 130, ambre plein sous 50.
+function doserVoile() {
+  if (!cadre.visible) return;
+  const pixels = (demiCadre.value.length() * innerHeight) / (camera.position.distanceTo(cadre.position) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  loin.value = 1 - THREE.MathUtils.smoothstep(pixels, 50, 130);
+}
 function surligner(id, oui) {
   idSurligne = oui ? id : null;
   for (const m of maillages.get(id) || []) habiller(m);
   annexes.surligner(id, oui);
+  poserCadre(idSurligne);
 }
 // Isole un genre, un module ou les liens d'un bâtiment ; le même filtre une seconde fois, ou null, rallume
 // la ville. Les annexes, dessinées en instances pour tous les bâtiments à la fois, se retirent le temps du
@@ -757,10 +797,10 @@ sun.shadow.autoUpdate = false;
 // compilation de leurs shaders (un à-coup d'une image ou deux). Rien n'est dessiné ici. La
 // compilation passe par la passe de la scène : ses cibles (MRT) font partie de la clé des shaders.
 for (const id of maillages.keys()) for (const m of maillages.get(id)) { m.userData.matiere = m.material; if (aSurligner(m.material)) m.material = surlignante(m.material); }
-assombrirDecor(true);
+assombrirDecor(true); cadre.visible = true;
 await scenePass.compileAsync(renderer);
 for (const liste of maillages.values()) for (const m of liste) habiller(m);
-assombrirDecor(false);
+assombrirDecor(false); cadre.visible = false;
 sun.shadow.needsUpdate = true;
 
 let images = 0, avant = performance.now();
@@ -770,6 +810,7 @@ if (!perdu) renderer.setAnimationLoop(() => {
   controls.update();
   animerImpulsions(dt);
   coeur.intensity = 13 + Math.sin(performance.now() / 700) * 3;
+  doserVoile();
   pipeline.render();
   etiquettes.mettreAJour(camera);
   labels.render(scene, camera);

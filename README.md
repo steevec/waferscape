@@ -101,7 +101,7 @@ The port is written at the top of that file.
 - **« Isoler ses liens »** (**Isolate its links**), in a building's card: only that building, the ones directly linked to it and the links between them stay lit, to see what a change could affect. If some of them are off screen or behind the card, the view moves to show them together. The button is absent when the building has no links.
 - **« Vue d'ensemble »** (**Overview** in English, under the title) or the **Home** key goes back to the starting view.
 - **Hover** a building, or any item standing in its yard or on its roof: a tooltip names it.
-- **Left-click** a building or one of its items: it turns amber, so do its items, and its card opens, top right. The card says its layer, kind, module, size, complexity and traits, then what it uses and what uses it. What each item means is in the [models documentation](docs/modeles.md).
+- **Left-click** a building or one of its items: an amber frame is drawn on the ground around it, it and its items take a light amber tint that leaves their details readable (plain amber when seen from far away), and its card opens, top right. The card says its layer, kind, module, size, complexity and traits, then what it uses and what uses it. What each item means is in the [models documentation](docs/modeles.md).
 - **Click a link** in the card: the other end is selected, and framed if it was off screen.
 - **« Voir sur le wafer »** frames the selected building, keeping the direction of the view.
 - **Escape** or a click on empty ground closes the card and clears the selection. Dragging and right-click only move the camera.
