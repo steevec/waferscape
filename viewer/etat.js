@@ -33,7 +33,7 @@ export function ecrireEtat({ choix = null, filtre = null, camera = null }) {
   if (filtre?.type === 'liens') {
     p.set(filtre.valeur.groupe ? 'liens-groupe' : 'liens', filtre.valeur.chemin);
     if (filtre.valeur.nom != null) p.set('liens-nom', filtre.valeur.nom);
-  } else if (filtre) p.set(filtre.type, filtre.valeur);
+  } else if (filtre) p.set(filtre.type, filtre.valeur ?? '1'); // « sans-lien » n'a pas de valeur
   if (camera) p.set('camera', camera.map((v) => Number(v.toFixed(2))).join());
   // « / » et « , » sont permis dans un fragment : l'adresse reste lisible.
   return p.toString().replace(/%2F/g, '/').replace(/%2C/g, ',');
@@ -48,11 +48,11 @@ export function titreOnglet(projet, batiment = null) {
 export function lireEtat(fragment) {
   const p = new URLSearchParams(String(fragment ?? '').replace(/^#/, ''));
   const repere = (cle, cleNom) => (p.has(cle) ? { chemin: p.get(cle), nom: p.get(cleNom), groupe: cle.endsWith('groupe') } : null);
-  const type = ['genre', 'module', 'liens', 'liens-groupe'].find((t) => p.has(t));
+  const type = ['genre', 'module', 'liens', 'liens-groupe', 'sans-lien'].find((t) => p.has(t));
   const nombres = (p.get('camera') || '').split(',').map((v) => (v.trim() ? Number(v) : NaN));
   return {
     choix: repere('fichier', 'nom') || repere('groupe', 'nom'),
-    filtre: !type ? null : type.startsWith('liens') ? { type: 'liens', valeur: repere(type, 'liens-nom') } : { type, valeur: p.get(type) },
+    filtre: !type ? null : type.startsWith('liens') ? { type: 'liens', valeur: repere(type, 'liens-nom') } : { type, valeur: type === 'sans-lien' ? null : p.get(type) },
     camera: nombres.length === 6 && nombres.every(Number.isFinite) ? nombres : null,
   };
 }

@@ -56,7 +56,9 @@ export function lignesDe(e) {
 // (secteur « autres modules »). Liste vide pour un bâtiment d'un seul élément.
 // `cherche` (id d'un membre, dont on vient de quitter la fiche) marque ce fichier (`cherche: true`) ;
 // s'il tombe au-delà des `max` listés, il prend la tête de la liste pour rester visible.
-export function membresDe(e, max = 200, cherche = null) {
+// `isoles` (filtre.js, sansLien) : ids sans aucun lien détecté ; ces fichiers le disent dans leur détail, et
+// `sansLien` les compte tous, même au-delà des `max` listés.
+export function membresDe(e, max = 200, cherche = null, isoles = null) {
   const membres = Array.isArray(e?.membres) ? e.membres : [];
   let choisis = membres.slice(0, max);
   const rang = cherche == null ? -1 : membres.findIndex((m) => m.id === cherche);
@@ -65,10 +67,10 @@ export function membresDe(e, max = 200, cherche = null) {
     id: m.id,
     nom: m.name || m.id || '',
     chemin: m.path || '',
-    detail: [Number.isFinite(m.lines) ? tailleDe(m.lines, e.kind) : '', m.module && m.module !== e.module ? m.module : ''].filter(Boolean).join(' · '),
+    detail: [Number.isFinite(m.lines) ? tailleDe(m.lines, e.kind) : '', m.module && m.module !== e.module ? m.module : '', isoles?.has(m.id) ? texte('no link', 'sans lien') : ''].filter(Boolean).join(' · '),
     cherche: rang >= 0 && m === membres[rang],
   }));
-  return { liste, reste: Math.max(0, membres.length - liste.length) };
+  return { liste, reste: Math.max(0, membres.length - liste.length), sansLien: isoles ? membres.filter((m) => isoles.has(m.id)).length : 0 };
 }
 
 // Traits de l'élément, une mention chacun (« 12 méthodes »). Un trait nul dit « aucun » : la fiche n'encombre pas.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appliquer, memeFiltre } from '../viewer/filtre.js';
+import { appliquer, memeFiltre, sansLien } from '../viewer/filtre.js';
 import { regrouper } from '../viewer/regroupement.js';
 
 const el = (id, kind, module, layer = 'server') => ({ id, kind, module, layer });
@@ -40,4 +40,27 @@ test('liens d’un fichier regroupé : son bâtiment et ses seuls bus, pas ceux 
   // Un lien interne n'a pas de bus : seul le bâtiment reste.
   assert.deepEqual(vusDans('a3'), ['groupe:1', '']);
   assert.deepEqual(vusDans('c'), ['groupe:1,c', 'c:call']);
+});
+
+test('sans lien : ni entrant ni sortant ; le cœur relié s’éteint, aucun bus ne reste', () => {
+  const m = { elements: [...model.elements, el('seul', 'class', 'stock'), el('bouclé', 'table', 'stock'), el('pendant', 'class', 'stock')],
+    links: [...model.links, { from: 'bouclé', to: 'bouclé' }, { from: 'pendant', to: 'disparu' }] };
+  assert.deepEqual([...sansLien(m)], ['seul', 'bouclé', 'pendant']);
+  const f = appliquer(m, { type: 'sans-lien', valeur: null });
+  assert.deepEqual(m.elements.filter(f.allume).map((e) => e.id), ['seul', 'bouclé', 'pendant']);
+  assert.equal(m.links.some(f.garde), false);
+  assert.equal(sansLien(model).size, 0);
+  assert.equal(sansLien({}).size, 0);
+});
+
+test('sans lien : un lien non dessiné, faute de place sous le plafond, reste un lien', () => {
+  assert.equal(sansLien({ ...model, maxLinks: 0 }).size, 0);
+});
+
+test('sans lien, projet regroupé : fichiers comptés, bâtiment allumé dès qu’il en contient un, lien interne compris', () => {
+  const m = regrouper({ elements: [el('a1', 'class', 'm'), el('a2', 'class', 'm'), el('a3', 'class', 'm'), el('b1', 'routes', 'm'), el('b2', 'routes', 'm'), el('c', 'model', 'm')],
+    links: [{ from: 'a1', to: 'a2', kind: 'call' }, { from: 'b1', to: 'b2', kind: 'import' }] }, { seuil: 1, batimentsMax: 3 });
+  assert.deepEqual([...sansLien(m)], ['a3', 'c']);
+  const allumes = m.elements.filter(appliquer(m, { type: 'sans-lien', valeur: null }).allume);
+  assert.deepEqual(allumes.map((e) => e.membres?.map((x) => x.id).join() ?? e.id), ['a1,a2,a3', 'c']);
 });

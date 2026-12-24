@@ -89,6 +89,14 @@ test('le fichier cherché ressort dans le contenu, même au-delà des fichiers l
   assert.ok(membresDe(e, 3, 'inconnu').liste.every((m) => !m.cherche));
 });
 
+test('le contenu dit quels fichiers sont sans lien, et combien au-delà des fichiers listés', () => {
+  const e = { kind: 'class', module: 'app', membres: ['a', 'b', 'c'].map((id) => ({ id, lines: 10, module: 'app' })) };
+  const { liste, sansLien } = membresDe(e, 2, null, new Set(['b', 'c', 'ailleurs']));
+  assert.deepEqual(liste.map((m) => m.detail), ['10 lignes', '10 lignes · sans lien']);
+  assert.equal(sansLien, 2);
+  assert.equal(membresDe(e).sansLien, 0);
+});
+
 test('la vue d’un fichier regroupé montre ses propres liens, celle du bâtiment ceux du groupe', () => {
   const el = (id, kind) => ({ id, name: id + '.js', path: `lib/${kind}/${id}.js`, layer: 'server', module: 'm', kind, lines: 10, complexity: 0.2, features: { functions: 2 } });
   const brut = { elements: [el('a', 'class'), el('b', 'class'), el('c', 'model'), el('d', 'model'), el('seul', 'routes')], links: [

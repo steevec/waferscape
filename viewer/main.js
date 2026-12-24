@@ -18,7 +18,7 @@ import { NOMS, NOMS_LIEN, batimentDe, fichierDe, genreDe, lignesDe, membresDe, r
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { choisirDirection, coupe, partVue, pointsDuCadre, releverRelief } from './degagement.js';
-import { appliquer, memeFiltre } from './filtre.js';
+import { appliquer, memeFiltre, sansLien } from './filtre.js';
 import { prioritesDe } from './etiquettes.js';
 import { ecrireEtat, lireEtat, repereDe, titreOnglet, trouver } from './etat.js';
 import { buildCity, garderBus } from './city.js';
@@ -287,6 +287,18 @@ for (const [genre, nom] of Object.entries(NOMS)) {
   }
   b.append(trait, libelle, nombre); genres.append(b);
 }
+// Dernière entrée : ce qui n'est relié à rien. Absente quand tout est relié.
+const isoles = sansLien(model);
+if (isoles.size) {
+  const b = document.createElement('button'), trait = document.createElement('i'), libelle = document.createElement('span'), nombre = document.createElement('small');
+  b.type = 'button'; b.className = 'genre sans-lien'; b.setAttribute('aria-pressed', 'false');
+  libelle.textContent = texte('No link detected', 'Sans lien détecté'); nombre.textContent = isoles.size.toLocaleString(langue);
+  b.title = texte('Files and tables with no detected link to another one. They may still be in use: a script run by hand, an entry page or a dynamic load leaves no link.', 'Fichiers et tables sans aucun lien détecté avec un autre. Ils peuvent servir quand même : un script lancé à la main, une page d’entrée ou un chargement dynamique ne laisse pas de lien.')
+    + (model.regroupement ? texte(' A grouped building lights up if it holds at least one; its card marks which.', ' Un bâtiment regroupé s’éclaire s’il en contient au moins un ; sa fiche dit lesquels.') : '');
+  b.append(trait, libelle, nombre); genres.append(b);
+}
+// Le filtre que pose un bouton de la légende.
+const filtreDe = (b) => (b.dataset.genre ? { type: 'genre', valeur: b.dataset.genre } : { type: 'sans-lien', valeur: null });
 const aideLegende = document.createElement('p'); aideLegende.className = 'aide';
 aideLegende.textContent = TACTILE
   ? texte('Tap a kind or a module name to isolate it. Drag to rotate, drag with two fingers to pan, pinch to zoom, tap a building for details.', 'Touche un genre ou un nom de module pour l’isoler. Glisser : tourner ; glisser à deux doigts : déplacer ; pincer : zoomer ; toucher un bâtiment : sa fiche.')
@@ -384,7 +396,7 @@ const embrasante = (mat) => {
 };
 for (const m of annexes.maillages) if (aSurligner(m.material)) m.material = embrasante(m.material);
 // Matière d'un maillage : celle d'origine, l'ambre du bâtiment choisi, ou l'anthracite de ce que le
-// filtre écarte (genre, module ou liens : filtre.js). Une seule fonction décide, pour que choix et filtre se croisent sans se défaire.
+// filtre écarte (filtre.js). Une seule fonction décide, pour que choix et filtre se croisent sans se défaire.
 const ETEINTE = new THREE.MeshStandardMaterial({ color: '#2b3037', roughness: 0.9, metalness: 0 });
 // Décor pendant un filtre : des copies assombries, car ses matières servent aussi aux bâtiments. Il reste
 // lisible (on sait où l'on est), mais passe derrière ce qu'on isole.
@@ -475,7 +487,7 @@ function surligner(id, oui) {
   redessiner();
   poserCadre(idSurligne);
 }
-// Isole un genre, un module ou les liens d'un bâtiment ; le même filtre une seconde fois, ou null, rallume
+// Isole un genre, un module, les liens d'un bâtiment ou ce qui n'en a aucun ; le même filtre une seconde fois, ou null, rallume
 // la ville. Les annexes, dessinées en instances pour tous les bâtiments à la fois, se retirent le temps du
 // filtre. Les bus de la ville cèdent la place aux seuls bus gardés, recopiés au geste.
 let busGardes = null;
@@ -492,7 +504,7 @@ function filtrer(voulu) {
   for (const f of flux) f.eteint = !!tri && !tri.garde(f.lien);
   bus.groupe.visible = !flux.some((f) => f.eteint);
   if (!bus.groupe.visible) scene.add(busGardes = garderBus(bus, (f) => !f.eteint));
-  genres.classList.toggle('filtre', filtre?.type === 'genre');
+  genres.classList.toggle('filtre', filtre?.type === 'genre' || filtre?.type === 'sans-lien');
   marquerFiltre();
   noterEtat();
 }
@@ -501,14 +513,14 @@ function prioriser() { etiquettes.prioriser(prioritesDe(model, filtre, selection
 // État des boutons qui filtrent : légende, noms des modules, fiche ouverte.
 const presser = (b, type, valeur) => b.setAttribute('aria-pressed', String(memeFiltre(filtre, { type, valeur })));
 function marquerFiltre() {
-  for (const b of genres.querySelectorAll('.genre')) presser(b, 'genre', b.dataset.genre);
+  for (const b of genres.querySelectorAll('.genre')) { const f = filtreDe(b); presser(b, f.type, f.valeur); }
   for (const { div } of etiquettes.items) presser(div, 'module', div.textContent);
   const isoler = fiche.querySelector('.isoler');
   if (isoler) presser(isoler, 'liens', ouvert);
   const module = fiche.querySelector('.module');
   if (module) presser(module, 'module', module.textContent);
 }
-genres.addEventListener('click', (ev) => { const b = ev.target.closest('.genre'); if (b) filtrer({ type: 'genre', valeur: b.dataset.genre }); });
+genres.addEventListener('click', (ev) => { const b = ev.target.closest('.genre'); if (b) filtrer(filtreDe(b)); });
 // Au doigt, un geste peut commencer sur un nom, qui couvre une bonne part d'un petit écran : l'appui passe
 // au canevas, qui tourne ou zoome ; un simple toucher revient au nom (nomTouche, lu au relâchement).
 let nomTouche = null, relais = -Infinity;
@@ -589,14 +601,15 @@ const noterFiche = () => fichesQuittees.set(ouvert, { haut: fiche.scrollTop, ouv
 // Contenu d'un bâtiment regroupé : ses fichiers. Ils n'ont pas de bâtiment à eux, chacun ouvre sa propre fiche.
 // `cherche` : fichier dont on revient, teinté (classe « cherche ») et ramené à l'écran.
 function listeMembres(e, cherche) {
-  const { liste, reste } = membresDe(e, 200, cherche);
+  const { liste, reste, sansLien: seuls } = membresDe(e, 200, cherche, isoles);
   if (!liste.length) return null;
   const ul = noeud('ul', {}, liste.map((m) => {
     const b = bouton('membre', noeud('b', m.nom), m.detail ? noeud('small', m.detail) : null);
     b.classList.toggle('cherche', m.cherche); b.dataset.id = m.id; b.title = m.chemin;
     return noeud('li', b);
   }));
-  return noeud('section', noeud('h3', texte('Contents', 'Contenu'), noeud('span', e.membres.length.toLocaleString(langue))), ul,
+  return noeud('section', noeud('h3', texte('Contents', 'Contenu'), noeud('span', e.membres.length.toLocaleString(langue))),
+    seuls ? noeud('p', { className: 'aucun' }, texte(`${seuls.toLocaleString(langue)} with no link detected`, `${seuls.toLocaleString(langue)} sans lien détecté`)) : null, ul,
     reste ? noeud('p', { className: 'aucun' }, texte(`… and ${reste.toLocaleString(langue)} more.`, `… et ${reste.toLocaleString(langue)} de plus.`)) : null);
 }
 // Du bâtiment à son code : copier le chemin, ouvrir le fichier dans VS Code. Rien sans fichier réel (fichierDe).
@@ -1013,7 +1026,7 @@ function appliquerAdresse() {
   if (voulu?.type === 'liens') {
     const f = { type: 'liens', valeur: designe(voulu.valeur) };
     if (f.valeur != null && model.links?.some(appliquer(model, f).garde)) filtrer(f);
-  } else if (voulu && (voulu.type === 'genre' ? [...genres.querySelectorAll('.genre')].some((b) => b.dataset.genre === voulu.valeur)
+  } else if (voulu && (voulu.type !== 'module' ? [...genres.querySelectorAll('.genre')].some((b) => memeFiltre(filtreDe(b), voulu))
     : etiquettes.items.some(({ div }) => div.textContent === voulu.valeur))) filtrer(voulu);
   // Une caméra hors de la scène (adresse retouchée, projet bien plus petit qu'avant) laisserait un écran vide.
   if (vue && Math.hypot(...vue.slice(3)) < radius * 2 && Math.hypot(...vue.slice(0, 3)) < controls.maxDistance + radius * 2) {
