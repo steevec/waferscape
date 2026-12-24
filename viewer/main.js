@@ -14,7 +14,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
-import { NOMS, NOMS_LIEN, batimentDe, fichierDe, genreDe, lignesDe, membresDe, tailleDe, traitsDe, vueDe } from './fiche.js';
+import { NOMS, NOMS_LIEN, batimentDe, fichierDe, genreDe, lignesDe, membresDe, rangerLiens, tailleDe, traitsDe, vueDe } from './fiche.js';
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { choisirDirection, coupe, partVue, pointsDuCadre, releverRelief } from './degagement.js';
@@ -547,19 +547,45 @@ const noeud = (balise, ...enfants) => {
   return n;
 };
 const bouton = (action, ...enfants) => { const b = noeud('button', ...enfants); b.type = 'button'; b.className = b.dataset.action = action; return b; };
-function listeLiens(titre, liste, parId, vide) {
-  const h3 = noeud('h3', titre, liste.length ? noeud('span', String(liste.length)) : '');
-  if (!liste.length) return noeud('section', h3, noeud('p', { className: 'aucun' }, vide));
-  const ul = document.createElement('ul');
-  for (const g of liste) {
+// Deux sens, deux sections : [titre, sens de liensDe]. Leurs totaux se lisent aussi en tête de fiche (totauxLiens).
+const SENS = [[texte('Uses', 'Il utilise'), 'sortants'], [texte('Used by', 'Utilisé par'), 'entrants']];
+const genreLien = (kind, sens) => (NOMS_LIEN[kind] || [kind, kind])[sens === 'entrants' ? 1 : 0];
+// Une longue liste se range en groupes repliés (rangerLiens), rouverts si `ouverts` porte leur clé.
+function listeLiens([titre, sens], liens, parId, vide, ouverts) {
+  const liste = liens[sens], h3 = noeud('h3', { tabIndex: -1 }, titre, liste.length ? noeud('span', liste.length.toLocaleString(langue)) : '');
+  const section = (...contenu) => { const s = noeud('section', h3, ...contenu); s.dataset.sens = sens; return s; };
+  if (!liste.length) return section(noeud('p', { className: 'aucun' }, vide));
+  const lignes = (choisis, genreDit) => noeud('ul', {}, choisis.map((g) => {
     const autre = parId.get(g.autre);
     const pastille = document.createElement('i'); pastille.style.background = pastille.style.color = LINK_COLOR[g.kind] || '#ffffff';
-    const b = bouton('lien', pastille, noeud('b', autre.name || autre.id), noeud('small', `${(NOMS_LIEN[g.kind] || [g.kind, g.kind])[g.sens === 'entrant' ? 1 : 0]}${g.n > 1 ? ' × ' + g.n.toLocaleString(langue) : ''}`));
+    const detail = [genreDit ? '' : genreLien(g.kind, sens), g.n > 1 ? '× ' + g.n.toLocaleString(langue) : ''].filter(Boolean).join(' ');
+    const b = bouton('lien', pastille, noeud('b', autre.name || autre.id), detail ? noeud('small', detail) : null);
     b.dataset.id = g.autre; b.title = autre.path || '';
-    ul.append(noeud('li', b));
-  }
-  return noeud('section', h3, ul);
+    return noeud('li', b);
+  }));
+  const range = rangerLiens(liste, parId);
+  if (!range) return section(lignes(liste));
+  return section(range.groupes.map((g) => {
+    const cle = sens + ' ' + g.nom;
+    const d = noeud('details', { className: 'groupe', open: !!ouverts?.has(cle) },
+      noeud('summary', noeud('b', g.nom), g.kind ? noeud('small', genreLien(g.kind, sens)) : null, noeud('span', g.liens.length.toLocaleString(langue))), lignes(g.liens, !!g.kind));
+    d.dataset.cle = cle;
+    return d;
+  }));
 }
+// Les deux totaux, visibles dès l'ouverture : chacun mène à sa section.
+function totauxLiens(liens) {
+  if (!SENS.some(([, sens]) => liens[sens].length)) return null;
+  return noeud('div', { className: 'totaux' }, SENS.map(([titre, sens]) => {
+    const b = bouton('aller', titre + ' ', noeud('b', liens[sens].length.toLocaleString(langue)));
+    b.dataset.sens = sens; b.disabled = !liens[sens].length;
+    return b;
+  }));
+}
+// Groupes ouverts et défilement de chaque fiche quittée : les groupes se retrouvent à chaque réouverture, le
+// défilement par Précédent et Suivant seulement (appliquerAdresse).
+const fichesQuittees = new Map();
+const noterFiche = () => fichesQuittees.set(ouvert, { haut: fiche.scrollTop, ouverts: new Set([...fiche.querySelectorAll('.groupe[open]')].map((d) => d.dataset.cle)) });
 // Contenu d'un bâtiment regroupé : ses fichiers. Ils n'ont pas de bâtiment à eux, chacun ouvre sa propre fiche.
 // `cherche` : fichier dont on revient, teinté (classe « cherche ») et ramené à l'écran.
 function listeMembres(e, cherche) {
@@ -617,13 +643,13 @@ function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
     noeud('header', noeud('h2', e.name || e.id || e.kind), fermer),
     e.path ? noeud('p', { className: 'chemin' }, e.path) : null,
     gestesFichier(e),
+    totauxLiens(liens),
     dl,
     noeud('p', { className: 'traits' }, traitsDe(e).map((t) => noeud('span', t))),
     voir,
     isoler,
     listeMembres(e, cherche),
-    listeLiens(texte('Uses', 'Il utilise'), liens.sortants, noms, vide),
-    listeLiens(texte('Used by', 'Utilisé par'), liens.entrants, noms, vide),
+    ...SENS.map((s) => listeLiens(s, liens, noms, vide, fichesQuittees.get(e.id)?.ouverts)),
   ].filter(Boolean));
 }
 
@@ -632,7 +658,7 @@ const parId = new Map(model.elements.map((e) => [e.id, e])), parIdOrigine = new 
 let selection = null, ouvert = null;
 function deselectionner() {
   if (!selection) return;
-  noterVueQuittee();
+  noterVueQuittee(); noterFiche();
   surligner(selection.id, false); selection = ouvert = null; prioriser();
   fiche.hidden = true; fiche.replaceChildren();
   noterEtat();
@@ -848,6 +874,11 @@ fiche.addEventListener('click', (ev) => {
   if (b.dataset.action === 'fermer') return deselectionner();
   if (b.dataset.action === 'voir') return cadrer();
   if (b.dataset.action === 'module') { filtrer({ type: 'module', valeur: b.textContent }); if (filtre) cadrerModule(b.textContent); return; }
+  if (b.dataset.action === 'aller') {
+    const section = fiche.querySelector(`section[data-sens="${b.dataset.sens}"]`);
+    section.scrollIntoView({ block: 'start' });
+    return section.querySelector('h3').focus({ preventScroll: true });
+  }
   if (b.dataset.action === 'copier') return copierChemin(b);
   if (b.dataset.action === 'isoler') { filtrer({ type: 'liens', valeur: ouvert }); if (filtre) cadrerLiens(selection.id); return; }
   const quitte = ouvert, avant = selection, autre = selectionner(b.dataset.id, b.dataset.action === 'retour' ? quitte : null);
@@ -978,7 +1009,7 @@ function appliquerAdresse() {
   const { choix, filtre: voulu, camera: vue } = lireEtat(location.hash);
   const designe = (repere) => { const entree = trouver(entrees, repere); return entree && (repere.groupe ? entree.batiment : entree.id); };
   deselectionner(); filtrer(null);
-  selectionner(designe(choix));
+  if (selectionner(designe(choix))) fiche.scrollTop = fichesQuittees.get(ouvert)?.haut ?? 0;
   if (voulu?.type === 'liens') {
     const f = { type: 'liens', valeur: designe(voulu.valeur) };
     if (f.valeur != null && model.links?.some(appliquer(model, f).garde)) filtrer(f);

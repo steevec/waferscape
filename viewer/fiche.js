@@ -107,6 +107,34 @@ export function liensDe(model, id) {
   return { sortants: tri('sortant'), entrants: tri('entrant') };
 }
 
+// Au-delà de LIENS_A_PLAT lignes, une liste de liens (un des deux tableaux de liensDe) se lit par groupes :
+// { par: 'module' | 'dossier', groupes: [{ nom, liens, kind }] }, du plus fourni au moins fourni, sans changer l'ordre
+// des liens dans un groupe. `kind` : genre commun à tout le groupe, null s'ils diffèrent. Rend null quand la liste
+// se lit mieux à plat : courte, d'un seul tenant, ou éparpillée en groupes de moins de deux liens en moyenne.
+// Par module d'abord. Si un seul module porte plus de la moitié des liens (« racine » en prend 184 sur 192 pour le
+// serveur de Nexa, 24/12/2026), son nom n'apprend rien : par dossier, dès que cela le partage.
+export const LIENS_A_PLAT = 12;
+export function rangerLiens(liste, parId) {
+  if (liste.length <= LIENS_A_PLAT) return null;
+  const ranger = (par, nomDuGroupe) => {
+    const groupes = new Map();
+    for (const l of liste) {
+      const nom = nomDuGroupe(parId.get(l.autre)), g = groupes.get(nom);
+      if (g) { g.liens.push(l); if (g.kind !== l.kind) g.kind = null; } else groupes.set(nom, { nom, liens: [l], kind: l.kind });
+    }
+    return { par, groupes: [...groupes.values()].sort((a, b) => b.liens.length - a.liens.length || a.nom.localeCompare(b.nom, langue)) };
+  };
+  const utile = ({ groupes }) => groupes.length > 1 && groupes.length * 2 <= liste.length;
+  const modules = ranger('module', (e) => (e?.module === '*' ? texte('City core', 'Cœur de la ville') : e?.module || texte('no module', 'sans module')));
+  const plusGros = modules.groupes[0].liens.length;
+  if (plusGros * 2 > liste.length) {
+    // Le chemin d'un bâtiment regroupé est déjà un dossier.
+    const dossiers = ranger('dossier', (e) => (Array.isArray(e?.membres) ? e.path : e?.path?.replace(/\/?[^/]*$/, '')) || texte('project root', 'racine du projet'));
+    if (utile(dossiers) && dossiers.groupes[0].liens.length < plusGros) return dossiers;
+  }
+  return utile(modules) ? modules : null;
+}
+
 // Ce que montre la fiche ouverte sur `id`, bâtiment ou fichier : { element, batiment, groupe, liens }, ou null.
 //   element  : ce qu'elle décrit ; un fichier d'un bâtiment regroupé garde ses propres traits et son chemin ;
 //   batiment : celui de la ville, à surligner et à cadrer ;

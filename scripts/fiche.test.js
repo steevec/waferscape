@@ -2,7 +2,7 @@ import './francais.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateDemo } from '../demo/generate-demo.js';
-import { COUCHES, NOMS, NOMS_LIEN, adresseEditeur, batimentDe, fichierDe, lignesDe, liensDe, membresDe, traitsDe, vueDe } from '../viewer/fiche.js';
+import { COUCHES, NOMS, NOMS_LIEN, adresseEditeur, batimentDe, fichierDe, lignesDe, liensDe, membresDe, rangerLiens, traitsDe, vueDe } from '../viewer/fiche.js';
 import { regrouper } from '../viewer/regroupement.js';
 
 const element = (m, nom) => m.elements.find((e) => e.name === nom);
@@ -141,4 +141,36 @@ test('seul un vrai fichier se copie et s’ouvre : ni table, ni groupe, ni démo
   assert.equal(fichierDe(m, { id: 'e2', kind: 'class' }), null);
   const demo = generateDemo();
   assert.ok(demo.elements.every((x) => fichierDe(demo, x) === null));
+});
+
+// Liens vers des fichiers donnés par [module, chemin, genre].
+const aRanger = (bouts) => [bouts.map(([, , kind = 'import'], i) => ({ sens: 'sortant', kind, autre: 'e' + i, n: 1 })),
+  new Map(bouts.map(([module, path], i) => ['e' + i, { id: 'e' + i, module, path }]))];
+const fois = (n, module, dossier, kind) => Array.from({ length: n }, (_, i) => [module, `${dossier}f${i}.js`, kind]);
+const resume = (r) => r && [r.par, ...r.groupes.map((g) => `${g.nom} ${g.liens.length} ${g.kind}`)];
+
+test('jusqu’à douze liens la liste reste à plat, au-delà elle se range par module, le plus fourni d’abord', () => {
+  assert.equal(rangerLiens(...aRanger([...fois(6, 'a', 'a/'), ...fois(6, 'b', 'b/')])), null);
+  const [liste, parId] = aRanger([...fois(3, 'zoé', 'z/'), ...fois(6, 'a', 'a/', 'http'), ...fois(3, 'b', 'b/'), ...fois(1, 'b', 'b/', 'call'), ...fois(1, '*', '')]);
+  const r = rangerLiens(liste, parId);
+  assert.deepEqual(resume(r), ['module', 'a 6 http', 'b 4 null', 'zoé 3 import', 'Cœur de la ville 1 import']);
+  assert.deepEqual(r.groupes.flatMap((g) => g.liens).map((l) => l.autre).sort(), liste.map((l) => l.autre).sort());
+  assert.deepEqual(r.groupes[0].liens, liste.filter((l) => l.kind === 'http'), 'l’ordre de la liste est gardé dans un groupe');
+});
+
+test('un module qui porte presque tous les liens cède la place aux dossiers, s’ils le partagent', () => {
+  const r = rangerLiens(...aRanger([...fois(8, 'racine', 'src/server/'), ...fois(4, 'racine', 'src/common/'), ...fois(2, 'racine', '')]));
+  assert.deepEqual(resume(r), ['dossier', 'src/server 8 import', 'src/common 4 import', 'racine du projet 2 import']);
+  assert.deepEqual(resume(rangerLiens(...aRanger([...fois(12, 'a', 'a/'), ...fois(2, 'b', 'b/')]))), ['module', 'a 12 import', 'b 2 import']);
+});
+
+test('sans groupes utiles la liste reste à plat : un seul dossier, ou presque un groupe par lien', () => {
+  assert.equal(rangerLiens(...aRanger(fois(20, 'a', 'a/'))), null);
+  assert.equal(rangerLiens(...aRanger(Array.from({ length: 14 }, (_, i) => ['m' + i, `m${i}/f.js`]))), null);
+});
+
+test('un bâtiment regroupé se range sous son propre dossier', () => {
+  const [liste, parId] = aRanger([...fois(8, 'a', 'a/x/'), ...fois(6, 'a', 'a/y/')]);
+  parId.set('e0', { id: 'e0', module: 'a', path: 'a/y', membres: [] });
+  assert.deepEqual(resume(rangerLiens(liste, parId)), ['dossier', 'a/x 7 import', 'a/y 7 import']);
 });
