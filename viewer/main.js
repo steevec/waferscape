@@ -27,7 +27,7 @@ import { REPERES } from './silhouettes.js';
 import { loadParts } from './parts.js';
 import { profile } from './variants.js';
 import { fautDessiner } from './cadence.js';
-import { NOMS_MAX, TAILLE, assezPres, choisirNoms, nomCourt } from './noms.js';
+import { NOMS_MAX, TAILLE, assezPres, choisirNoms, nomCourt, nommerLots } from './noms.js';
 
 const params = new URLSearchParams(location.search);
 // La ville ne se redessine que si quelque chose bouge (cadence.js). Tout ce qui change l'image sans passer
@@ -713,6 +713,7 @@ labels.domElement.before(calqueNoms);
 const lotNoms = Array.from({ length: NOMS_MAX }, () => { const div = document.createElement('div'); div.className = 'nom-batiment'; div.hidden = true; calqueNoms.append(div); return { div, id: null }; });
 const regle = document.createElement('canvas').getContext('2d');
 regle.font = '11px ' + getComputedStyle(document.body).fontFamily;
+const nomsLots = nommerLots(model.elements);
 const nommables = model.elements.filter((e) => maillages.has(e.id)).map((e) => {
   const sphere = new THREE.Box3().setFromObject(maillages.get(e.id)[0].parent).getBoundingSphere(new THREE.Sphere());
   return { id: e.id, e, sphere, toit: null, nom: null, l: 0 };
@@ -754,7 +755,7 @@ function nommerProches() {
     if (pointecran.z > 1 || Math.abs(pointecran.x) > 1.3 || Math.abs(pointecran.y) > 1.3) continue;
     if (!n.toit && performance.now() > fin) { nomsPerimes = true; return; }
     pointecran.copy(toitDe(n)[0]).project(camera);
-    if (n.nom === null) { n.nom = nomCourt(n.e); n.l = Math.ceil(regle.measureText(n.nom).width) + 12; }
+    if (n.nom === null) { n.nom = nomsLots.get(n.id) ?? nomCourt(n.e); n.l = Math.ceil(regle.measureText(n.nom).width) + 12; }
     candidats.push({ id: n.id, x: (pointecran.x + 1) / 2 * innerWidth, y: (1 - pointecran.y) / 2 * innerHeight, l: n.l, taille });
   }
   const affiches = new Set(lotNoms.map((p) => p.id).filter((id) => id !== null));

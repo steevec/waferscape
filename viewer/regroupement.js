@@ -50,7 +50,7 @@ function court(nom, max = 24) {
 
 // Ce que couvre un paquet, rangé par chemin : du premier au dernier nom juste sous son dossier commun
 // (« analyse → cache »). Les tables se disent par leur nom : elles partagent souvent un même fichier.
-function intervalle(b) {
+function bornesDe(b) {
   const profondeur = b.path ? segments(b.path).length : 0;
   const bouts = [b.membres[0], b.membres[b.membres.length - 1]];
   const dire = (m, extension) => {
@@ -60,8 +60,9 @@ function intervalle(b) {
   };
   let [de, a] = bouts.map((m) => dire(m, false));
   if (de === a) [de, a] = bouts.map((m) => dire(m, true));
-  return de === a ? court(de) : `${court(de)} → ${court(a)}`;
+  return [de, a];
 }
+const intervalle = ([de, a]) => (de === a ? court(de) : `${court(de)} → ${court(a)}`);
 
 // Noms des bâtiments regroupés, tous différents. Mesuré le 23/12/2026 : avec « dossier · N fichiers » seul,
 // Nexa portait 38 fois « tests · 23 fichiers ». Seul de son dossier, un bâtiment garde ce nom ; deux dossiers
@@ -84,7 +85,10 @@ function nommer(batiments, dejaPris) {
   const pris = new Set(dejaPris);
   for (const b of batiments) {
     const compte = `${b.membres.length} ${b.kind === 'table' ? 'tables' : texte('files', 'fichiers')}`;
-    const base = [etiquettes.get(b.path), parDossier.get(b.path) > 1 ? intervalle(b) : compte].filter(Boolean).join(' · ');
+    // Bornes entières et dossier : de quoi écrire le nom court de la vue rapprochée (noms.js, nommerLots).
+    b.dossier = etiquettes.get(b.path);
+    b.bornes = parDossier.get(b.path) > 1 ? bornesDe(b) : null;
+    const base = [b.dossier, b.bornes ? intervalle(b.bornes) : compte].filter(Boolean).join(' · ');
     let nom = base;
     if (pris.has(nom) && !base.endsWith(compte)) nom = `${base} · ${compte}`;
     for (let i = 2; pris.has(nom); i++) nom = `${base} (${i})`;

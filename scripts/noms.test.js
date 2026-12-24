@@ -1,7 +1,7 @@
 // Noms des bâtiments proches (viewer/noms.js) : lesquels se montrent, où, et sans clignoter.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { NOMS_MAX, TAILLE, assezPres, choisirNoms, nomCourt } from '../viewer/noms.js';
+import { NOMS_MAX, TAILLE, assezPres, choisirNoms, nomCourt, nommerLots } from '../viewer/noms.js';
 
 const ecran = { largeur: 1000, hauteur: 800 };
 const c = (id, x, y, plus = {}) => ({ id, x, y, l: 100, taille: 200, ...plus });
@@ -56,19 +56,39 @@ test('rien en vue d’ensemble, et deux seuils pour en sortir ou y revenir', () 
   assert.equal(assezPres(0.3, false), true);
 });
 
-test('nom court : coupé au milieu, extension gardée ; un regroupement perd son compte, pas son intervalle', () => {
+test('nom d’un fichier : coupé au milieu, extension gardée', () => {
   assert.equal(nomCourt({ name: 'invoice.php' }), 'invoice.php');
   const long = nomCourt({ name: 'customer-subscription-renewal-handler.php' });
   assert.equal([...long].length, 26);
   assert.match(long, /^customer-.*…\S*\.php$/);
-  assert.equal(nomCourt({ name: 'tests · 23 fichiers', membres: [] }), 'tests');
-  assert.equal(nomCourt({ name: 'tests · 23 files (2)', membres: [] }), 'tests (2)');
-  assert.equal(nomCourt({ name: 'tests · api → base', membres: [] }), 'tests · api → base');
   assert.equal(nomCourt({ id: 'e4' }), 'e4');
 });
 
-test('lot trop long : la flèche reste, chaque bout garde son début', () => {
-  assert.equal(nomCourt({ name: 'server · coffre-secrets → controle-coupe', membres: [] }), 'server · coffre-s… → controle…');
-  assert.equal(nomCourt({ name: 'tests · file-images-de…ment.test → files', membres: [] }), 'tests · file-ima… → files');
-  assert.equal(nomCourt({ name: 'premier-dossier-long → dernier-dossier-long', membres: [] }), 'premier-doss… → dernier-doss…');
+const lot = (dossier, bornes, plus = {}) => ({ id: 'g', kind: 'functions', module: 'racine', membres: [{}, {}], dossier, bornes, ...plus });
+const court = (...a) => nommerLots([lot(...a)]).get('g');
+
+test('lot : chaque borne finit sur un mot entier', () => {
+  assert.equal(court('server', ['boucle-agent', 'cerveau-de-session']), 'server · boucle → cerveau');
+  assert.equal(court('server', ['conversations', 'debat-chats-web']), 'server · conversations → debat');
+  assert.equal(court('app', ['UserController', 'WidgetRepository']), 'app · User → Widget');
+  assert.equal(court('server', ['a-la-sortie-du-programme', 'cerveau-de-session']), 'server · a-la-sortie → cerveau');
+  assert.equal(court('', ['file', 'file-verification-interface-longue']), 'file → file-verification');
+  const enorme = court('server', ['a'.repeat(40), 'b'.repeat(40)]);
+  assert.ok([...enorme].length <= 34, enorme);
+  assert.match(enorme, /^server · a+… → b+…$/);
+});
+
+test('lot : le début commun passe en tête, le dossier se tait quand le genre ou le secteur le dit', () => {
+  assert.equal(court('tests', ['vocal-mcp-articles-cms.test', 'vocal-mcp-git-github.test'], { kind: 'test' }), 'vocal-mcp · articles → git');
+  assert.equal(court('tests', ['test_boards', 'test_users'], { kind: 'test' }), 'boards → users');
+  assert.equal(court('src/outils', ['kimi-video', 'telephone'], { module: 'outils' }), 'kimi-video → telephone');
+  assert.equal(court('db', ['bd_entreprise_client', 'bd_entreprise_devis'], { kind: 'table' }), 'bd_entreprise · client → devis');
+});
+
+test('lot : jamais lu comme un seul fichier, jamais deux fois le même nom', () => {
+  assert.match(court('refonte-ui', null), /^refonte-ui · 2 (?:files|fichiers)$/);
+  assert.equal(court('db', null, { kind: 'table' }), 'db · 2 tables');
+  const bornes = ['depot', 'file'];
+  const noms = nommerLots([lot('file-audio', bornes, { id: 'a', module: 'file-audio' }), lot('file-ocr', bornes, { id: 'b', module: 'file-ocr' }), lot('file-ocr', bornes, { id: 'c', module: 'file-ocr' }), { id: 'seul', name: 'x.js' }]);
+  assert.deepEqual([...noms], [['a', 'depot → file'], ['b', 'file-ocr · depot → file'], ['c', 'file-ocr · depot → file (2)']]);
 });

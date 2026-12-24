@@ -1,6 +1,7 @@
 import './francais.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { nommerLots } from '../viewer/noms.js';
 import { generateDemo } from '../demo/generate-demo.js';
 import { liensDe, lignesDe, membresDe } from '../viewer/fiche.js';
 import { layoutRadial } from '../viewer/layout.js';
@@ -68,6 +69,9 @@ test('deux bâtiments regroupés ne portent jamais le même nom', () => {
   assert.ok(groupes.length > 100);
   assert.equal(new Set(groupes.map((e) => e.name)).size, groupes.length);
   assert.deepEqual(regrouper(grosProjet()).elements.map((e) => e.name), g.elements.map((e) => e.name), 'noms stables');
+  const courts = nommerLots(g.elements);
+  assert.equal(new Set(courts.values()).size, groupes.length, 'noms de la vue rapprochée tous différents');
+  assert.ok([...courts.values()].every((nom) => / → | · \d+ (?:tables|files|fichiers)/.test(nom)), 'un lot se lit comme un lot');
 });
 
 test('un bâtiment regroupé dit son intervalle, ou son dossier parent quand le dossier a un homonyme', () => {

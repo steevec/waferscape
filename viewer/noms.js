@@ -3,7 +3,9 @@
 // Chaque limite a deux seuils, un pour apparaître et un, plus souple, pour rester : sans cela un nom posé
 // juste à la limite clignoterait à chaque mouvement de la vue.
 
-export const NOMS_MAX = 12, HAUTEUR_NOM = 18;
+import { texte } from './langue.js';
+
+export const NOMS_MAX = 12, NOM_MAX = 26, NOM_LARGE = 34, HAUTEUR_NOM = 18;
 // Taille du bâtiment à l'écran (diagonale de son emprise, px) ; part de son toit que ses voisins laissent
 // voir ; vide autour du nom (px) ; recul de la vue rapporté à celui de la vue d'ensemble, où rien n'est nommé.
 export const TAILLE = { apparaitre: 105, rester: 85 };
@@ -13,22 +15,97 @@ const FIDELITE = 0.7;
 
 export const assezPres = (recul, deja) => recul < (deja ? RECUL.rester : RECUL.apparaitre);
 
-// Nom à écrire : celui du bâtiment, sans le compte de fichiers d'un bâtiment regroupé (la fiche le donne).
-// Trop long, il est coupé au milieu : le début dit le sujet, la fin l'extension ou ce qui distingue deux voisins.
-export function nomCourt(e, max = 26) {
-  const nom = String(e.name || e.id || e.kind || '');
-  const lettres = [...(e.membres ? nom.replace(/ · \d+ (?:tables|files|fichiers)(?= \(\d+\)$|$)/, '') : nom)];
+// Nom à écrire pour un fichier ou une table. Trop long, il est coupé au milieu : le début dit le sujet, la fin
+// l'extension ou ce qui distingue deux voisins.
+export function nomCourt(e, max = NOM_MAX) {
+  const lettres = [...String(e.name || e.id || e.kind || '')];
   if (lettres.length <= max) return lettres.join('');
-  // Lot « dossier · premier → dernier » : la flèche reste et chaque bout garde son début, qui dit l'ordre alphabétique.
-  // Coupé comme un fichier, il se lisait comme un seul nom.
-  const lot = e.membres && /^(?:(.*) · )?(.+?) → (.+)$/.exec(lettres.join(''));
-  if (lot) {
-    const debut = (t, n) => { const c = [...t.split('…')[0]]; return c.length <= n && !t.includes('…') ? t : c.slice(0, n - 1).join('') + '…'; };
-    const tete = lot[1] ? debut(lot[1], 9) + ' · ' : '', part = Math.floor((max + 4 - [...tete].length - 3) / 2);
-    return tete + debut(lot[2], part) + ' → ' + debut(lot[3], part);
-  }
   const fin = Math.floor((max - 1) * 0.42);
   return lettres.slice(0, max - 1 - fin).join('').trimEnd() + '…' + lettres.slice(-fin).join('').trimStart();
+}
+
+// Noms courts des bâtiments regroupés (dossier et bornes posés par regroupement.js), tous différents : id → nom.
+// Le nom complet reste dans la fiche. Une seule règle, « tête · premier → dernier » :
+//  - chaque borne est coupée entre deux mots et reçoit autant de mots que NOM_MAX le permet ; si un seul mot par
+//    borne n'y tient pas, le nom s'élargit jusqu'à NOM_LARGE plutôt que de couper un mot ;
+//    « server · boucle-a… → cerveau-… » ne disait ni l'un ni l'autre (24/12/2026, 299 bâtiments de Nexa) ;
+//  - la tête est le début commun aux deux bornes (« vocal-mcp · articles → git »), sinon le dossier ;
+//  - le dossier se tait quand le secteur porte déjà son nom ou que le genre le dit (« tests ») ;
+//  - la flèche ou le nombre de fichiers reste toujours : un lot ne se lit pas comme un seul fichier.
+export function nommerLots(elements) {
+  const noms = new Map(), pris = new Set();
+  for (const e of elements) if (Array.isArray(e.membres)) {
+    let nom = nomLot(e, NOM_MAX);
+    // Homonymes de deux dossiers (« depot → file ») : le dossier revient, puis davantage de mots.
+    for (let max = NOM_MAX; pris.has(nom) && max <= NOM_MAX + 16; max += 8) nom = nomLot(e, max, true);
+    const base = nom;
+    for (let i = 2; pris.has(nom); i++) nom = `${base} (${i})`;
+    pris.add(nom);
+    noms.set(e.id, nom);
+  }
+  return noms;
+}
+
+const simple = (t) => String(t || '').toLowerCase().replace(/^_+|_+$/g, '').replace(/s$/, '');
+const coupe = (t, n) => { const c = [...t]; return c.length <= n ? t : c.slice(0, n - 1).join('') + '…'; };
+// Débuts possibles d'un nom, du plus court au nom entier, un mot de plus à chaque fois (tiret, point, espace, souligné
+// ou majuscule). Un mot d'une ou deux lettres ne finit pas un début : « cerveau-de » et « a » n'apprennent rien.
+function debuts(t) {
+  const sortie = [];
+  for (const { index } of t.matchAll(/[-_. ]+|(?<=[\p{Ll}\d])(?=\p{Lu})/gu)) if (/[\p{L}\d]{3}$/u.test(t.slice(0, index))) sortie.push(t.slice(0, index));
+  return [...sortie, t];
+}
+// Mots entiers par lesquels les deux bornes commencent, séparateur compris ; '' si l'une n'a rien après.
+function communDe(de, a) {
+  let commun = '';
+  for (const d of debuts(de).slice(0, -1)) {
+    const tete = d + (/^[-_. ]+/.exec(de.slice(d.length))?.[0] || '');
+    if (!a.startsWith(tete) || (tete === d && !/^\p{Lu}/u.test(a.slice(d.length)))) break;
+    if (tete.length < a.length && tete.length < de.length) commun = tete;
+  }
+  return commun;
+}
+
+function nomLot(e, max, avecDossier = false) {
+  const compte = `${e.membres.length} ${e.kind === 'table' ? 'tables' : texte('files', 'fichiers')}`;
+  const dossier = e.dossier || '';
+  if (!e.bornes || e.bornes[0] === e.bornes[1]) {
+    const sujet = e.bornes ? e.bornes[0] : dossier;
+    return sujet ? `${coupe(sujet, max - compte.length - 3)} · ${compte}` : compte;
+  }
+  // Le genre dit déjà qu'un fichier est un test : « test_ » devant et « .test » derrière prennent la place du sujet.
+  const sansGenre = (t) => (e.kind === 'test' && t.replace(/^tests?[-_.]|[-_.](?:test|spec)s?(?=\.|$)/gi, '')) || t;
+  let [de, a] = e.bornes.map(sansGenre);
+  if (de === a) [de, a] = e.bornes;
+  const commun = avecDossier ? '' : communDe(de, a);
+  [de, a] = [de.slice(commun.length), a.slice(commun.length)];
+  const nu = simple(dossier.split('/').pop()), tait = !avecDossier && (nu === simple(e.module) || nu === simple(e.kind));
+  const tete = commun ? commun.replace(/[-_. ]+$/, '') : tait ? '' : dossier;
+  const choix = [debuts(de), debuts(a)], rang = [0, 0];
+  const longueur = (t) => [...t].length;
+  // Deux bornes qui commencent par le même mot (« file → file-verif ») vont jusqu'au mot qui les sépare.
+  while (choix[0][rang[0]] === choix[1][rang[1]]) for (const k of [0, 1]) rang[k] = Math.min(rang[k] + 1, choix[k].length - 1);
+  const taille = () => longueur(choix[0][rang[0]]) + longueur(choix[1][rang[1]]) + 3;
+  // La tête cède la place avant les bornes, sans descendre sous neuf lettres ; un mot trop long à lui seul est coupé.
+  max = Math.max(max, Math.min(NOM_LARGE, taille() + (tete ? longueur(tete) + 3 : 0)));
+  const place = tete && Math.min(longueur(tete), Math.max(9, max - taille() - 3));
+  const reste = max - (place ? place + 3 : 0);
+  // Un mot de plus à la borne la plus courte d'abord, tant que tout tient.
+  for (let ajout = true; ajout;) {
+    ajout = false;
+    for (const k of [0, 1].sort((x, y) => longueur(choix[x][rang[x]]) - longueur(choix[y][rang[y]]) || x - y)) {
+      if (rang[k] >= choix[k].length - 1) continue;
+      rang[k]++;
+      if (taille() <= reste) { ajout = true; break; }
+      rang[k]--;
+    }
+  }
+  let bornes = [choix[0][rang[0]], choix[1][rang[1]]];
+  if (taille() > reste) {
+    const part = Math.floor((reste - 3) / 2), libre = bornes.map((t) => Math.max(0, part - longueur(t)));
+    bornes = bornes.map((t, k) => coupe(t, part + libre[1 - k]));
+  }
+  return (place ? coupe(tete, place) + ' · ' : '') + bornes.join(' → ');
 }
 
 const touche = (a, b, air) => a.x < b.x + b.l + air && b.x < a.x + a.l + air && a.y < b.y + b.h + air && b.y < a.y + a.h + air;
