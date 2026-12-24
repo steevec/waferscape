@@ -268,7 +268,7 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   unirModules(recs);
   // Un JavaScript sans indice (ni dossier parlant, ni import qui tranche) suit la majorité de son module.
   const voix = new Map();
-  for (const r of recs) if (!r.hesite && (r.layer === 'front' || r.layer === 'server')) voix.set(r.module, (voix.get(r.module) || 0) + (r.layer === 'server' ? 1 : -1));
+  for (const r of recs) if (!r.hesite && !LANGAGES.get(r.langue)?.sansVoix && (r.layer === 'front' || r.layer === 'server')) voix.set(r.module, (voix.get(r.module) || 0) + (r.layer === 'server' ? 1 : -1));
   for (const r of recs) {
     if (!r.hesite) continue;
     const v = voix.get(r.module) || 0;

@@ -749,11 +749,11 @@ test('langages non lus : dits en tête du bilan, dans les deux langues', (t) => 
   };
   const lus = { 'a.js': 'a()\n', 'b.js': 'b()\n' };
   assert.deepEqual(bilan(lus), { fr: undefined, en: undefined, surtout: undefined });
-  assert.deepEqual(bilan({ ...lus, 'x.sh': 'x' }), {
-    fr: ['1 fichier Shell non dessiné : Waferscape ne lit pas ce langage.'],
-    en: ['1 Shell file not drawn: Waferscape does not read this language.'], surtout: undefined,
+  assert.deepEqual(bilan({ ...lus, 'x.lua': 'x' }), {
+    fr: ['1 fichier Lua non dessiné : Waferscape ne lit pas ce langage.'],
+    en: ['1 Lua file not drawn: Waferscape does not read this language.'], surtout: undefined,
   });
-  assert.equal(bilan({ ...lus, 'x.sh': 'x', 'y.sh': 'x' }).surtout, undefined, 'à égalité, rien d’alarmant');
+  assert.equal(bilan({ ...lus, 'x.lua': 'x', 'y.lua': 'x' }).surtout, undefined, 'à égalité, rien d’alarmant');
   assert.deepEqual(bilan({ ...lus, 'x.go': 'x', 'y.go': 'x', 'z.go': 'x', 'c.min.js': 'c' }), {
     fr: ['3 fichiers Go non dessinés : Waferscape ne lit pas ce langage.', '1 fichier compressé (*.min.js, bundle) ignoré.'],
     en: ['3 Go files not drawn: Waferscape does not read this language.', '1 minified or bundled file skipped.'], surtout: true,

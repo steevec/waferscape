@@ -6,6 +6,7 @@
 
 - C# is read: classes, tests, routes, data and screens are placed, and files are linked by the types they use. A type that could come from two files draws no link.
 - Dart and Flutter are read: widgets, screens, tests and data are placed, and files are linked by `import`, `export` and `part`, including `package:` addresses of the project's own packages. Tool-generated files (`*.g.dart`, `*.freezed.dart`…) are counted, not drawn.
+- Shell scripts are read (`.sh`, `.bash`, `.zsh`, `.bats`), and linked to the files they source or run, in any language Waferscape reads: `./x.sh`, `python x.py`, `node x.js`… A path that depends on a variable draws no link, unless it starts from the script's own folder.
 - Code in a language Waferscape does not read (Go, Java, Rust…) is counted and named in the terminal and in “What the city does not show”; when it outweighs the code that is read, the page says so up front.
 - Scoped npm packages (`@angular/core`, `@nestjs/common`, `@mui/material`…) now tell whether a JS/TS file belongs to the browser or the server.
 

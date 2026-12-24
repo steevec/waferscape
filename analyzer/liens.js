@@ -314,10 +314,10 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
     }
     for (const c of e.citations || []) ajouter(r, table(c[0]), 'sql');
   }
-  // Les langages de langages/ relient eux-mêmes leurs fichiers.
+  // Les langages de langages/ relient eux-mêmes leurs fichiers, au besoin vers ceux d'une autre langue.
   for (const l of LANGAGES.values()) {
     const siens = recs.filter((r) => r.langue === l.langue);
-    if (siens.length) l.relier(siens, ajouter, { racine });
+    if (siens.length) l.relier(siens, ajouter, { racine, tous: recs });
   }
   for (const t of tables) for (const [de, vers] of t.fks || []) ajouter(table(de), table(vers), 'fk');
 

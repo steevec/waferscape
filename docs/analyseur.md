@@ -40,13 +40,14 @@ Un fichier modifié, ajout ou retiré apparaît dès que tu recharges.
 | Python | `.py` |
 | C# | `.cs` |
 | Dart | `.dart` |
+| Shell | `.sh`, `.bash`, `.zsh`, `.bats` |
 | SQL | `.sql` |
 | Prisma | `schema.prisma` |
 | HTML | `.html`, `.htm` |
 | CSS | `.css`, `.scss`, `.less`, `.sass`, `.styl`, `.pcss` |
 
 Tout autre fichier n’est pas ouvert.
-Le code écrit dans un autre langage connu (Go, Java, Rust, Swift, C/C++, Shell…) est compté, et
+Le code écrit dans un autre langage connu (Go, Java, Rust, Swift, C/C++, PowerShell…) est compté, et
 le bilan le dit en premier : « 150 fichiers Go non dessinés : Waferscape ne lit pas ce langage. »
 Trois langages sont nommés au plus, les suivants sont additionnés. Ce compte suit les mêmes règles que les
 fichiers lus : dossiers tiers, `exclude` et `.gitignore` en sont retirés.
@@ -157,6 +158,10 @@ derniers (`tests`, `test`, `__tests__`, `spec`, `e2e`, `phpunit`, `cypress`…),
 - `data` / `model` : un dossier `models`, `data`, `repositories`…, une table Drift, ou au moins deux requêtes ;
 - `server` / `class` avec un type déclaré, `functions` sinon.
 
+**Shell** : `server` / `test` pour un fichier `.bats`, un nom comme `test-envoi.sh` ou un dossier de tests ;
+`server` / `functions` sinon. Un script ne compte pas dans la majorité qui place un JavaScript sans indice
+(ci-dessous) : un outil de construction peut se trouver à côté du code du navigateur.
+
 **JavaScript et TypeScript** : le dossier le plus profond qui parle l’emporte (`client`, `components`,
 `pages`, `views`, `public` → navigateur ; `server`, `services`, `controllers`, `api`, `bin` → serveur ;
 `models`, `db`, `migrations` → données).
@@ -259,10 +264,10 @@ Six natures :
 
 | Nature | Ce qui le crée |
 |---|---|
-| `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP |
+| `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP ; un `source` ou « `.` » de Shell, un `load` de Bats |
 | `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un type C# employé ; un `import`, `export` ou `part` de Dart ; un `@import`, `@use` ou `@forward` d’une feuille de style |
 | `http` | une adresse demandée par un écran (un lien, un `fetch`, une adresse en clair) qui mène à une route déclarée ou à un fichier servi |
-| `call` | une fonction PHP définie dans le projet et appelée ailleurs |
+| `call` | une fonction PHP définie dans le projet et appelée ailleurs ; un fichier du projet lancé par un script Shell |
 | `sql` | un fichier qui cite une table dessinée |
 | `fk` | une clé étrangère entre deux tables dessinées |
 
@@ -290,6 +295,14 @@ mène au fichier qui porte son nom (`Carte.cs` plutôt que `Carte.Rendu.cs`), et
 `package:nom/…`, qui mène au dossier `lib/` du paquet de ce nom (lu dans les `pubspec.yaml` du projet). Deux
 paquets du même nom : celui qui contient le fichier, sinon aucun lien. Un import conditionnel relie toutes ses
 variantes, `show a, b` compte deux références. `dart:…` et les paquets externes restent sans lien.
+
+**Shell** : un script mène à ceux qu’il inclut (`source x`, `. x`) et aux fichiers qu’il lance, dans toute langue
+lue : `./x.sh`, `bash x.sh`, `python x.py`, `pytest x.py`, `node x.js`, `php x.php`, `blender --python x.py`,
+y compris derrière `exec`, `sudo`, `env`, `timeout`, `npx`, `uv run`… Le chemin doit être écrit en clair, ou partir
+du dossier du script (`$(dirname "$0")`, `${BASH_SOURCE[0]%/*}`, `$(cd … && pwd)`, ou une variable qui n’a reçu
+que cette valeur). Les `cd` sont suivis. Un chemin relatif est cherché dans le dossier du script et dans chaque
+dossier au-dessus, jusqu’à la racine ; deux fichiers possibles : pas de lien. Un chemin cité dans un message, un
+commentaire ou un heredoc n’est pas un appel.
 
 **Composants** : dans un `.vue` ou un `.svelte`, le `src` d’un `<script>`, d’un `<style>` ou d’un
 `<template>` hors commentaire relie le composant au fichier à part. Une adresse distante reste sans lien.
@@ -458,6 +471,9 @@ Sans carte graphique (rendu logiciel), kanboard mettait 108 secondes avant ce re
   celles qu’aucune compilation ne garde : un lien peut ne valoir que pour une cible.
 - **Dart, ce qui n’est pas suivi** : les routes de navigation, les adresses demandées par un client HTTP, les
   tables déclarées en Dart (Drift, Floor), le code écrit par un générateur.
+- **Shell, ce qui n’est pas suivi** : un chemin absolu ou bâti avec une autre variable, `bash -c "…"`, le texte
+  envoyé par `ssh`, `python -m module`, une commande passée en argument à une fonction du projet, les scripts
+  sans extension. Le SQL n’est lu que dans une variable, ou donné à `mysql`, `mariadb`, `psql`, `sqlite3`, `sqlcmd`.
 - **Les tables, par leur nom.** Vues, procédures stockées et déclencheurs ne sont pas suivis. Une
   requête écrite en clair dans une chaîne du programme n’est une table que si deux fichiers la nomment.
 - **Un gros projet n’a pas un bâtiment par fichier.** Au-delà de 400 éléments, les fichiers voisins
@@ -499,7 +515,7 @@ Le pipeline tient dans `analyzer/` :
 |---|---|
 | `scan.js` | parcourt le dossier, masque chaînes et commentaires, relève par motifs |
 | `texte.js` | outils de lecture partagés : masque, accolades, comptages |
-| `langages/` | un module par langage ajouté (`csharp.js`, `dart.js`) ; `index.js` dit comment en écrire un |
+| `langages/` | un module par langage ajouté (`csharp.js`, `dart.js`, `shell.js`) ; `index.js` dit comment en écrire un |
 | `git.js` | ce que le `.gitignore` du projet laisse voir |
 | `sql.js` | tables créées, citées, clés étrangères |
 | `orm.js` | déclarations de tables et relations Laravel, Django et Prisma |

@@ -515,7 +515,7 @@ test('Parcours : dans un dépôt git, ce que le .gitignore écarte n’est pas r
 test('Parcours : le code d’un langage non lu est compté, sous les mêmes filtres que le code lu', (t) => {
   const d = projet({
     '.gitignore': 'secret.go\n', 'a.js': 'a', 'main.go': 'x', 'secret.go': 'x', 'lib/B.RS': 'x', 'lib/c.rs': 'x',
-    'node_modules/p/x.go': 'x', 'ecarte/y.go': 'x', 'go': 'x', '.sh': 'x', 'notes.md': 'x', 'image.png': 'x',
+    'node_modules/p/x.go': 'x', 'ecarte/y.go': 'x', 'go': 'x', '.lua': 'x', 'notes.md': 'x', 'image.png': 'x',
   });
   t.after(() => fs.rmSync(d, { recursive: true, force: true }));
   const { nonLus } = lister(d).comptes;
