@@ -17,6 +17,7 @@ import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
 import { NOMS, NOMS_LIEN, genreDe, lignesDe, liensDe, membresDe, tailleDe, traitsDe } from './fiche.js';
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
+import { choisirDirection, coupe, partVue, pointsDuCadre, releverRelief } from './degagement.js';
 import { appliquer, memeFiltre } from './filtre.js';
 import { ecrireEtat, lireEtat, repereDe, trouver } from './etat.js';
 import { buildCity, garderBus } from './city.js';
@@ -383,16 +384,32 @@ function habiller(m) {
 const MARGE = 2.2;
 const demiCadre = uniform(new THREE.Vector2(1, 1)), rayonCadre = uniform(0);
 const matiereCadre = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+let traitTravers, lisereTravers;
 {
   const q = abs(positionGeometry.xy.mul(demiCadre.add(MARGE)).mul(2)).sub(demiCadre).add(rayonCadre);
   const d = length(max(q, 0)).add(min(max(q.x, q.y), 0)).sub(rayonCadre); // 0 au bord du socle, positif dehors
   const pixel = fwidth(d), demi = max(float(0.11), pixel.mul(1.2)), ecart = abs(d.sub(0.3));
   const trait = ecart.smoothstep(demi, demi.add(pixel)).oneMinus();
+  traitTravers = ecart.smoothstep(demi.mul(1.5), demi.mul(1.5).add(pixel)).oneMinus();
+  lisereTravers = ecart.smoothstep(demi.mul(2), demi.mul(3.2)).oneMinus();
   const nappe = d.div(MARGE).clamp(0, 1).oneMinus().pow(2).mul(0.45);
   matiereCadre.colorNode = AMBRE.mul(mix(float(1), 3.2, trait));
   matiereCadre.opacityNode = max(trait, nappe);
 }
 const cadre = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matiereCadre);
+// Dans un quartier dense, voisins et avenues recouvrent le trait : il se devine à travers eux. Même plan, dessiné
+// seulement là où quelque chose passe devant, sans lueur ; un liseré sombre le détache des toits clairs. Le bâtiment choisi, lui, cache
+// toujours son propre trait : on écarte les pixels dont le rayon vers la caméra traverse sa boîte.
+const oeil = uniform(new THREE.Vector3()), hautCadre = uniform(1);
+const matiereTravers = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, depthFunc: THREE.GreaterDepth });
+{
+  const p = positionGeometry.xy, vers = oeil.xy.sub(p), socle = demiCadre.div(demiCadre.add(MARGE).mul(2));
+  const t1 = socle.negate().sub(p).div(vers), t2 = socle.sub(p).div(vers), entree = min(t1, t2), sortie = max(t1, t2);
+  const dehors = max(max(entree.x, entree.y), 0).lessThan(min(min(sortie.x, sortie.y), hautCadre.div(oeil.z))).select(0, 1);
+  matiereTravers.colorNode = AMBRE.mul(mix(float(0.05), 1.5, traitTravers));
+  matiereTravers.opacityNode = max(traitTravers.mul(0.95), lisereTravers.mul(0.6)).mul(dehors);
+}
+cadre.add(new THREE.Mesh(cadre.geometry, matiereTravers));
 cadre.rotation.order = 'YXZ'; cadre.rotation.x = -Math.PI / 2; cadre.visible = false;
 scene.add(cadre);
 function poserCadre(id) {
@@ -404,6 +421,7 @@ function poserCadre(id) {
   for (const m of liste) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); emprise.union(m.geometry.boundingBox); }
   const { min: a, max: b } = emprise, coeurChoisi = id === layout.core?.id;
   demiCadre.value.set((b.x - a.x) / 2, (b.z - a.z) / 2);
+  hautCadre.value = b.y;
   rayonCadre.value = coeurChoisi ? demiCadre.value.x : 0.12;
   cadre.position.set((a.x + b.x) / 2, coeurChoisi ? 0.6 : 0.05, (a.z + b.z) / 2).applyMatrix4(groupe.matrixWorld);
   cadre.rotation.y = groupe.rotation.y;
@@ -412,6 +430,7 @@ function poserCadre(id) {
 // Taille du bâtiment choisi à l'écran, en pixels CSS : détails gardés au-delà de 130, ambre plein sous 50.
 function doserVoile() {
   if (!cadre.visible) return;
+  cadre.worldToLocal(oeil.value.copy(camera.position));
   const pixels = (demiCadre.value.length() * innerHeight) / (camera.position.distanceTo(cadre.position) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
   loin.value = 1 - THREE.MathUtils.smoothstep(pixels, 50, 130);
 }
@@ -551,15 +570,53 @@ function selectionner(e, cherche = null) {
   noterEtat();
 }
 
-// « Voir » : cadre le bâtiment sélectionné (ou celui qu'on nomme) en gardant la direction de la vue.
-// La recherche par nom s'en sert. Coût payé au geste seulement, jamais par image.
+// « Voir » : cadre le bâtiment sélectionné (ou celui qu'on nomme) en gardant la direction de la vue, sauf si ses
+// voisins le cachent : la vue tourne alors, ou se relève, juste assez (degagement.js). La recherche par nom s'en
+// sert. Coût payé au geste seulement, jamais par image.
 const boite = new THREE.Box3(), direction = new THREE.Vector3(), centre = new THREE.Vector3();
 function cadrer(e = selection) {
   const groupe = maillages.get(e?.id)?.[0]?.parent;
   if (!groupe) return;
-  boite.setFromObject(groupe);
-  cadrerBoite(4.1);
-  degager(e);
+  const mesurer = mesureur(e);
+  const poser = (d) => { boite.setFromObject(groupe); cadrerBoite(4.1, controls.maxDistance, d); degager(e); };
+  const vue = choisirDirection(camera.position.clone().sub(controls.target).toArray(), (d) => { poser(d); return mesurer(); });
+  poser(vue.direction);
+}
+// Ce que la caméra voit du bâtiment, là où elle est : des segments partent de ses toits et de son cadre au sol
+// vers elle, et le relief des bâtiments traversés dit qui cache quoi. Les annexes, petites, ne comptent pas.
+const volumes = new Map();
+function volumeDe(id) {
+  let v = volumes.get(id);
+  if (!v) {
+    const liste = maillages.get(id), emprise = new THREE.Box3();
+    for (const m of liste) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); emprise.union(m.geometry.boundingBox); }
+    const versLui = liste[0].parent.matrixWorld.clone().invert(), min = emprise.min.toArray(), max = emprise.max.toArray();
+    let releve = null; // au premier segment qui entre dans sa boîte, puis gardé : la ville ne bouge pas
+    v = { min, max, versLui, matrice: liste[0].parent.matrixWorld, get relief() { return (releve ??= releverRelief(liste.map((m) => m.geometry), min, max)); } };
+    volumes.set(id, v);
+  }
+  return v;
+}
+function mesureur(e) {
+  const lui = volumeDe(e.id), { min: a, max: b } = lui;
+  const cx = (a[0] + b[0]) / 2, cz = (a[2] + b[2]) / 2, dx = (b[0] - a[0]) / 2, dz = (b[2] - a[2]) / 2;
+  const toits = [], sol = pointsDuCadre(dx, dz, 0.3).map(([x, z]) => [cx + x, 0.1, cz + z]);
+  for (const i of [-0.8, -0.4, 0, 0.4, 0.8]) for (const j of [-0.8, -0.4, 0, 0.4, 0.8]) {
+    const x = cx + i * dx, z = cz + j * dz, y = lui.relief.hauteur(x, z);
+    if (y > a[1]) toits.push([x, y + 0.05, z]);
+  }
+  const points = [...toits, ...sol], p = new THREE.Vector3();
+  // Points et caméra passent dans le repère de chaque voisin : les points une fois, la caméra à chaque mesure.
+  const voisins = [...maillages.keys()].filter((id) => id !== e.id).map((id) => {
+    const v = volumeDe(id), passage = v.versLui.clone().multiply(lui.matrice);
+    return { v, points: points.map((q) => p.set(...q).applyMatrix4(passage).toArray()) };
+  });
+  const locale = (v) => p.copy(camera.position).applyMatrix4(v.versLui).toArray();
+  return () => {
+    const oeilLui = locale(lui), yeux = voisins.map(({ v }) => locale(v));
+    const etats = points.map((q, n) => (coupe(lui, q, oeilLui) ? 'soi' : voisins.some((w, i) => coupe(w.v, w.points[n], yeux[i])) ? 'voisin' : 'libre'));
+    return { corps: partVue(etats.slice(0, toits.length)), trait: partVue(etats.slice(toits.length)) };
+  };
 }
 // Fiche en bas d'écran (téléphone) : la vue glisse pour poser le bâtiment au milieu de ce qui reste visible,
 // entre la barre du haut et la fiche. Ni l'angle ni le zoom ne changent.
@@ -611,9 +668,9 @@ function cadrerLiens(id) {
   controls.target.set(vers[0], vers[1], milieu).applyMatrix4(reperes);
   controls.update();
 }
-function cadrerBoite(recul, max = controls.maxDistance) {
+function cadrerBoite(recul, max = controls.maxDistance, vers = null) {
   boite.getCenter(centre);
-  direction.copy(camera.position).sub(controls.target).normalize();
+  if (vers) direction.set(...vers); else direction.copy(camera.position).sub(controls.target).normalize();
   const distance = Math.min(max, Math.max(8, boite.getSize(new THREE.Vector3()).length() * recul));
   controls.target.copy(centre);
   camera.position.copy(centre).addScaledVector(direction, distance);

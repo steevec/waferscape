@@ -103,7 +103,7 @@ The port is written at the top of that file.
 - **Hover** a building, or any item standing in its yard or on its roof: a tooltip names it.
 - **Left-click** a building or one of its items: an amber frame is drawn on the ground around it, it and its items take a light amber tint that leaves their details readable (plain amber when seen from far away), and its card opens, top right. The card says its layer, kind, module, size, complexity and traits, then what it uses and what uses it. What each item means is in the [models documentation](docs/modeles.md).
 - **Click a link** in the card: the other end is selected, and framed if it was off screen.
-- **« Voir sur le wafer »** frames the selected building, keeping the direction of the view.
+- **« Voir sur le wafer »** frames the selected building, keeping the direction of the view. If its neighbours hide it, the view turns or rises just enough to show it. Any part of the amber frame still behind something is drawn through it.
 - **Escape** or a click on empty ground closes the card and clears the selection. Dragging and right-click only move the camera.
 - **On a touch screen**: one finger turns the view, two fingers move it, a pinch zooms. Tap a building to open its card, tap a module name to isolate it. On a phone the card opens at the bottom of the screen.
 - **Search** (field at the top, or **Ctrl+K** / **/**): type part of a file or table name, or of its path. Case and accents are ignored; names that start with what you typed come first, then the path matches; the first 20 are listed with the total. **Up/Down** to move, **Enter** or a click selects it and frames its building. **Escape** clears the field, then leaves it. In a large project a file inside a grouped building leads to that building.
