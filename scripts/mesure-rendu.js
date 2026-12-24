@@ -5,6 +5,9 @@
 // Usage : node scripts/mesure-rendu.js <racine du dépôt> <graine> <dossier de sortie> [gros-plans=1]
 // SANS_VSYNC=1 lance Chrome sans la synchro à 60 i/s : sinon toute image est plafonnée à
 // 16,7 ms et le coût réel se lit mal.
+// REPOS=1 ajoute, par réglage, les images par seconde et l'occupation du fil principal dans trois états :
+// actif (souris qui bouge), repos (sans geste depuis plus de dix secondes, viewer/cadence.js) et calme
+// (« réduire les animations » demandé, sans geste). À lire avec la synchro, donc sans SANS_VSYNC.
 // La racine est un argument pour pouvoir mesurer un état commité extrait à côté
 // (git archive HEAD | tar -x) contre le dossier de travail.
 //
@@ -40,16 +43,31 @@ const port = 4391 + Number(graine);
 const serveur = spawn(process.execPath, [path.join(racine, 'bin/waferscape.js'), '--demo', '--seed', graine, '--port', String(port), '--no-open'], { windowsHide: true, stdio: 'pipe' });
 await new Promise((ok) => serveur.stdout.on('data', (d) => { if (String(d).includes('http')) ok(); }));
 
-// Relevé à chaque image, après le rendu : three remet renderer.info à zéro au début de la suivante.
+// Relevé à chaque image dessinée, après le rendu. La visionneuse en saute au repos : rendu.images les compte
+// depuis le 24/12/2026 ; un état antérieur ne l'expose pas, et dessine à chaque appel.
 const compteur = (webgl) => {
   if (webgl) Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined });
   const st = (window.__cpt = { images: [] });
   const raf = window.requestAnimationFrame;
-  window.requestAnimationFrame = (cb) => raf((t) => { cb(t); st.images.push({ t, ...window.__waferscape?.rendu }); });
+  window.requestAnimationFrame = (cb) => raf((t) => {
+    const avant = window.__waferscape?.rendu?.images;
+    cb(t);
+    const rendu = window.__waferscape?.rendu;
+    if (rendu?.images === undefined || rendu.images !== avant) st.images.push({ t, ...rendu });
+  });
 };
 
 const navigateur = await chromium.launch({ headless: true, channel: 'chrome', args: process.env.SANS_VSYNC ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [] });
 const resultats = {};
+// Images dessinées par seconde et part du temps où le fil principal travaille, sur cinq secondes.
+async function occupation(page, cdp, agir) {
+  const lire = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
+  await page.evaluate(() => { window.__cpt.images = []; });
+  const a = await lire(), fin = Date.now() + 5000;
+  while (Date.now() < fin) { if (agir) await agir(); await page.waitForTimeout(agir ? 100 : 1000); }
+  const b = await lire(), duree = b.Timestamp - a.Timestamp, n = await page.evaluate(() => window.__cpt.images.length);
+  return { imagesParSeconde: +(n / duree).toFixed(1), filPrincipal: Math.round(100 * (b.TaskDuration - a.TaskDuration) / duree) + ' %' };
+}
 try {
   for (const [nom, q] of [['avec', ''], ['sans', '?modeles=0']]) {
     const ctx = await navigateur.newContext({ viewport: { width: 1920, height: 1080 } });
@@ -73,6 +91,18 @@ try {
     });
     await page.screenshot({ path: path.join(sortie, `vue-${nom}-g${graine}.png`) });
     resultats[nom] = { chargeMs: charge, ...m, erreurs };
+    if (process.env.REPOS) {
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send('Performance.enable');
+      let x = 0;
+      const actif = await occupation(page, cdp, () => page.mouse.move(900 + (x = (x + 7) % 100), 500));
+      await page.waitForTimeout(11000);
+      const repos = await occupation(page, cdp);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.waitForTimeout(500);
+      resultats[nom].occupation = { actif, repos, calme: await occupation(page, cdp) };
+      await page.emulateMedia({ reducedMotion: null });
+    }
     // Gros plan d'un exemplaire de chaque variante (le plus grand trouvé), seulement avec les modèles.
     if (nom === 'avec' && grosPlans === '1') {
       const parCle = new Map();

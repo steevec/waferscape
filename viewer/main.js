@@ -25,9 +25,21 @@ import { cadrageDepart, cadrageProche, cadrageZone, dansZone } from './layout.js
 import { REPERES } from './silhouettes.js';
 import { loadParts } from './parts.js';
 import { profile } from './variants.js';
+import { fautDessiner } from './cadence.js';
 import { NOMS_MAX, TAILLE, assezPres, choisirNoms, nomCourt } from './noms.js';
 
 const params = new URLSearchParams(location.search);
+// La ville ne se redessine que si quelque chose bouge (cadence.js). Tout ce qui change l'image sans passer
+// par la caméra doit appeler redessiner(), sinon la ville reste figée quand les animations sont réduites.
+// Les textures arrivent après les premières images : le gestionnaire de chargement de three le signale.
+let demande = true, dernierGeste = performance.now();
+const redessiner = () => { demande = true; };
+const CALME = matchMedia('(prefers-reduced-motion: reduce)');
+CALME.addEventListener('change', redessiner);
+THREE.DefaultLoadingManager.onLoad = redessiner;
+document.addEventListener('visibilitychange', redessiner);
+// En capture : un geste compte même si un panneau arrête sa propagation.
+for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown']) addEventListener(type, () => { dernierGeste = performance.now(); }, { capture: true, passive: true });
 const LOW = params.get('q') === 'low';
 const host = document.getElementById('scene');
 // Pointeur principal au doigt, et téléphone tenu droit (même seuil que index.html : la fiche est alors en bas).
@@ -448,6 +460,7 @@ function surligner(id, oui) {
   idSurligne = oui ? id : null;
   for (const m of maillages.get(id) || []) habiller(m);
   annexes.surligner(id, oui);
+  redessiner();
   poserCadre(idSurligne);
 }
 // Isole un genre, un module ou les liens d'un bâtiment ; le même filtre une seconde fois, ou null, rallume
@@ -460,6 +473,7 @@ function filtrer(voulu) {
   for (const liste of maillages.values()) for (const m of liste) habiller(m);
   annexes.groupe.visible = !filtre;
   nomsPerimes = true;
+  redessiner();
   assombrirDecor(!!filtre);
   if (busGardes) { scene.remove(busGardes); busGardes.traverse((o) => o.geometry?.dispose()); busGardes = null; }
   for (const f of flux) f.eteint = !!tri && !tri.garde(f.lien);
@@ -922,10 +936,13 @@ function appliquerAdresse() {
   } else vueEnsemble();
 }
 controls.addEventListener('change', noterVue);
+// Gestes, amorti et cadrages passent tous par controls.update(), qui émet « change » tant que la vue bouge.
+controls.addEventListener('change', () => { redessiner(); dernierGeste = performance.now(); });
 // Une autre adresse collée dans le même onglet ne recharge pas la page ; replaceState n'émet pas cet événement.
 addEventListener('hashchange', appliquerAdresse);
 
 addEventListener('resize', () => {
+  redessiner(); dernierGeste = performance.now();
   camera.aspect = innerWidth / innerHeight;
   renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
   // Téléphone tourné, fenêtre rétrécie : la vue du départ se recalcule pour que le wafer tienne toujours en
@@ -956,22 +973,30 @@ for (const liste of maillages.values()) for (const m of liste) habiller(m);
 assombrirDecor(false); cadre.visible = false;
 sun.shadow.needsUpdate = true;
 
-let images = 0, avant = performance.now();
+let images = 0, avant = performance.now(), cout = null;
 // Perte survenue pendant la construction : la boucle ne part pas, le message reste à l'écran.
 if (!perdu) renderer.setAnimationLoop(() => {
-  const maintenant = performance.now(), dt = Math.min(0.1, (maintenant - avant) / 1000); avant = maintenant;
-  controls.update();
-  animerImpulsions(dt);
-  coeur.intensity = 13 + Math.sin(performance.now() / 700) * 3;
-  doserVoile();
-  pipeline.render();
-  if (etiquettes.mettreAJour(camera) || nomsPerimes) nommerProches();
-  labels.render(scene, camera);
+  controls.update(); // d'abord : il dit si la vue a bougé
+  const maintenant = performance.now(), dessiner = images < 3 || fautDessiner({ maintenant, dernierGeste, derniereImage: avant, demande, calme: CALME.matches });
+  if (dessiner) {
+    const dt = Math.min(0.1, (maintenant - avant) / 1000); avant = maintenant; demande = false;
+    animerImpulsions(CALME.matches ? 0 : dt); // figées, elles suivent quand même le filtre
+    coeur.intensity = 13 + (CALME.matches ? 0 : Math.sin(maintenant / 700) * 3);
+    doserVoile();
+    pipeline.render();
+    const r = renderer.info.render; // three le remet à zéro à l'image suivante, dessinée ou non
+    cout = { appels: r.drawCalls, triangles: r.triangles };
+  }
+  // Les noms sont du HTML : un panneau ouvert ou refermé les déplace sans que la ville soit redessinée.
+  const bouge = etiquettes.mettreAJour(camera);
+  if (bouge || nomsPerimes) nommerProches();
+  if (dessiner || bouge) labels.render(scene, camera);
+  if (!dessiner) return;
   // Après la première image seulement : la carte d'ombre, calculée une fois, doit voir la ville sans filtre.
   if (images === 0 && location.hash) appliquerAdresse();
   if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, regroupement: model.regroupement || null, modeles: [...M.parts.keys()], annexes, camera,
-  // Coût de la dernière image, toutes passes comprises, sous WebGPU comme sous WebGL 2 (lu par scripts/mesure-rendu.js).
-  get rendu() { const r = renderer.info.render; return { moteur: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2', appels: r.drawCalls, triangles: r.triangles }; },
+  // Nombre d'images dessinées et coût de la dernière, toutes passes comprises, sous WebGPU comme sous WebGL 2 (lu par scripts/mesure-rendu.js).
+  get rendu() { return { moteur: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2', images, ...cout }; },
   // Ouverture et cadrage par identifiant (la recherche par nom fait de même depuis son champ).
   selection: { get id() { return selection?.id ?? null; }, get ouvert() { return ouvert; }, ouvrir: (id) => !!selectionner(id), fermer: () => deselectionner(), cadrer: (id) => { const e = parId.get(id); if (e) cadrer(e); } } }; }
 });

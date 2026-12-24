@@ -87,6 +87,7 @@
   .nom-batiment { position:absolute; left:0; top:0; box-sizing:border-box; height:18px; padding:0 6px; font-size:11px; line-height:18px; white-space:pre; color:#eef3f8; background:rgba(24,29,36,.66); border-radius:4px; pointer-events:none; animation:nom-parait .18s ease-out; }
   .nom-batiment[hidden] { display:none; }
   @keyframes nom-parait { from { opacity:0; } }
+  @media (prefers-reduced-motion:reduce) { .nom-batiment { animation:none; } }
   .rappels { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; fill:none; stroke-linecap:round; }
   .rappels .ombre { stroke:rgba(16,20,26,.6); stroke-width:3.5; }
   .rappels .trait { stroke:#e6edf5; stroke-width:1.3; }

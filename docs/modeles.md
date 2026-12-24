@@ -118,7 +118,9 @@ Ces compteurs décrivent les dépendances du modèle. La cadence des impulsions 
 Avant d’ajouter une pièce, mesure le rendu de la démo avec et sans les modèles :
 `SANS_VSYNC=1 node scripts/mesure-rendu.js . 0 <dossier de sortie>` écrit
 `mesures-g0.json` (millisecondes par image, appels de dessin, triangles, erreurs
-de console), une vue d’ensemble et un gros plan de chaque variante. Il demande le
+de console), une vue d’ensemble et un gros plan de chaque variante. `REPOS=1` ajoute
+les images par seconde et l’occupation du fil principal en activité, au repos et
+animations réduites (à lire sans `SANS_VSYNC`). Il demande le
 Chrome du poste et le Playwright de Nexa ; il ne fait pas partie du paquet npm.
 Compare des mesures prises dans la même session : les millisecondes varient de
 20 à 30 % selon la charge du poste, pas les appels ni les triangles.
