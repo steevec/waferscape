@@ -5,8 +5,9 @@
 // Les autres modules importent 'three' : les deux points d'entrée partagent three.core.js, donc les mêmes classes.
 import { langue, texte, pourcentage } from './langue.js';
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, normalView, attribute, mix, vec2, vec3, vec4, float, materialColor, materialEmissive, screenUV, screenCoordinate, positionLocal, renderOutput, saturation, interleavedGradientNoise } from 'three/tsl';
+import { pass, mrt, output, normalView, attribute, mix, vec2, vec3, vec4, float, materialColor, materialEmissive, screenUV, screenSize, screenCoordinate, positionLocal, renderOutput, saturation, interleavedGradientNoise } from 'three/tsl';
 import { ao as occlusion } from 'three/addons/tsl/display/GTAONode.js';
+import { denoise as debruiter } from 'three/addons/tsl/display/DenoiseNode.js';
 import { bloom as lueur } from 'three/addons/tsl/display/BloomNode.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -212,7 +213,7 @@ if (params.get('vue') === 'proche') { const c = cadrageProche(layout); camera.po
 controls.update();
 
 // Post-traitement : une seule passe de la scène écrit la couleur et les normales (MRT) ; l'occlusion
-// les lit avec la profondeur, puis la lueur, puis le rendu de sortie (AgX, sRGB) du pipeline.
+// les lit avec la profondeur, puis le débruitage, la lueur, puis le rendu de sortie (AgX, sRGB) du pipeline.
 // L'occlusion assombrit l'image entière comme le faisait GTAOPass (mélange à 1,1), au lieu de
 // n'agir que sur la lumière indirecte : la ville garde le relief de ses cours et de ses socles.
 const pipeline = new THREE.RenderPipeline(renderer);
@@ -220,9 +221,19 @@ const scenePass = pass(scene, camera);
 if (!LOW) scenePass.setMRT(mrt({ output, normal: normalView }));
 let image = scenePass.getTextureNode('output');
 if (!LOW) {
-  const ao = occlusion(scenePass.getTextureNode('depth'), scenePass.getTextureNode('normal'), camera);
+  const depth = scenePass.getTextureNode('depth'), normal = scenePass.getTextureNode('normal');
+  const ao = occlusion(depth, normal, camera);
   ao.radius.value = 1.6; ao.distanceExponent.value = 1.4; ao.thickness.value = 1.5; ao.scale.value = 1.2; ao.samples.value = 16;
-  image = vec4(image.rgb.mul(mix(float(1), ao.getTextureNode().r, 1.1)), image.a);
+  // L'occlusion brute est tramée : sans débruitage, sa trame se lit en points noirs le long des routes
+  // et des socles. Elle n'a qu'une valeur par pixel alors que la couleur est anticrénelée : la moyenne
+  // des quatre coins du pixel adoucit ses bords, sinon des tirets noirs restent sur les arêtes.
+  const nette = debruiter(ao.getTextureNode(), { depth, normal, camera }).getTextureNode();
+  const coin = (x, y) => nette.sample(screenUV.add(vec2(x, y).div(screenSize))).r;
+  const ouverture = coin(0.5, 0.5).add(coin(-0.5, 0.5)).add(coin(0.5, -0.5)).add(coin(-0.5, -0.5)).div(4);
+  // Une lumière n'est pas assombrie par son voisinage : au-delà du blanc de la céramique, l'occlusion
+  // s'efface. Sinon un bandeau encastré passe sous le seuil de la lueur et perd son halo.
+  const lumiere = image.r.max(image.g).max(image.b).smoothstep(1.5, 3);
+  image = vec4(image.rgb.mul(mix(mix(float(1), ouverture, 1.1), 1, lumiere)), image.a);
 }
 // Seuil haut : seules les lumières émissives (bien au-delà du blanc de la céramique) diffusent un halo.
 if (params.get('bloom') !== '0') image = image.add(lueur(image, 0.5, 0.3, 2.2));
