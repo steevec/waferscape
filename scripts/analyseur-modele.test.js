@@ -647,6 +647,24 @@ test('classer : le dossier puis le contenu décident ; moduleDe saute les conten
   assert.equal(moduleDe('tests/units/a.js'), MODULE_RACINE, 'un dossier de tests n est pas un module');
 });
 
+test('classer : une bibliothèque à portée (@angular/core) dit le côté du fichier', () => {
+  const place = (spec, prior) => { const r = classer('src/app.ts', 'ts', { imports: [spec] }, prior); return [r.layer, Boolean(r.hesite)]; };
+  // Le penchant du projet est toujours l'inverse du résultat attendu : seul l'import décide.
+  for (const spec of ['@angular/core', '@angular/core/testing', '@mui/material', '@tanstack/react-query', '@remix-run/react']) assert.deepEqual(place(spec, 'server'), ['front', false], spec);
+  for (const spec of ['@nestjs/common', '@aws-sdk/client-s3', '@fastify/cors', '@apollo/server']) assert.deepEqual(place(spec, 'front'), ['server', false], spec);
+  // Un paquet nommé en entier l'emporte sur sa portée.
+  assert.deepEqual(place('@apollo/client', 'server'), ['front', false]);
+  assert.deepEqual(place('@remix-run/node', 'front'), ['server', false]);
+  // Une portée inconnue ou un alias de dossier ne dit rien.
+  for (const spec of ['@acme/outils', '@/aide']) assert.deepEqual(place(spec, 'server'), ['server', true], spec);
+});
+
+test('un package.json qui ne déclare qu une bibliothèque à portée donne le penchant du projet', (t) => {
+  const couche = (dependencies) => analyser(projet(t, { 'package.json': JSON.stringify({ name: 'p', dependencies }), 'src/muet.js': 'export const a = 1;\n' }), { cache: false }).elements.find((e) => e.name === 'muet.js').layer;
+  for (const nom of ['@angular/core', '@mui/material', '@sveltejs/kit', '@apollo/client']) assert.equal(couche({ [nom]: '1.0.0' }), 'front', nom);
+  for (const nom of ['@nestjs/common', '@aws-sdk/client-s3']) assert.equal(couche({ [nom]: '1.0.0' }), 'server', nom);
+});
+
 test('moduleDe : un dossier de langues est le module, au lieu d un secteur par langue', () => {
   const secteur = (chemins) => new Set(chemins.map(moduleDe)).size;
   assert.equal(moduleDe('app/Locale/fr_FR/validators.php'), 'Locale');

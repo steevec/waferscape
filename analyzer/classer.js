@@ -31,9 +31,11 @@ for (const [role, noms] of [
   ['data', 'models model entities entity db database repositories repository dao schema schemas migrations prisma drizzle'],
 ]) for (const n of noms.split(' ')) ROLES.set(canon(n), role);
 
-// Bibliothèques qui tranchent entre navigateur et serveur quand le dossier ne dit rien.
-export const BIBLI_FRONT = new Set('react react-dom react-router react-router-dom react-router-native @remix-run vue vue-router vuex pinia svelte @sveltejs solid-js angular @angular jquery lit alpinejs preact astro gatsby next nuxt @tanstack zustand redux @reduxjs mobx d3 three chart.js htmx.org stimulus bootstrap tailwindcss @ionic @mui @chakra-ui antd vant element-ui framer-motion react-hook-form @hookform wouter svelte-routing marked highlight.js prismjs mermaid katex leaflet mapbox mapbox-gl @mapbox pixi.js @babylonjs'.split(' '));
-const BIBLI_SERVEUR = new Set('express koa @koa fastify @fastify hapi @hapi @nestjs socket.io ws graphql graphql-yoga apollo-server @apollo passport passport-local jsonwebtoken bcrypt bcryptjs dotenv cors helmet morgan multer winston pino bull bullmq agenda nodemailer @nodemailer aws-sdk @aws-sdk grpc @grpc amqplib kafkajs hono elysia restify polka @h3 h3 undici node-fetch node-cache express-session connect compression body-parser cookie-parser serve-static swagger-ui-express swagger-jsdoc zod ajv class-validator type-graphql objection bookshelf cycle @mikro-orm couchbase nats ioredis'.split(' '));
+// Bibliothèques qui tranchent entre navigateur et serveur quand le dossier ne dit rien. Une portée
+// seule (« @angular ») vaut pour tous ses paquets ; un paquet nommé en entier (« @apollo/client »)
+// l'emporte sur sa portée.
+const BIBLI_FRONT = new Set('react react-dom react-router react-router-dom react-router-native @remix-run vue vue-router vuex pinia svelte @sveltejs solid-js angular @angular jquery lit alpinejs preact astro gatsby next nuxt @tanstack zustand redux @reduxjs mobx d3 three chart.js htmx.org stimulus bootstrap tailwindcss @ionic @mui @chakra-ui antd vant element-ui framer-motion react-hook-form @hookform wouter svelte-routing marked highlight.js prismjs mermaid katex leaflet mapbox mapbox-gl @mapbox pixi.js @babylonjs @apollo/client'.split(' '));
+const BIBLI_SERVEUR = new Set('express koa @koa fastify @fastify hapi @hapi @nestjs socket.io ws graphql graphql-yoga apollo-server @apollo passport passport-local jsonwebtoken bcrypt bcryptjs dotenv cors helmet morgan multer winston pino bull bullmq agenda nodemailer @nodemailer aws-sdk @aws-sdk grpc @grpc amqplib kafkajs hono elysia restify polka @h3 h3 undici node-fetch node-cache express-session connect compression body-parser cookie-parser serve-static swagger-ui-express swagger-jsdoc zod ajv class-validator type-graphql objection bookshelf cycle @mikro-orm couchbase nats ioredis @remix-run/node @remix-run/express @remix-run/serve @remix-run/dev'.split(' '));
 const ACCES_DONNEES_JS = /^(?:pg|mysql|mysql2|mongodb|redis|sqlite|sqlite3|better-sqlite3|mssql|tedious|oracledb|prisma|@prisma|drizzle-orm|mongoose|sequelize|typeorm|knex|@libsql|dexie|lowdb|@mysql|@planetscale|@neondatabase)$/;
 const CONFIG_JS = /(?:^|[./])config\.[cm]?[jt]s$|\.eslintrc\.[cm]?js$|\.prettierrc\.[cm]?js$|\.babelrc\.[cm]?js$/;
 const PAGE_JS = /^(?:index|app|main|page|home|_app|_layout)$/;
@@ -42,6 +44,16 @@ const NOYAU_NODE = new Set('assert async_hooks buffer child_process cluster cons
 const ORM_PY = /^(?:sqlalchemy|django\.db|peewee|tortoise|pymongo|psycopg2?|pymysql|aiomysql|asyncpg|redis|pony|sqlmodel|databases|aiosqlite|clickhouse|influxdb)(?:\.|$)/i;
 // Une classe mère qui est un modèle (Eloquent, ModelBase, une entité…) : seul son dernier nom compte.
 const ORM_PHP = /^(?:\\?[\p{L}_][\p{L}\p{N}_\\]*)?\\?(?:model|modelbase|modele|modelebase|eloquent|activerecord|entity|orm|record|migration)$/iu;
+
+// Côté d'une bibliothèque importée ou déclarée : « front », « server », ou rien si elle est inconnue.
+export function coteBibliotheque(spec) {
+  const parts = spec.split('/');
+  for (const nom of spec.startsWith('@') ? [parts.slice(0, 2).join('/'), parts[0]] : [parts[0]]) {
+    if (BIBLI_FRONT.has(nom)) return 'front';
+    if (BIBLI_SERVEUR.has(nom)) return 'server';
+  }
+  return '';
+}
 
 // Nom du fichier sans dossier, nom sans extension, extension : tout en minuscules.
 function decouper(chemin) {
@@ -72,9 +84,9 @@ function coteJs(e, dossiers, nom, prior) {
   if (/\.[jt]sx$|\.vue$|\.svelte$/.test(nom) || e.composant) return { cote: 'front', hesite: false };
   let front = 0, serveur = 0;
   for (const s of e.imports || []) {
-    const tete = s.startsWith('@') ? s.split('/').slice(0, 2).join('/') : s.split('/')[0];
-    if (BIBLI_FRONT.has(tete)) front += 2;
-    else if (BIBLI_SERVEUR.has(tete) || s.startsWith('node:') || NOYAU_NODE.has(tete)) serveur += 2;
+    const biblio = coteBibliotheque(s);
+    if (biblio === 'front') front += 2;
+    else if (biblio === 'server' || s.startsWith('node:') || NOYAU_NODE.has(s.split('/')[0])) serveur += 2;
   }
   if (e.dom || e.evenements || e.fetch) front += 1;
   if (e.routes || e.sql) serveur += 1;

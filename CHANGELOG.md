@@ -5,6 +5,7 @@
 ### Analysis
 
 - Code in a language Waferscape does not read (C#, Dart, Go…) is counted and named in the terminal and in “What the city does not show”; when it outweighs the code that is read, the page says so up front.
+- Scoped npm packages (`@angular/core`, `@nestjs/common`, `@mui/material`…) now tell whether a JS/TS file belongs to the browser or the server.
 
 ### Viewer
 

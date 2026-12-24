@@ -16,7 +16,7 @@ import { langue } from '../viewer/langue.js';
 import { liensDessines } from '../viewer/plafond.js';
 import { regrouper } from '../viewer/regroupement.js';
 import { COUCHES, correspond, nombre } from './config.js';
-import { classer, moduleDe, MODULE_RACINE, BIBLI_FRONT } from './classer.js';
+import { classer, moduleDe, MODULE_RACINE, coteBibliotheque } from './classer.js';
 import { construireLiens } from './liens.js';
 import { lirePaquets } from './paquets.js';
 import { EXTENSIONS } from './scan.js';
@@ -45,7 +45,7 @@ function priorProjet(racine) {
   let p;
   try { p = JSON.parse(fs.readFileSync(path.join(racine, 'package.json'), 'utf8')); } catch { return 'front'; }
   const noms = Object.keys({ ...p.dependencies, ...p.devDependencies, ...p.peerDependencies });
-  return noms.some((n) => BIBLI_FRONT.has(n.startsWith('@') ? n.split('/').slice(0, 2).join('/') : n)) ? 'front' : 'server';
+  return noms.some((n) => coteBibliotheque(n) === 'front') ? 'front' : 'server';
 }
 
 // JSON avec commentaires et virgules finales, comme le lit TypeScript. Les chaînes sont reconnues
