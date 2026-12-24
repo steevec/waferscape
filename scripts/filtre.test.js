@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { appliquer, memeFiltre } from '../viewer/filtre.js';
+import { regrouper } from '../viewer/regroupement.js';
 
 const el = (id, kind, module, layer = 'server') => ({ id, kind, module, layer });
 const model = {
@@ -28,4 +29,15 @@ test('un même filtre se reconnaît, un module et un genre de même nom restent 
   assert.ok(memeFiltre({ type: 'module', valeur: 'x' }, { type: 'module', valeur: 'x' }));
   assert.ok(!memeFiltre({ type: 'module', valeur: 'x' }, { type: 'genre', valeur: 'x' }));
   assert.ok(!memeFiltre(null, { type: 'genre', valeur: 'x' }));
+});
+
+test('liens d’un fichier regroupé : son bâtiment et ses seuls bus, pas ceux de ses voisins de bâtiment', () => {
+  const m = regrouper({ elements: [el('a1', 'class', 'm'), el('a2', 'class', 'm'), el('a3', 'class', 'm'), el('b', 'routes', 'm'), el('c', 'model', 'm')],
+    links: [{ from: 'a1', to: 'b', kind: 'call' }, { from: 'a2', to: 'c', kind: 'call' }, { from: 'a2', to: 'b', kind: 'import' }, { from: 'a1', to: 'a3', kind: 'call' }] }, { seuil: 1, batimentsMax: 3 });
+  const vusDans = (valeur) => { const f = appliquer(m, { type: 'liens', valeur }); return [m.elements.filter(f.allume).map((e) => e.id).join(), m.links.filter(f.garde).map((l) => l.to + ':' + l.kind).join()]; };
+  assert.deepEqual(vusDans('groupe:1'), ['groupe:1,b,c', 'b:call,c:call,b:import']);
+  assert.deepEqual(vusDans('a1'), ['groupe:1,b', 'b:call']);
+  // Un lien interne n'a pas de bus : seul le bâtiment reste.
+  assert.deepEqual(vusDans('a3'), ['groupe:1', '']);
+  assert.deepEqual(vusDans('c'), ['groupe:1,c', 'c:call']);
 });

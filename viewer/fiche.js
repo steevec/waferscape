@@ -51,10 +51,10 @@ export function lignesDe(e) {
   return lignes;
 }
 
-// Contenu d'un bâtiment regroupé, dans l'ordre des chemins : [{ nom, chemin, detail }] ; au-delà de
+// Contenu d'un bâtiment regroupé, dans l'ordre des chemins : [{ id, nom, chemin, detail }] ; au-delà de
 // `max`, `reste` dit combien ne sont pas listés. Un module d'origine différent du secteur est rappelé
 // (secteur « autres modules »). Liste vide pour un bâtiment d'un seul élément.
-// `cherche` (id d'un membre, venu de la recherche par nom) marque ce fichier (`cherche: true`) ;
+// `cherche` (id d'un membre, dont on vient de quitter la fiche) marque ce fichier (`cherche: true`) ;
 // s'il tombe au-delà des `max` listés, il prend la tête de la liste pour rester visible.
 export function membresDe(e, max = 200, cherche = null) {
   const membres = Array.isArray(e?.membres) ? e.membres : [];
@@ -62,6 +62,7 @@ export function membresDe(e, max = 200, cherche = null) {
   const rang = cherche == null ? -1 : membres.findIndex((m) => m.id === cherche);
   if (rang >= max && max > 0) choisis = [membres[rang], ...choisis.slice(0, max - 1)];
   const liste = choisis.map((m) => ({
+    id: m.id,
     nom: m.name || m.id || '',
     chemin: m.path || '',
     detail: [Number.isFinite(m.lines) ? tailleDe(m.lines, e.kind) : '', m.module && m.module !== e.module ? m.module : ''].filter(Boolean).join(' · '),
@@ -105,3 +106,22 @@ export function liensDe(model, id) {
   const tri = (sens) => [...groupes.values()].filter((g) => g.sens === sens).sort(parNom);
   return { sortants: tri('sortant'), entrants: tri('entrant') };
 }
+
+// Ce que montre la fiche ouverte sur `id`, bâtiment ou fichier : { element, batiment, groupe, liens }, ou null.
+//   element  : ce qu'elle décrit ; un fichier d'un bâtiment regroupé garde ses propres traits et son chemin ;
+//   batiment : celui de la ville, à surligner et à cadrer ;
+//   groupe   : le même s'il réunit plusieurs fichiers et qu'on n'en regarde qu'un (la fiche y ramène), sinon null ;
+//   liens    : comme liensDe. D'un fichier d'un gros projet, ce sont les siens, de fichier à fichier, y compris
+//              ceux qui ne sortent pas du bâtiment ; d'un bâtiment regroupé, ceux de tout le groupe.
+export function vueDe(model, id) {
+  const { origine } = model, idBatiment = batimentDe(model, id);
+  const batiment = (model.elements || []).find((e) => e?.id === idBatiment);
+  if (!batiment) return null;
+  const liens = liensDe(origine?.vers.has(id) ? origine : model, id);
+  if (idBatiment === id) return { element: batiment, batiment, groupe: null, liens };
+  const { module } = batiment.membres.find((m) => m.id === id), fichier = origine.elements.find((e) => e.id === id);
+  const element = { ...fichier, module: batiment.module, ...(module === batiment.module ? {} : { moduleOrigine: module }) };
+  return { element, batiment, groupe: batiment, liens };
+}
+// Bâtiment qui porte un fichier ; un bâtiment, ou un élément d'un projet non regroupé, se porte lui-même.
+export const batimentDe = (model, id) => model.origine?.vers.get(id) ?? id;

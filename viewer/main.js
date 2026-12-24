@@ -14,7 +14,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
-import { NOMS, NOMS_LIEN, genreDe, lignesDe, liensDe, membresDe, tailleDe, traitsDe } from './fiche.js';
+import { NOMS, NOMS_LIEN, batimentDe, genreDe, lignesDe, membresDe, tailleDe, traitsDe, vueDe } from './fiche.js';
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { choisirDirection, coupe, partVue, pointsDuCadre, releverRelief } from './degagement.js';
@@ -475,7 +475,7 @@ function marquerFiltre() {
   for (const b of genres.querySelectorAll('.genre')) presser(b, 'genre', b.dataset.genre);
   for (const { div } of etiquettes.items) presser(div, 'module', div.textContent);
   const isoler = fiche.querySelector('.isoler');
-  if (isoler) presser(isoler, 'liens', selection.id);
+  if (isoler) presser(isoler, 'liens', ouvert);
 }
 genres.addEventListener('click', (ev) => { const b = ev.target.closest('.genre'); if (b) filtrer({ type: 'genre', valeur: b.dataset.genre }); });
 // Au doigt, un geste peut commencer sur un nom, qui couvre une bonne part d'un petit écran : l'appui passe
@@ -516,9 +516,9 @@ const noeud = (balise, ...enfants) => {
   return n;
 };
 const bouton = (action, ...enfants) => { const b = noeud('button', ...enfants); b.type = 'button'; b.className = b.dataset.action = action; return b; };
-function listeLiens(titre, liste, parId) {
+function listeLiens(titre, liste, parId, vide) {
   const h3 = noeud('h3', titre, liste.length ? noeud('span', String(liste.length)) : '');
-  if (!liste.length) return noeud('section', h3, noeud('p', { className: 'aucun' }, texte('No links to other buildings.', 'Aucun lien avec un autre bâtiment.')));
+  if (!liste.length) return noeud('section', h3, noeud('p', { className: 'aucun' }, vide));
   const ul = document.createElement('ul');
   for (const g of liste) {
     const autre = parId.get(g.autre);
@@ -529,24 +529,38 @@ function listeLiens(titre, liste, parId) {
   }
   return noeud('section', h3, ul);
 }
-// Contenu d'un bâtiment regroupé : ses fichiers, en texte (ils n'ont pas de bâtiment à eux).
-// `cherche` : fichier trouvé par la recherche, teinté (classe « cherche ») et ramené à l'écran.
+// Contenu d'un bâtiment regroupé : ses fichiers. Ils n'ont pas de bâtiment à eux, chacun ouvre sa propre fiche.
+// `cherche` : fichier dont on revient, teinté (classe « cherche ») et ramené à l'écran.
 function listeMembres(e, cherche) {
   const { liste, reste } = membresDe(e, 200, cherche);
   if (!liste.length) return null;
-  const ul = noeud('ul', {}, liste.map((m) => noeud('li', { className: m.cherche ? 'membre cherche' : 'membre', title: m.chemin }, noeud('b', m.nom), m.detail ? noeud('small', m.detail) : null)));
+  const ul = noeud('ul', {}, liste.map((m) => {
+    const b = bouton('membre', noeud('b', m.nom), m.detail ? noeud('small', m.detail) : null);
+    b.classList.toggle('cherche', m.cherche); b.dataset.id = m.id; b.title = m.chemin;
+    return noeud('li', b);
+  }));
   return noeud('section', noeud('h3', texte('Contents', 'Contenu'), noeud('span', e.membres.length.toLocaleString(langue))), ul,
     reste ? noeud('p', { className: 'aucun' }, texte(`… and ${reste.toLocaleString(langue)} more.`, `… et ${reste.toLocaleString(langue)} de plus.`)) : null);
 }
-function remplirFiche(e, liens, parId, cherche) {
+function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
   const fermer = bouton('fermer', '×'); fermer.title = texte('Close (Esc)', 'Fermer (Échap)'); fermer.setAttribute('aria-label', texte('Close details', 'Fermer la fiche'));
   const dl = document.createElement('dl');
   for (const [libelle, valeur] of lignesDe(e)) dl.append(noeud('dt', libelle), noeud('dd', valeur));
   const voir = bouton('voir', texte('View on wafer', 'Voir sur le wafer')); voir.title = texte('Center the building in view', 'Cadre le bâtiment dans la vue');
-  const isoler = liens.sortants.length + liens.entrants.length ? bouton('isoler', texte('Isolate its links', 'Isoler ses liens')) : null;
-  if (isoler) isoler.title = texte('Keep only this building and those directly linked to it lit', 'Ne garde allumés que ce bâtiment et ceux qui lui sont directement liés');
+  // Rien à isoler dans la ville quand tous les liens d'un fichier restent dans son bâtiment.
+  const isoler = [...liens.sortants, ...liens.entrants].some((g) => batimentDe(model, g.autre) !== batiment.id) ? bouton('isoler', texte('Isolate its links', 'Isoler ses liens')) : null;
+  if (isoler) isoler.title = groupe ? texte('Keep only this file’s building and those directly linked to this file lit', 'Ne garde allumés que le bâtiment de ce fichier et ceux qui sont directement liés à ce fichier')
+    : texte('Keep only this building and those directly linked to it lit', 'Ne garde allumés que ce bâtiment et ceux qui lui sont directement liés');
+  // Certains noms de groupe portent déjà leur nombre de fichiers (regroupement.js) : pas deux fois.
+  const compte = groupe && `${groupe.membres.length} ${groupe.kind === 'table' ? 'tables' : texte('files', 'fichiers')}`;
+  const retour = groupe && bouton('retour', noeud('span', '←'), noeud('b', groupe.name), groupe.name.endsWith(` · ${compte}`) ? '' : noeud('small', compte));
+  if (retour) { retour.dataset.id = groupe.id; retour.title = texte('Back to the whole building', 'Revenir au bâtiment entier'); }
+  // Un gros projet dessine un bâtiment par groupe, mais ces liens-ci vont de fichier à fichier.
+  const parFichier = model.origine?.vers.has(e.id), noms = parFichier ? parIdOrigine : parId;
+  const vide = parFichier ? texte('No links to other files.', 'Aucun lien avec un autre fichier.') : texte('No links to other buildings.', 'Aucun lien avec un autre bâtiment.');
   // replaceChildren écrirait « null » pour une partie absente (chemin vide, aucun contenu) : filtrée.
   fiche.replaceChildren(...[
+    retour,
     noeud('header', noeud('h2', e.name || e.id || e.kind), fermer),
     e.path ? noeud('p', { className: 'chemin' }, e.path) : null,
     dl,
@@ -554,31 +568,36 @@ function remplirFiche(e, liens, parId, cherche) {
     voir,
     isoler,
     listeMembres(e, cherche),
-    listeLiens(texte('Uses', 'Il utilise'), liens.sortants, parId),
-    listeLiens(texte('Used by', 'Utilisé par'), liens.entrants, parId),
+    listeLiens(texte('Uses', 'Il utilise'), liens.sortants, noms, vide),
+    listeLiens(texte('Used by', 'Utilisé par'), liens.entrants, noms, vide),
   ].filter(Boolean));
 }
 
-const parId = new Map(model.elements.map((e) => [e.id, e]));
-let selection = null, fichierCherche = null;
+const parId = new Map(model.elements.map((e) => [e.id, e])), parIdOrigine = new Map(model.origine?.elements.map((e) => [e.id, e]));
+// selection : bâtiment surligné ; ouvert : id de ce que décrit la fiche, lui ou un seul de ses fichiers.
+let selection = null, ouvert = null;
 function deselectionner() {
   if (!selection) return;
-  surligner(selection.id, false); selection = fichierCherche = null;
+  surligner(selection.id, false); selection = ouvert = null;
   fiche.hidden = true; fiche.replaceChildren();
   noterEtat();
 }
-// `cherche` : id d'un fichier du bâtiment regroupé, à faire ressortir dans « Contenu » (recherche par nom).
-// Le même bâtiment déjà ouvert ne se reconstruit que si le fichier cherché change.
-function selectionner(e, cherche = null) {
-  if (!e || (selection && selection.id === e.id && !cherche)) return;
+// Ouvre la fiche d'un bâtiment, ou d'un fichier d'un bâtiment regroupé (la ville surligne alors son bâtiment).
+// `cherche` : fichier à faire ressortir dans « Contenu ». Rend le bâtiment, ou null si l'id est inconnu.
+function selectionner(id, cherche = null) {
+  const vue = vueDe(model, id);
+  if (!vue) return null;
+  if (ouvert === id) return vue.batiment;
   deselectionner();
-  selection = e; fichierCherche = cherche; surligner(e.id, true);
-  remplirFiche(e, liensDe(model, e.id), parId, cherche);
+  selection = vue.batiment; ouvert = id; surligner(selection.id, true);
+  remplirFiche(vue, cherche);
   marquerFiltre();
   fiche.hidden = false;
   masquerInfo();
+  fiche.scrollTop = 0;
   fiche.querySelector('.membre.cherche')?.scrollIntoView({ block: 'nearest' });
   noterEtat();
+  return selection;
 }
 
 // « Voir » : cadre le bâtiment sélectionné (ou celui qu'on nomme) en gardant la direction de la vue, sauf si ses
@@ -771,15 +790,18 @@ fiche.addEventListener('click', (ev) => {
   if (!b) return;
   if (b.dataset.action === 'fermer') return deselectionner();
   if (b.dataset.action === 'voir') return cadrer();
-  if (b.dataset.action === 'isoler') { filtrer({ type: 'liens', valeur: selection.id }); if (filtre) cadrerLiens(selection.id); return; }
-  const autre = parId.get(b.dataset.id);
-  if (autre) { selectionner(autre); if (!aLEcran(autre)) cadrer(autre); }
+  if (b.dataset.action === 'isoler') { filtrer({ type: 'liens', valeur: ouvert }); if (filtre) cadrerLiens(selection.id); return; }
+  const quitte = ouvert, avant = selection, autre = selectionner(b.dataset.id, b.dataset.action === 'retour' ? quitte : null);
+  if (!autre) return;
+  // Le bouton pressé a disparu avec l'ancienne fiche : le clavier reprend au retour, ou au fichier que l'on quitte.
+  (fiche.querySelector('.membre.cherche') || fiche.querySelector('.retour') || fiche.querySelector('.fermer')).focus({ preventScroll: true });
+  if (autre !== avant && !aLEcran(autre)) cadrer(autre);
 });
 fiche.addEventListener('pointerenter', masquerInfo);
 
 // Recherche par nom (Ctrl+K ou /) : le rangement est dans recherche.js, calculé à chaque frappe
 // (moins d'une milliseconde sur 2 800 fichiers, mesuré : pas d'attente de pause). Rien ne se calcule
-// par image. Entrée ou clic : sélectionne le bâtiment qui porte le fichier et le cadre. Les noms
+// par image. Entrée ou clic : ouvre la fiche du fichier et cadre le bâtiment qui le porte. Les noms
 // viennent du projet analysé : posés en texte, jamais lus comme du HTML.
 const entrees = indexer(model);
 const champ = document.getElementById('champ'), listeResultats = document.getElementById('resultats');
@@ -815,10 +837,10 @@ function afficherResultats() {
   actif = -1; if (resultats.length) marquerActif(0);
 }
 function choisir(n) {
-  const r = trouves[n], e = r && parId.get(r.batiment);
-  if (!e) return;
+  const r = trouves[n];
+  if (!r) return;
   fermerResultats(); champ.blur();
-  selectionner(e, r.id !== e.id ? r.id : null); cadrer(e);
+  cadrer(selectionner(r.id));
 }
 champ.addEventListener('input', afficherResultats);
 champ.addEventListener('focus', () => { if (champ.value.trim()) afficherResultats(); });
@@ -856,7 +878,7 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   if (a.nom) { a.nom.click(); relais = performance.now(); return; }
   const e = vise(ev.clientX, ev.clientY);
   if (!e) return deselectionner();
-  selectionner(e);
+  selectionner(e.id);
   if (ETROIT.matches && !aLEcran(e)) degager(e);
 });
 addEventListener('keydown', (ev) => { if (ev.key !== 'Escape') return; if (selection) deselectionner(); else filtrer(null); });
@@ -877,7 +899,7 @@ function ecrireAdresse() {
   const { position: p } = camera, { target: c } = controls;
   const auDepart = p.distanceTo(depart.position) < marge && c.distanceTo(depart.cible) < marge;
   const fragment = ecrireEtat({
-    choix: selection && repereDe(entrees, fichierCherche ?? selection.id),
+    choix: selection && repereDe(entrees, ouvert),
     filtre: filtre?.type === 'liens' ? { type: 'liens', valeur: repereDe(entrees, filtre.valeur) } : filtre,
     camera: auDepart ? null : [...p.toArray(), ...c.toArray()],
   });
@@ -886,12 +908,12 @@ function ecrireAdresse() {
 // Ce que l'adresse désigne et que ce projet n'a pas (fichier supprimé, module renommé) est ignoré.
 function appliquerAdresse() {
   const { choix, filtre: voulu, camera: vue } = lireEtat(location.hash);
-  const entree = trouver(entrees, choix), batiment = entree && parId.get(entree.batiment);
+  const designe = (repere) => { const entree = trouver(entrees, repere); return entree && (repere.groupe ? entree.batiment : entree.id); };
   deselectionner(); filtrer(null);
-  if (batiment) selectionner(batiment, !choix.groupe && entree.id !== batiment.id ? entree.id : null);
+  selectionner(designe(choix));
   if (voulu?.type === 'liens') {
-    const id = trouver(entrees, voulu.valeur)?.batiment;
-    if (id !== undefined && model.links?.some((l) => l.from === id || l.to === id)) filtrer({ type: 'liens', valeur: id });
+    const f = { type: 'liens', valeur: designe(voulu.valeur) };
+    if (f.valeur != null && model.links?.some(appliquer(model, f).garde)) filtrer(f);
   } else if (voulu && (voulu.type === 'genre' ? [...genres.querySelectorAll('.genre')].some((b) => b.dataset.genre === voulu.valeur)
     : etiquettes.items.some(({ div }) => div.textContent === voulu.valeur))) filtrer(voulu);
   // Une caméra hors de la scène (adresse retouchée, projet bien plus petit qu'avant) laisserait un écran vide.
@@ -951,5 +973,5 @@ if (!perdu) renderer.setAnimationLoop(() => {
   // Coût de la dernière image, toutes passes comprises, sous WebGPU comme sous WebGL 2 (lu par scripts/mesure-rendu.js).
   get rendu() { const r = renderer.info.render; return { moteur: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2', appels: r.drawCalls, triangles: r.triangles }; },
   // Ouverture et cadrage par identifiant (la recherche par nom fait de même depuis son champ).
-  selection: { get id() { return selection?.id ?? null; }, ouvrir: (id) => { const e = parId.get(id); if (e) selectionner(e); return !!e; }, fermer: () => deselectionner(), cadrer: (id) => { const e = parId.get(id); if (e) cadrer(e); } } }; }
+  selection: { get id() { return selection?.id ?? null; }, get ouvert() { return ouvert; }, ouvrir: (id) => !!selectionner(id), fermer: () => deselectionner(), cadrer: (id) => { const e = parId.get(id); if (e) cadrer(e); } } }; }
 });

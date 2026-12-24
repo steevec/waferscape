@@ -2,7 +2,8 @@ import './francais.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateDemo } from '../demo/generate-demo.js';
-import { COUCHES, NOMS, NOMS_LIEN, lignesDe, liensDe, membresDe, traitsDe } from '../viewer/fiche.js';
+import { COUCHES, NOMS, NOMS_LIEN, batimentDe, lignesDe, liensDe, membresDe, traitsDe, vueDe } from '../viewer/fiche.js';
+import { regrouper } from '../viewer/regroupement.js';
 
 const element = (m, nom) => m.elements.find((e) => e.name === nom);
 
@@ -86,4 +87,37 @@ test('le fichier cherché ressort dans le contenu, même au-delà des fichiers l
   assert.equal(dehors.liste[0].cherche, true);
   assert.equal(dehors.reste, 2);
   assert.ok(membresDe(e, 3, 'inconnu').liste.every((m) => !m.cherche));
+});
+
+test('la vue d’un fichier regroupé montre ses propres liens, celle du bâtiment ceux du groupe', () => {
+  const el = (id, kind) => ({ id, name: id + '.js', path: `lib/${kind}/${id}.js`, layer: 'server', module: 'm', kind, lines: 10, complexity: 0.2, features: { functions: 2 } });
+  const brut = { elements: [el('a', 'class'), el('b', 'class'), el('c', 'model'), el('d', 'model'), el('seul', 'routes')], links: [
+    { from: 'a', to: 'b', kind: 'import' }, { from: 'a', to: 'c', kind: 'call' }, { from: 'b', to: 'd', kind: 'call' }, { from: 'seul', to: 'b', kind: 'import' }, { from: 'a', to: 'disparu', kind: 'call' },
+  ] };
+  const m = regrouper(brut, { seuil: 1, batimentsMax: 3 }), bouts = (l) => l.map((g) => g.autre).join();
+  const a = vueDe(m, 'a'), groupe = m.elements.find((e) => e.id === batimentDe(m, 'a'));
+  assert.equal(a.batiment, groupe);
+  assert.equal(a.groupe, groupe);
+  assert.deepEqual([a.element.path, a.element.lines, traitsDe(a.element)], ['lib/class/a.js', 10, ['2 fonctions']]);
+  // Le lien interne au bâtiment (a → b) et le fichier exact au bout (c, pas son groupe).
+  assert.deepEqual([bouts(a.liens.sortants), bouts(a.liens.entrants)], ['b,c', '']);
+  assert.deepEqual([bouts(vueDe(m, 'b').liens.sortants), bouts(vueDe(m, 'b').liens.entrants)], ['d', 'a,seul']);
+  const g = vueDe(m, groupe.id);
+  assert.equal(g.element, groupe);
+  assert.equal(g.groupe, null);
+  assert.deepEqual([bouts(g.liens.sortants), g.liens.sortants[0].n, bouts(g.liens.entrants)], [batimentDe(m, 'c'), 2, 'seul']);
+  // Un fichier seul dans son bâtiment désigne lui aussi le fichier exact, sans groupe où revenir.
+  const seul = vueDe(m, 'seul');
+  assert.equal(seul.groupe, null);
+  assert.equal(bouts(seul.liens.sortants), 'b');
+  assert.equal(vueDe(m, 'inconnu'), null);
+  // Projet non regroupé : l'élément et son bâtiment ne font qu'un.
+  assert.deepEqual([vueDe(brut, 'a').element, bouts(vueDe(brut, 'a').liens.sortants)], [brut.elements[0], 'b,c']);
+});
+
+test('un fichier rangé dans « autres modules » garde son module d’origine dans sa propre fiche', () => {
+  const elements = Array.from({ length: 6 }, (_, i) => ({ id: 'f' + i, name: `f${i}.js`, path: `m${i >> 1}/f${i}.js`, layer: 'server', module: 'm' + (i >> 1), kind: 'class', lines: 1 }));
+  const m = regrouper({ elements, links: [] }, { seuil: 1, modulesMax: 2, batimentsMax: 2 });
+  assert.deepEqual(lignesDe(vueDe(m, 'f5').element).filter(([k]) => k.startsWith('Module')), [['Module', 'autres modules'], ['Module d’origine', 'm2']]);
+  assert.deepEqual(lignesDe(vueDe(m, 'f0').element).filter(([k]) => k.startsWith('Module')), [['Module', 'm0']]);
 });

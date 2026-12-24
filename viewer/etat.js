@@ -4,7 +4,8 @@
 //
 // Un fichier s'écrit par son CHEMIN : l'identifiant « eN » dépend de l'ordre des fichiers et change d'une
 // analyse à l'autre. Une table porte le chemin du fichier qui la déclare, partagé avec ses voisines : son nom
-// l'accompagne alors. Un bâtiment regroupé, dont le numéro change aussi, s'écrit par son premier fichier.
+// l'accompagne alors. Un bâtiment regroupé, dont le numéro change aussi, s'écrit par son premier fichier,
+// sous une clé à part (« groupe », « liens-groupe ») : ce fichier a aussi sa propre fiche et ses propres liens.
 
 // Repère stable d'un élément ou d'un bâtiment regroupé : { chemin, nom, groupe }, ou null s'il est inconnu.
 // entrees : celles de recherche.js (indexer).
@@ -30,7 +31,7 @@ export function ecrireEtat({ choix = null, filtre = null, camera = null }) {
     if (choix.nom != null) p.set('nom', choix.nom);
   }
   if (filtre?.type === 'liens') {
-    p.set('liens', filtre.valeur.chemin);
+    p.set(filtre.valeur.groupe ? 'liens-groupe' : 'liens', filtre.valeur.chemin);
     if (filtre.valeur.nom != null) p.set('liens-nom', filtre.valeur.nom);
   } else if (filtre) p.set(filtre.type, filtre.valeur);
   if (camera) p.set('camera', camera.map((v) => Number(v.toFixed(2))).join());
@@ -41,12 +42,12 @@ export function ecrireEtat({ choix = null, filtre = null, camera = null }) {
 // Lecture inverse. Ne lève jamais d'erreur : une partie absente ou mal formée vaut null.
 export function lireEtat(fragment) {
   const p = new URLSearchParams(String(fragment ?? '').replace(/^#/, ''));
-  const repere = (cle, cleNom) => (p.has(cle) ? { chemin: p.get(cle), nom: p.get(cleNom), groupe: cle === 'groupe' } : null);
-  const type = ['genre', 'module', 'liens'].find((t) => p.has(t));
+  const repere = (cle, cleNom) => (p.has(cle) ? { chemin: p.get(cle), nom: p.get(cleNom), groupe: cle.endsWith('groupe') } : null);
+  const type = ['genre', 'module', 'liens', 'liens-groupe'].find((t) => p.has(t));
   const nombres = (p.get('camera') || '').split(',').map((v) => (v.trim() ? Number(v) : NaN));
   return {
     choix: repere('fichier', 'nom') || repere('groupe', 'nom'),
-    filtre: !type ? null : { type, valeur: type === 'liens' ? repere('liens', 'liens-nom') : p.get(type) },
+    filtre: !type ? null : type.startsWith('liens') ? { type: 'liens', valeur: repere(type, 'liens-nom') } : { type, valeur: p.get(type) },
     camera: nombres.length === 6 && nombres.every(Number.isFinite) ? nombres : null,
   };
 }

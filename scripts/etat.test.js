@@ -50,4 +50,8 @@ test('un bâtiment regroupé se distingue du fichier qu’il contient', () => {
   const { choix } = lireEtat(ecrireEtat({ choix: repereDe(entrees, 'groupe:1') }));
   assert.equal(choix.groupe, true);
   assert.equal(trouver(entrees, choix).batiment, 'groupe:1');
+  // De même pour les liens isolés : ceux du bâtiment, ou ceux de son premier fichier.
+  const isoles = (id) => lireEtat(ecrireEtat({ filtre: { type: 'liens', valeur: repereDe(entrees, id) } })).filtre;
+  assert.deepEqual(isoles('groupe:1'), { type: 'liens', valeur: { chemin: 'lib/a.js', nom: null, groupe: true } });
+  assert.deepEqual(isoles('e3'), { type: 'liens', valeur: { chemin: 'lib/a.js', nom: null, groupe: false } });
 });

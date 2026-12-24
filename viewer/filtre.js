@@ -8,14 +8,21 @@ export const memeFiltre = (a, b) => a?.type === b?.type && a?.valeur === b?.vale
 // Rend { allume(element), garde(lien) }, ou null sans filtre.
 //   genre  : ses bâtiments ; tous les bus restent.
 //   module : ses bâtiments, et les bus qui y entrent, en sortent ou le parcourent.
-//   liens  : le bâtiment, ses voisins directs dans les deux sens, et les seuls bus qui le touchent.
+//   liens  : le bâtiment, ses voisins directs dans les deux sens, et les seuls bus qui le touchent. Pour un
+//            fichier d'un bâtiment regroupé : son bâtiment, et les seuls bus qui portent un lien de ce fichier.
 // Le cœur reste allumé comme repère, sauf pour les liens : il y dirait un lien qui n'existe pas.
 export function appliquer(model, filtre) {
   if (!filtre) return null;
   const { type, valeur } = filtre;
   if (type === 'liens') {
-    const garde = (l) => l.from === valeur || l.to === valeur;
-    const ids = new Set([valeur]);
+    const { origine } = model, batiment = origine?.vers.get(valeur) ?? valeur;
+    let garde = (l) => l.from === valeur || l.to === valeur;
+    if (batiment !== valeur) {
+      const cle = (from, to, kind) => from + '\u0000' + to + '\u0000' + kind;
+      const bus = new Set(origine.links.filter(garde).map((l) => cle(origine.vers.get(l.from), origine.vers.get(l.to), l.kind)));
+      garde = (l) => bus.has(cle(l.from, l.to, l.kind));
+    }
+    const ids = new Set([batiment]);
     for (const l of model.links || []) if (garde(l)) ids.add(l.from).add(l.to);
     return { allume: (e) => ids.has(e.id), garde };
   }

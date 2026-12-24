@@ -193,6 +193,10 @@ export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, bati
     modules,
     elements,
     links: [...liens.values()],
+    // De quoi répondre fichier par fichier (fiche.js, vueDe ; filtre.js) : éléments et liens d'avant le
+    // regroupement, par référence, y compris les liens internes à un bâtiment, et `vers`, id de fichier → id du
+    // bâtiment qui le porte.
+    origine: { elements: valides, links: Array.isArray(model.links) ? model.links.filter((l) => l && typeof l === 'object') : [], vers },
     regroupement: { elements: valides.length, batiments: elements.length, regroupes, modules: parTaille.length, secteurs: modules.length },
   };
 }

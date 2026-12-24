@@ -46,14 +46,14 @@
   #fiche .isoler[aria-pressed="true"] { color:#1c2229; background:#ffb347; border-color:#ffb347; }
   #fiche h3 { display:flex; justify-content:space-between; margin:14px 0 4px; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:#9aa4b0; }
   #fiche ul { margin:0; padding:0; list-style:none; }
-  #fiche .lien { display:flex; align-items:baseline; gap:8px; width:100%; padding:4px 6px; text-align:left; }
+  #fiche .lien, #fiche .membre, #fiche .retour { display:flex; align-items:baseline; gap:8px; width:100%; padding:4px 6px; text-align:left; }
+  #fiche .retour { margin:-4px 0 8px; color:#8fc9ff; background:rgba(120,170,220,.1); }
   #fiche .lien i { flex:none; align-self:center; width:8px; height:8px; border-radius:50%; box-shadow:0 0 8px currentColor; }
   #fiche .lien b { flex:1; font-weight:400; overflow-wrap:anywhere; }
   #fiche .lien small { flex:none; color:#9aa4b0; }
-  #fiche .membre { display:flex; align-items:baseline; gap:8px; padding:2px 6px; }
-  #fiche .membre b { flex:1; font-weight:400; overflow-wrap:anywhere; }
-  #fiche .membre small { flex:none; color:#9aa4b0; }
-  #fiche .membre.cherche { background:rgba(255,179,71,.18); box-shadow:inset 2px 0 #ffb347; border-radius:3px; }
+  #fiche .membre b, #fiche .retour b { flex:1; font-weight:400; overflow-wrap:anywhere; }
+  #fiche .membre small, #fiche .retour small { flex:none; color:#9aa4b0; }
+  #fiche .membre.cherche { background:rgba(255,179,71,.18); box-shadow:inset 2px 0 #ffb347; }
   #fiche .membre.cherche b { color:#ffd9a0; }
   #fiche .aucun { margin:0; color:#7a838e; font-style:italic; }
   #fiche button:hover, #fiche button:focus-visible { background:rgba(120,170,220,.16); }
@@ -133,7 +133,7 @@
     #legende summary, #limites summary, #chargement summary { min-width:40px; padding:12px 0; line-height:16px; }
     #legende details { margin-top:0; }
     #fiche .fermer { width:40px; margin:-8px -8px 0 0; font-size:22px; }
-    #fiche .lien { align-items:center; }
+    #fiche .lien, #fiche .membre, #fiche .retour { align-items:center; }
     /* Une étiquette garde sa taille à l'écran ; seule sa zone sensible grandit. */
     .etiquette-module { touch-action:none; }
     .etiquette-module::after { content:""; position:absolute; inset:-8px 0; }

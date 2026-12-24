@@ -15,7 +15,7 @@ export function normaliser(texte) {
 
 // Entrées cherchables d'un modèle, calculées une fois au chargement. Un bâtiment regroupé
 // (regroupement.js) n'est pas une entrée : chacun de ses fichiers l'est, et `batiment` dit lequel
-// sélectionner. Le nom du bâtiment (`dans`) accompagne le résultat : on y atterrit, pas sur le fichier.
+// surligner. Le nom du bâtiment (`dans`) accompagne le résultat : c'est lui que la ville montre.
 //   { id, batiment, nom, chemin, genre, module, dans }
 export function indexer(model) {
   const entrees = [];
