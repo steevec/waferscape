@@ -245,6 +245,18 @@ test('Django : to après on_delete, sans confondre les options avec des modèles
   assert.deepEqual(ciblesFk(suite, 'app_vente'), ['clients']);
 });
 
+test('SQL : un mot du langage seulement lu ne crée aucune table, écrit ou créé il en reste une', (t) => {
+  const m = analyser(projet(t, {
+    'src/a.js': 'db.query("SELECT 1 FROM dual"); db.query("SELECT id FROM transaction");\n',
+    'src/b.js': 'db.query("SELECT 2 FROM dual"); db.query("INSERT INTO transaction (id) VALUES (1)");\n',
+    'src/c.js': 'db.query("SELECT id FROM engine");\n',
+    'src/d.js': 'db.query("SELECT id FROM engine");\n',
+    'z/schema.sql': 'CREATE TABLE engine (id INT);\n',
+  }));
+  assert.deepEqual(m.elements.filter((e) => e.kind === 'table').map((e) => e.name).sort(), ['engine', 'transaction']);
+  assert.deepEqual(liensDe(m, 'src/a.js'), ['sql:transaction']);
+});
+
 test('Prisma : tables renommées, colonnes physiques et côté porteur de la relation', (t) => {
   const chemin = 'prisma/schema.prisma';
   const m = analyser(projet(t, {

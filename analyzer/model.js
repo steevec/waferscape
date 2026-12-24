@@ -26,7 +26,7 @@ export const FORMAT = 'waferscape/0';
 // La page d'entrée du projet, par ordre de préférence, la plus proche de la racine d'abord.
 const ENTREES = ['index.html', 'index.htm', 'index.php', 'index.vue', 'index.jsx', 'index.tsx', 'index.js', 'index.ts', 'app.py', 'main.py', 'manage.py', 'wsgi.py', 'app.js', 'server.js', 'main.js'];
 // Un nom de table cité qui est un mot du langage n'est pas une table.
-const MOTS_SQL = new Set('select from where insert update delete into values set join left right inner outer on as and or not null order group by having limit offset union all distinct case when then else end create alter drop table index primary key foreign references default unique constraint engine charset collate text varchar int integer bigint boolean datetime timestamp true false unknown exists in is like between truncate rename add column if begin commit rollback transaction with recursive using natural cross full count sum avg min max coalesce cast concat now dual');
+const MOTS_SQL = new Set('select from where insert update delete into values set join left right inner outer on as and or not null order group by having limit offset union all distinct case when then else end create alter drop table index primary key foreign references default unique constraint engine charset collate text varchar int integer bigint boolean datetime timestamp true false unknown exists in is like between truncate rename add column if begin commit rollback transaction with recursive using natural cross full count sum avg min max coalesce cast concat now dual'.split(' '));
 // Complexité : le nombre de décisions d'un fichier, en échelle logarithmique — 20 donnent 0,46,
 // 200 donnent 0,80, 600 et plus donnent 1. La densité de branchements par ligne ne distingue rien
 // (mesuré sur waferscape le 16/12/2026 : de 0,47 à 0,82 pour tous les fichiers).
@@ -315,7 +315,7 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
     for (const [nom, lue, ecrite, jointe] of r.e.citations || []) {
       // DROP seul reste une citation pour les liens, sans entrer dans le bilan des lectures.
       if (!lue && !ecrite && !jointe) continue;
-      if (!/^[a-z_]\w*$/i.test(nom) || MOTS_SQL.has(nom.toLowerCase())) continue;
+      if (!/^[a-z_]\w*$/i.test(nom)) continue;
       const t = table(nom, r);
       if (lue) t.lecteurs.add(r.chemin);
       t.ecritures += ecrite; t.jointes += jointe;
@@ -326,6 +326,9 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
       table(de, r).fks.push([de, cible]);
     }
   }
+  // Un mot du langage seulement lu (« FROM dual ») n'est pas une table ; créé, écrit ou joint, si :
+  // « transaction » ou « count » sont aussi de vrais noms de tables.
+  for (const [cle, t] of tables) if (MOTS_SQL.has(cle) && !t.creee && !t.ecritures && !t.jointes && !t.fks.length) tables.delete(cle);
   const gardees = [...tables.values()].filter((t) => t.creee || t.ecritures || t.jointes || t.lecteurs.size >= 2);
   const ignorees = tables.size - gardees.length;
   const nomsModules = new Map(recs.map((r) => [r.module.toLowerCase(), r.module]));
