@@ -19,6 +19,7 @@ import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { choisirDirection, coupe, partVue, pointsDuCadre, releverRelief } from './degagement.js';
 import { appliquer, memeFiltre } from './filtre.js';
+import { prioritesDe } from './etiquettes.js';
 import { ecrireEtat, lireEtat, repereDe, titreOnglet, trouver } from './etat.js';
 import { buildCity, garderBus } from './city.js';
 import { cadrageDepart, cadrageProche, cadrageZone, dansZone } from './layout.js';
@@ -484,6 +485,7 @@ function filtrer(voulu) {
   for (const liste of maillages.values()) for (const m of liste) habiller(m);
   annexes.groupe.visible = !filtre;
   nomsPerimes = true;
+  prioriser();
   redessiner();
   assombrirDecor(!!filtre);
   if (busGardes) { scene.remove(busGardes); busGardes.traverse((o) => o.geometry?.dispose()); busGardes = null; }
@@ -494,6 +496,8 @@ function filtrer(voulu) {
   marquerFiltre();
   noterEtat();
 }
+// Noms de modules à garder d'abord quand la place manque (etiquettes.js).
+function prioriser() { etiquettes.prioriser(prioritesDe(model, filtre, selection)); }
 // État des boutons qui filtrent : légende, noms des modules, fiche ouverte.
 const presser = (b, type, valeur) => b.setAttribute('aria-pressed', String(memeFiltre(filtre, { type, valeur })));
 function marquerFiltre() {
@@ -501,6 +505,8 @@ function marquerFiltre() {
   for (const { div } of etiquettes.items) presser(div, 'module', div.textContent);
   const isoler = fiche.querySelector('.isoler');
   if (isoler) presser(isoler, 'liens', ouvert);
+  const module = fiche.querySelector('.module');
+  if (module) presser(module, 'module', module.textContent);
 }
 genres.addEventListener('click', (ev) => { const b = ev.target.closest('.genre'); if (b) filtrer({ type: 'genre', valeur: b.dataset.genre }); });
 // Au doigt, un geste peut commencer sur un nom, qui couvre une bonne part d'un petit écran : l'appui passe
@@ -587,10 +593,12 @@ async function copierChemin(b) {
   b.textContent = dit;
   clearTimeout(minuteurCopie); minuteurCopie = setTimeout(() => { b.textContent = COPIER; }, 2000);
 }
+// Le module s'isole aussi d'ici : au bord du wafer, son nom peut manquer faute de place.
+const boutonModule = (nom) => { const b = bouton('module', nom); b.title = texte('Isolate this module', 'Isoler ce module'); return b; };
 function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
   const fermer = bouton('fermer', '×'); fermer.title = texte('Close (Esc)', 'Fermer (Échap)'); fermer.setAttribute('aria-label', texte('Close details', 'Fermer la fiche'));
   const dl = document.createElement('dl');
-  for (const [libelle, valeur] of lignesDe(e)) dl.append(noeud('dt', libelle), noeud('dd', valeur));
+  for (const [libelle, valeur] of lignesDe(e)) dl.append(noeud('dt', libelle), noeud('dd', libelle === 'Module' && valeur === batiment.module ? boutonModule(valeur) : valeur));
   const voir = bouton('voir', texte('View on wafer', 'Voir sur le wafer')); voir.title = texte('Center the building in view', 'Cadre le bâtiment dans la vue');
   // Rien à isoler dans la ville quand tous les liens d'un fichier restent dans son bâtiment.
   const isoler = [...liens.sortants, ...liens.entrants].some((g) => batimentDe(model, g.autre) !== batiment.id) ? bouton('isoler', texte('Isolate its links', 'Isoler ses liens')) : null;
@@ -625,7 +633,7 @@ let selection = null, ouvert = null;
 function deselectionner() {
   if (!selection) return;
   noterVueQuittee();
-  surligner(selection.id, false); selection = ouvert = null;
+  surligner(selection.id, false); selection = ouvert = null; prioriser();
   fiche.hidden = true; fiche.replaceChildren();
   noterEtat();
 }
@@ -637,7 +645,7 @@ function selectionner(id, cherche = null) {
   if (ouvert === id) return vue.batiment;
   noterVueQuittee();
   deselectionner();
-  selection = vue.batiment; ouvert = id; surligner(selection.id, true);
+  selection = vue.batiment; ouvert = id; surligner(selection.id, true); prioriser();
   remplirFiche(vue, cherche);
   marquerFiltre();
   fiche.hidden = false;
@@ -838,6 +846,7 @@ fiche.addEventListener('click', (ev) => {
   if (!b) return;
   if (b.dataset.action === 'fermer') return deselectionner();
   if (b.dataset.action === 'voir') return cadrer();
+  if (b.dataset.action === 'module') { filtrer({ type: 'module', valeur: b.textContent }); if (filtre) cadrerModule(b.textContent); return; }
   if (b.dataset.action === 'copier') return copierChemin(b);
   if (b.dataset.action === 'isoler') { filtrer({ type: 'liens', valeur: ouvert }); if (filtre) cadrerLiens(selection.id); return; }
   const quitte = ouvert, avant = selection, autre = selectionner(b.dataset.id, b.dataset.action === 'retour' ? quitte : null);

@@ -9,6 +9,7 @@ import { boxUV } from './primitives.js';
 import { LINK_COLOR } from './materials.js';
 import { layoutRadial } from './layout.js';
 import { liensDessines } from './plafond.js';
+import { PLACES, RAYONS, placerNoms } from './etiquettes.js';
 
 // Plaque en secteur d'anneau [Ra, Rb] × [t0, t1], rognée de la demi-largeur d'avenue de chaque côté.
 function sectorPlate(Ra, Rb, t0, t1, marge, h) {
@@ -322,24 +323,13 @@ export function garderBus({ morceaux }, garde) {
 // Une étiquette garde une taille fixe en pixels alors que la caméra, en perspective, tasse le
 // bord éloigné du wafer : à 80 modules deux voisines n'y sont qu'à 40 px l'une de l'autre pour
 // jusqu'à 116 px de large (mesuré le 16/12/2026, 1920×1080, 82 paires qui se recouvrent).
-// Chaque étiquette essait donc le bord du wafer, puis des rayons de plus en plus lointains, et
-// prend le premier dont le rectangle projeté à l'écran ne touche ni une étiquette déjà posée, ni
-// un panneau (légende, limites, recherche, titre, fiche), ni le bord de la fenêtre. Sans conflit
-// elle reste sur le bord, d'où un petit projet inchangé.
-// Quand la fenêtre est trop petite pour tout porter autour (mesuré à 1280×720 : il reste 21
-// paires à 80 modules, contre 138 avant), une étiquette finit par se poser vers l'intérieur du
-// wafer plutôt que de sortir du cadre.
-// Une étiquette qui dépasserait du bord de la fenêtre glisse vers l'intérieur, d'au plus la moitié de
-// sa taille : elle touche encore son point d'ancrage, et sort peu à peu quand celui-ci quitte l'écran.
+// Le choix des places est dans etiquettes.js : le bord du wafer d'abord, puis un peu plus loin ou de côté, et le nom
+// se retire quand rien ne tient sans toucher un autre nom, un panneau ou le bord de la fenêtre. Sans conflit
+// il reste sur le bord. Un nom retiré est caché par `visibility` : ni clic, ni clavier, mais sa taille se lit encore.
 // La visionneuse appelle mettreAJour(camera) à chaque image ; le calcul ne recommence que si la
-// caméra, la fenêtre ou un panneau a bougé.
-const PAS_ETY = 0.07, RAYONS_ETY = 9, INTER_ETY = 6, MARGE_ETY = 4;
+// caméra, la fenêtre, un panneau ou une priorité a bougé.
+const PAS_ETY = 0.07;
 const PANNEAUX_ETY = '#titre, #ensemble, #recherche, #legende, #limites, #fiche';
-// Décalage (px) qui ramène [debut, debut + taille] dans la fenêtre, marge comprise.
-const glisser = (debut, taille, fenetre) => {
-  const voulu = debut < MARGE_ETY ? MARGE_ETY - debut : Math.min(0, fenetre - MARGE_ETY - taille - debut);
-  return Math.max(-taille / 2, Math.min(taille / 2, voulu));
-};
 // Trait de rappel : quand un nom s'est écarté de son bord, un trait fin le relie à l'ancrage (ax, ay) de son
 // secteur. Rend [x1, y1, x2, y2], de l'ancrage au contour arrondi du nom, ou null si le nom y touche presque.
 const ECART_RAPPEL = 6;
@@ -350,15 +340,13 @@ export function traitDeRappel(ax, ay, { x, y, l, h }) {
 }
 // Au-delà de ce nombre de modules, les noms se resserrent (index.html, .serree) : ils s'écartent moins du bord.
 const NOMS_SERRES = 16;
-// Un nom écarté ne revient vers son bord que s'il y a cette marge (px) : sinon il saute à chaque image d'une rotation.
-const MARGE_RETOUR = 14;
 function etiquettesModules(L) {
   const r0 = L.Rmax + L.ROAD + 1.5, groupe = new THREE.Group(), v = new THREE.Vector3(), items = [];
   for (const s of L.sectors) {
     const div = document.createElement('button'); div.type = 'button'; div.className = 'etiquette-module' + (L.sectors.length > NOMS_SERRES ? ' serree' : ''); div.textContent = s.module;
     const o = new CSS2DObject(div), c = Math.cos((s.t0 + s.t1) / 2), n = -Math.sin((s.t0 + s.t1) / 2);
     o.position.set(c * r0, 1.2, n * r0); groupe.add(o);
-    items.push({ o, div, c, n, t0: s.t0, t1: s.t1, rang: 0, estime: 28 + 11 * s.module.length });
+    items.push({ o, div, c, n, t0: s.t0, t1: s.t1, l: 28 + 11 * s.module.length, h: 26, mesure: false, place: undefined, poids: s.t1 - s.t0 });
   }
   // Tracés posés sous les noms par brancher() ; sans page (tests), il n'y en a pas.
   let traces = null, actif = null, vue = null;
@@ -367,6 +355,8 @@ function etiquettesModules(L) {
     v.set(c * r, 1.2, n * r).project(vue);
     return v.z > 1 ? null : [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
   };
+  // Rayon de la place k : le bord, puis vers l'extérieur, puis vers l'intérieur du wafer.
+  const rayon = (k) => r0 * (1 + PAS_ETY * (k < RAYONS ? k : RAYONS - 1 - k));
   const px = (p) => p[0].toFixed(1) + ' ' + p[1].toFixed(1);
   function tracer() {
     if (!traces || !vue) return;
@@ -391,7 +381,7 @@ function etiquettesModules(L) {
     traces.secteur.setAttribute('d', contour.length ? 'M' + contour.map(px).join('L') + 'Z' : '');
     traces.vif.setAttribute('d', actif?.trait ? `M${px(actif.trait)}L${px(actif.trait.slice(2))}` : '');
   }
-  let cle = '';
+  let cle = '', priorites = new Map();
   // Les panneaux passent devant les étiquettes : leur place est prise d'avance. Leurs rectangles ne
   // sont relus que si l'un d'eux change de taille (ouvert, fermé, caché) ou si la fenêtre change.
   const panneaux = [...document.querySelectorAll(PANNEAUX_ETY)];
@@ -417,61 +407,40 @@ function etiquettesModules(L) {
     eclairer(div) { actif = items.find((it) => it.div === div) || null; tracerActif(); },
     // Rectangles pris à l'écran par les noms des modules et les panneaux, après mettreAJour.
     get occupees() { return occupees; },
+    // Modules à nommer d'abord quand la place manque (etiquettes.js, prioritesDe).
+    prioriser(rangs) { priorites = rangs; cle = ''; },
     // Rend vrai quand la vue, la fenêtre ou un panneau a bougé : les noms des bâtiments (main.js) suivent alors.
     mettreAJour(camera) {
-      // Taille réelle lue dans le DOM dès que les étiquettes y sont (pas avant le premier rendu).
-      const W = innerWidth, H = innerHeight, mesure = items.length > 0 && items[0].div.offsetWidth > 0;
-      const c2 = W + 'x' + H + '|' + mesure + '|' + camera.matrixWorld.elements.map((e) => e.toFixed(3)).join();
+      const W = innerWidth, H = innerHeight;
+      const c2 = W + 'x' + H + '|' + items.some((it) => !it.mesure && it.div.offsetWidth > 0) + '|' + camera.matrixWorld.elements.map((e) => e.toFixed(3)).join();
       if (c2 === cle) return false;
       cle = c2; vue = camera;
       if (fenetre !== W + 'x' + H) {
         fenetre = W + 'x' + H;
         rects = panneaux.map((p) => p.getBoundingClientRect()).filter((r) => r.width && r.height)
           .map((r) => ({ x: r.x, y: r.y, l: r.width, h: r.height }));
+        for (const it of items) it.mesure = false; // un petit écran resserre les noms
       }
-      const prises = rects.slice();
-      // Les plus larges d'abord : ce sont elles qui manquent de place.
-      for (const it of items.slice().sort((a, b) => b.estime - a.estime)) {
-        const l = mesure ? it.div.offsetWidth : it.estime, h = mesure ? it.div.offsetHeight : 26;
-        let meilleur = null;
-        // Rayons essayés : le bord, puis vers l'extérieur, et seulement ensuite vers l'intérieur du
-        // wafer, en dernier recours quand la fenêtre est trop petite pour tout porter autour.
-        for (let k = 0; k < RAYONS_ETY + INTER_ETY; k++) {
-          const d = r0 * (1 + PAS_ETY * (k < RAYONS_ETY ? k : RAYONS_ETY - 1 - k));
-          v.set(it.c * d, 1.2, it.n * d).project(camera);
-          const x0 = (v.x + 1) / 2 * W - l / 2, y0 = (1 - v.y) / 2 * H - h / 2;
-          const x = x0 + glisser(x0, l, W), y = y0 + glisser(y0, h, H);
-          // Coût d'un emplacement, en px² : déborder de la fenêtre ou recouvrir vraiment une
-          // étiquette posée compte 8 fois (dur) ; rester à moins de MARGE_ETY px compte une fois (doux).
-          let dur = 0, doux = 0;
-          const marge = k < it.rang ? MARGE_RETOUR : MARGE_ETY;
-          if (v.z > 1) dur = 1e7;
-          else {
-            dur = (Math.max(0, -x) + Math.max(0, x + l - W)) * h + (Math.max(0, -y) + Math.max(0, y + h - H)) * l;
-            doux = (Math.min(MARGE_ETY, MARGE_ETY - x) + Math.min(MARGE_ETY, x + l + MARGE_ETY - W)) * h
-              + (Math.min(MARGE_ETY, MARGE_ETY - y) + Math.min(MARGE_ETY, y + h + MARGE_ETY - H)) * l;
-            for (const p of prises) {
-              const dx = Math.min(x + l, p.x + p.l) - Math.max(x, p.x), dy = Math.min(y + h, p.y + p.h) - Math.max(y, p.y);
-              dur += Math.max(0, dx) * Math.max(0, dy);
-              doux += Math.max(0, dx + marge) * Math.max(0, dy + marge);
-            }
-          }
-          // Vers l'intérieur du wafer, l'étiquette recouvre la ville : elle ne s'y pose que si elle
-          // perd ailleurs plus du huitième d'elle-même.
-          const air = 8 * dur + doux + (k >= RAYONS_ETY ? l * h : 0);
-          if (!meilleur || air < meilleur.air) meilleur = { air, k, d, x, y, l, h, gx: x - x0, gy: y - y0 };
-          if (v.z <= 1 && dur === 0 && doux === 0) break;
-        }
-        it.o.position.set(it.c * meilleur.d, 1.2, it.n * meilleur.d);
+      // Taille lue dans la page une fois par fenêtre ; estimée avant le premier rendu, ou derrière la caméra.
+      for (const it of items) if (!it.mesure && it.div.offsetWidth > 0) { it.l = it.div.offsetWidth; it.h = it.div.offsetHeight; it.mesure = true; }
+      const auClavier = document.activeElement;
+      const poses = placerNoms({ largeur: W, hauteur: H, obstacles: rects, noms: items.map((it) => ({
+        l: it.l, h: it.h, place: it.place, poids: it.poids,
+        priorite: it.div === auClavier ? 4 : priorites.get(it.div.textContent) || 0,
+        ancre: (k) => projeter(rayon(k), it.c, it.n),
+      })) });
+      items.forEach((it, i) => {
+        const pose = poses[i], k = pose ? PLACES[pose.place][0] : 0, ancre = pose && projeter(rayon(k), it.c, it.n), bord = pose && projeter(r0, it.c, it.n);
+        it.place = pose ? pose.place : -1;
+        it.trait = bord && traitDeRappel(...bord, pose);
+        it.div.style.visibility = pose ? '' : 'hidden';
+        if (!pose && actif === it) actif = null;
+        it.o.position.set(it.c * rayon(k), 1.2, it.n * rayon(k));
         // CSS2DRenderer pose ce point de l'étiquette (en fraction de sa taille) sur l'ancrage projeté.
-        it.o.center.set(0.5 - meilleur.gx / l, 0.5 - meilleur.gy / h);
-        prises.push(meilleur);
-        it.rang = meilleur.k;
-        const bord = projeter(r0, it.c, it.n);
-        it.trait = bord && traitDeRappel(...bord, meilleur);
-      }
+        if (pose) it.o.center.set((ancre[0] - pose.x) / it.l, (ancre[1] - pose.y) / it.h);
+      });
       tracer();
-      occupees = prises;
+      occupees = [...rects, ...poses.filter(Boolean)];
       return true;
     },
   };
