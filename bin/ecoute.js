@@ -45,12 +45,6 @@ export function interroger(port, delai = 1500) {
   });
 }
 
-// Dit si c'est un Waferscape qui répond sur le port : sa réponse à /api/model annonce « waferscape/<version> ».
-// Pas de réponse, ou réponse illisible, sous `delai` ms : ce n'en est pas un.
-export function estWaferscape(port, delai) {
-  return interroger(port, delai).then((rep) => rep.waferscape);
-}
-
 function relancer(port) {
   return port < 65535
     ? texte(`Try again with --port ${port + 1}.`, `Relance avec --port ${port + 1}.`)

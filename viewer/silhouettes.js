@@ -23,11 +23,6 @@ const haut = (e, bas, max, pas = 0.11) => Math.min(max, bas + Math.sqrt(e.lines)
 export const nombre = (v, defaut, par, min, max) => entre(Math.round((v || defaut) / par), min, max);
 export const couleur = (e) => ACCENT[e.kind] || '#ffffff';
 
-// Prisme à pans coupés (hexagone, octogone), arêtes chanfreinées en haut.
-export function prisme(b, mat, R, h, x, y, z, pans = 6) {
-  const c = Math.min(0.1, R * 0.12, h * 0.3);
-  return b.lathe(mat, [[0, 0], [R, 0], [R, h - c], [R - c, h], [0, h]], x, y, z, pans);
-}
 // Cylindre couché, (x, y, z) = centre.
 export function couche(b, mat, R, L, x, y, z, axe = 'x', seg = 20) {
   return b.add(mat, new THREE.CylinderGeometry(R, R, L, seg), x, y, z, axe === 'z' ? Math.PI / 2 : 0, 0, axe === 'x' ? Math.PI / 2 : 0);

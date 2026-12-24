@@ -435,7 +435,6 @@ const COMPOSANT_JS = /\bdefineComponent\s*\(|\bVue\.(?:component|extend)\s*\(|\b
 const ROUTES_JS = /(?:\b[\w$]+\.|@[\w$.]*\.)(?<!\b(?:axios|api|http|https|fetch|request|req|superagent|ky|got|ajax|client|resource)\.)(?:get|post|put|patch|delete|all|any|head|options)\s*\(\s*(['"`])(\/[^'"`\n]*)\1|\bpath\s*:\s*(['"`])(\/[^'"`\n]*)\3/g;
 const ROUTES_DECORATEUR = /@(?:[\w$]+\.)*(?:Get|Post|Put|Patch|Delete|Route)\s*\(\s*(['"`])(\/[^'"`\n]*)\1/g;
 const STATIQUE = new Set(['jpg', 'jpeg', 'png', 'gif', 'svg', 'webp', 'ico', 'css', 'js', 'map', 'woff', 'woff2', 'ttf', 'eot', 'json', 'txt', 'xml', 'pdf', 'mp3', 'mp4', 'webm', 'ogg', 'wav', 'zip', 'gz', 'csv', 'wasm']);
-const BIBLIOTHEQUES = new Set(['react', 'react-dom', 'react-router', 'react-router-dom', '@remix-run/react', 'vue', 'vue-router', 'vuex', 'pinia', 'svelte', '@sveltejs/kit', 'solid-js', 'angular', 'jquery', 'lit', 'alpinejs', 'preact', 'astro', 'gatsby', '@tanstack/react-query', 'zustand', 'redux', '@reduxjs/toolkit', 'mobx', 'd3', 'three', 'chart.js', 'htmx.org', 'stimulus', 'bootstrap', 'tailwindcss', 'react-native', 'ionic', '@ionic', 'electron']);
 
 function compterTestsJs(code, m, parentheseFermante) {
   const appelAvecTitre = /\s*\(\s*['"`]/y;
