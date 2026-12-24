@@ -36,6 +36,8 @@
   #fiche button { font:inherit; color:inherit; background:transparent; border:0; border-radius:6px; cursor:pointer; }
   #fiche .fermer { flex:none; padding:0 7px; font-size:16px; line-height:24px; color:#9aa4b0; }
   #fiche .chemin { margin:2px 0 10px; font-size:11px; color:#9aa4b0; overflow-wrap:anywhere; }
+  #fiche .gestes { display:flex; gap:6px; margin:0 0 10px; }
+  #fiche .copier, #fiche .ouvrir { flex:1; display:flex; align-items:center; justify-content:center; box-sizing:border-box; padding:4px 8px; font-size:11px; text-align:center; text-decoration:none; color:#cfe3f7; border:1px solid rgba(120,170,220,.35); border-radius:6px; }
   #fiche dl { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; margin:0; }
   #fiche dt { color:#9aa4b0; }
   #fiche dd { margin:0; font-weight:600; text-align:right; overflow-wrap:anywhere; }
@@ -56,7 +58,7 @@
   #fiche .membre.cherche { background:rgba(255,179,71,.18); box-shadow:inset 2px 0 #ffb347; }
   #fiche .membre.cherche b { color:#ffd9a0; }
   #fiche .aucun { margin:0; color:#7a838e; font-style:italic; }
-  #fiche button:hover, #fiche button:focus-visible { background:rgba(120,170,220,.16); }
+  #fiche button:hover, #fiche button:focus-visible, #fiche .ouvrir:hover, #fiche .ouvrir:focus-visible { background:rgba(120,170,220,.16); }
   #fiche .voir:hover, #fiche .voir:focus-visible { background:#ffffff; }
   /* Recherche par nom (viewer/main.js, recherche.js) : résultats construits nœud par nœud. */
   #recherche { position:fixed; left:50%; top:16px; transform:translateX(-50%); width:min(380px, calc(100% - 44px)); font-size:12px; color:#dfe6ee; }
@@ -128,7 +130,7 @@
   }
   /* Au doigt : cibles d'au moins 40 px. Le champ passe à 16 px, sans quoi iOS zoome la page à la saisie. */
   @media (pointer:coarse) {
-    #ensemble, #champ, #legende .genre, #fiche button, #resultats button, #chargement button { min-height:40px; }
+    #ensemble, #champ, #legende .genre, #fiche button, #fiche .ouvrir, #resultats button, #chargement button { min-height:40px; }
     #champ { font-size:16px; }
     #legende, #limites { padding:4px 14px; }
     #legende summary, #limites summary, #chargement summary { min-width:40px; padding:12px 0; line-height:16px; }

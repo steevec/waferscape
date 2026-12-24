@@ -14,7 +14,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
-import { NOMS, NOMS_LIEN, batimentDe, genreDe, lignesDe, membresDe, tailleDe, traitsDe, vueDe } from './fiche.js';
+import { NOMS, NOMS_LIEN, batimentDe, fichierDe, genreDe, lignesDe, membresDe, tailleDe, traitsDe, vueDe } from './fiche.js';
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { choisirDirection, coupe, partVue, pointsDuCadre, releverRelief } from './degagement.js';
@@ -556,6 +556,26 @@ function listeMembres(e, cherche) {
   return noeud('section', noeud('h3', texte('Contents', 'Contenu'), noeud('span', e.membres.length.toLocaleString(langue))), ul,
     reste ? noeud('p', { className: 'aucun' }, texte(`… and ${reste.toLocaleString(langue)} more.`, `… et ${reste.toLocaleString(langue)} de plus.`)) : null);
 }
+// Du bâtiment à son code : copier le chemin, ouvrir le fichier dans VS Code. Rien sans fichier réel (fichierDe).
+const COPIER = texte('Copy path', 'Copier le chemin');
+function gestesFichier(e) {
+  const fichier = fichierDe(model, e);
+  if (!fichier) return null;
+  const copier = bouton('copier', COPIER); copier.title = texte('Copy the path, relative to the project folder', 'Copie le chemin, relatif au dossier du projet'); copier.ariaLive = 'polite';
+  const ouvrir = fichier.editeur && noeud('a', { className: 'ouvrir', href: fichier.editeur, title: texte('Open this file in VS Code', 'Ouvre ce fichier dans VS Code') }, texte('Open in VS Code', 'Ouvrir dans VS Code'));
+  return noeud('div', { className: 'gestes' }, copier, ouvrir);
+}
+// Le bouton dit le résultat deux secondes. Presse-papiers refusé ou absent (page servie en http par un autre
+// hôte) : le chemin est sélectionné dans la fiche, prêt pour une copie au clavier.
+let minuteurCopie = 0;
+async function copierChemin(b) {
+  const p = fiche.querySelector('.chemin');
+  let dit = texte('Copied', 'Copié');
+  try { await navigator.clipboard.writeText(p.textContent); }
+  catch { getSelection().selectAllChildren(p); dit = texte('Path selected', 'Chemin sélectionné'); }
+  b.textContent = dit;
+  clearTimeout(minuteurCopie); minuteurCopie = setTimeout(() => { b.textContent = COPIER; }, 2000);
+}
 function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
   const fermer = bouton('fermer', '×'); fermer.title = texte('Close (Esc)', 'Fermer (Échap)'); fermer.setAttribute('aria-label', texte('Close details', 'Fermer la fiche'));
   const dl = document.createElement('dl');
@@ -577,6 +597,7 @@ function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
     retour,
     noeud('header', noeud('h2', e.name || e.id || e.kind), fermer),
     e.path ? noeud('p', { className: 'chemin' }, e.path) : null,
+    gestesFichier(e),
     dl,
     noeud('p', { className: 'traits' }, traitsDe(e).map((t) => noeud('span', t))),
     voir,
@@ -804,6 +825,7 @@ fiche.addEventListener('click', (ev) => {
   if (!b) return;
   if (b.dataset.action === 'fermer') return deselectionner();
   if (b.dataset.action === 'voir') return cadrer();
+  if (b.dataset.action === 'copier') return copierChemin(b);
   if (b.dataset.action === 'isoler') { filtrer({ type: 'liens', valeur: ouvert }); if (filtre) cadrerLiens(selection.id); return; }
   const quitte = ouvert, avant = selection, autre = selectionner(b.dataset.id, b.dataset.action === 'retour' ? quitte : null);
   if (!autre) return;

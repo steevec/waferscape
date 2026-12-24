@@ -412,6 +412,9 @@ const modele = analyser('D:/projets/mon-projet');        // { cache: false } pou
 Un serveur peut héberger la visionneuse sous un sous-chemin : ses adresses (`./viewer/`, `./three/`, `./api/model`)
 sont relatives à la page, et les paramètres de la page sont transmis à `./api/model`.
 
+Le modèle ne contient pas le champ `racine` : `bin/waferscape.js` l’ajoute à sa réponse (dossier absolu du projet)
+pour le bouton « Ouvrir dans VS Code ». Un hôte qui ne le transmet pas garde « Copier le chemin » seul.
+
 `analyser` lève `ErreurDossier` (dossier absent) ou `ErreurConfig` (`.waferscape.json` fautif), toutes
 deux avec un message en français.
 Elle rend le modèle au format `waferscape/0`, celui que la visionneuse consomme :

@@ -190,7 +190,9 @@ const server = http.createServer((req, res) => {
       return refuser(res, 500, reponse('Analysis failed: ', 'analyse impossible : ') + (err.messages?.[cible] ?? err.message));
     }
     res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache', 'Vary': 'Accept-Language' });
-    return res.end(JSON.stringify({ ...m, analysis: analysePour(m.analysis, cible), models: piecesDe(m), ...(veille ? { arretSeul: true } : {}) }));
+    // `racine` : dossier du projet, pour ouvrir un fichier dans l'éditeur (viewer/fiche.js, fichierDe). Ajoutée ici et
+    // non par l'analyseur, qu'un autre hôte peut réutiliser : ce serveur-ci ne répond qu'à la boucle locale.
+    return res.end(JSON.stringify({ ...m, analysis: analysePour(m.analysis, cible), models: piecesDe(m), ...(projet ? { racine: projet.dossier } : {}), ...(veille ? { arretSeul: true } : {}) }));
   }
   if (p === '/api/flux' && veille) return veille.tenir(res);
   const variant = p.match(/^\/viewer\/models\/([a-z_]+)\.glb$/)?.[1];

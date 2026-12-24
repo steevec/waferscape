@@ -123,5 +123,22 @@ export function vueDe(model, id) {
   const element = { ...fichier, module: batiment.module, ...(module === batiment.module ? {} : { moduleOrigine: module }) };
   return { element, batiment, groupe: batiment, liens };
 }
+
+// Adresse qui ouvre un fichier dans VS Code. `racine` : dossier absolu du projet, Windows (C:\…, \\serveur\…)
+// ou POSIX ; `chemin` : relatif à elle, avec des « / ». Chaque segment est encodé (espaces, accents, #, %),
+// sauf les deux-points du lecteur. Sous POSIX, une barre inverse fait partie du nom.
+export function adresseEditeur(racine, chemin) {
+  const windows = /^(?:[a-z]:[\\/]|\\\\)/i.test(racine);
+  const segments = `${(windows ? racine.replaceAll('\\', '/') : racine).replace(/\/+$/, '')}/${chemin}`.split('/');
+  const absolu = segments.map((s, i) => (windows && i === 0 && /^[a-z]:$/i.test(s) ? s : encodeURIComponent(s))).join('/');
+  return 'vscode://file' + (absolu.startsWith('/') ? '' : '/') + absolu;
+}
+// Le fichier derrière la fiche : { chemin, editeur }, ou null s'il n'y en a pas un et un seul sur le disque :
+// table, bâtiment regroupé (chacun de ses fichiers a sa fiche), démonstration (seul un projet analysé a une
+// `project.key`). `editeur` est null sans `model.racine`, que seul bin/waferscape.js transmet.
+export function fichierDe(model, e) {
+  if (!model.project?.key || !e?.path || e.kind === 'table' || Array.isArray(e.membres)) return null;
+  return { chemin: e.path, editeur: model.racine ? adresseEditeur(model.racine, e.path) : null };
+}
 // Bâtiment qui porte un fichier ; un bâtiment, ou un élément d'un projet non regroupé, se porte lui-même.
 export const batimentDe = (model, id) => model.origine?.vers.get(id) ?? id;

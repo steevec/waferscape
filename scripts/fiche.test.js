@@ -2,7 +2,7 @@ import './francais.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateDemo } from '../demo/generate-demo.js';
-import { COUCHES, NOMS, NOMS_LIEN, batimentDe, lignesDe, liensDe, membresDe, traitsDe, vueDe } from '../viewer/fiche.js';
+import { COUCHES, NOMS, NOMS_LIEN, adresseEditeur, batimentDe, fichierDe, lignesDe, liensDe, membresDe, traitsDe, vueDe } from '../viewer/fiche.js';
 import { regrouper } from '../viewer/regroupement.js';
 
 const element = (m, nom) => m.elements.find((e) => e.name === nom);
@@ -120,4 +120,25 @@ test('un fichier rangé dans « autres modules » garde son module d’origine d
   const m = regrouper({ elements, links: [] }, { seuil: 1, modulesMax: 2, batimentsMax: 2 });
   assert.deepEqual(lignesDe(vueDe(m, 'f5').element).filter(([k]) => k.startsWith('Module')), [['Module', 'autres modules'], ['Module d’origine', 'm2']]);
   assert.deepEqual(lignesDe(vueDe(m, 'f0').element).filter(([k]) => k.startsWith('Module')), [['Module', 'm0']]);
+});
+
+test('l’adresse de l’éditeur encode le chemin, sous Windows comme sous POSIX', () => {
+  assert.equal(adresseEditeur('D:\\Mes projets\\été', 'src/a#b 100%.js'), 'vscode://file/D:/Mes%20projets/%C3%A9t%C3%A9/src/a%23b%20100%25.js');
+  assert.equal(adresseEditeur('C:\\', 'a.js'), 'vscode://file/C:/a.js');
+  assert.equal(adresseEditeur('\\\\nas\\code', 'a.js'), 'vscode://file//nas/code/a.js');
+  assert.equal(adresseEditeur('/home/léa/app', 'src/page?.js'), 'vscode://file/home/l%C3%A9a/app/src/page%3F.js');
+  assert.equal(adresseEditeur('/', 'a.js'), 'vscode://file/a.js');
+  // Sous POSIX, une barre inverse est un caractère du nom, pas un séparateur.
+  assert.equal(adresseEditeur('/srv/a\\b', 'c.js'), 'vscode://file/srv/a%5Cb/c.js');
+});
+
+test('seul un vrai fichier se copie et s’ouvre : ni table, ni groupe, ni démo', () => {
+  const m = { project: { key: 'd:/app' }, racine: 'D:\\app' }, e = { id: 'e1', kind: 'class', path: 'src/a.js' };
+  assert.deepEqual(fichierDe(m, e), { chemin: 'src/a.js', editeur: 'vscode://file/D:/app/src/a.js' });
+  assert.deepEqual(fichierDe({ project: m.project }, e), { chemin: 'src/a.js', editeur: null });
+  assert.equal(fichierDe(m, { ...e, kind: 'table' }), null);
+  assert.equal(fichierDe(m, { ...e, membres: [] }), null);
+  assert.equal(fichierDe(m, { id: 'e2', kind: 'class' }), null);
+  const demo = generateDemo();
+  assert.ok(demo.elements.every((x) => fichierDe(demo, x) === null));
 });

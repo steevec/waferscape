@@ -84,6 +84,8 @@ test('un dossier en argument : il est analysé au démarrage et servi à la plac
   assert.equal(m.format, 'waferscape/0');
   assert.equal(m.project.name, "Projet d'essai");
   assert.equal(m.project.key, dossier.replace(/\\/g, '/').toLowerCase());
+  assert.equal(m.racine, dossier, 'le serveur local donne le dossier du projet');
+  assert.ok(!('racine' in analyser(dossier, { cache: false })), 'l analyseur seul ne le donne pas');
   assert.equal(m.elements[0].path, 'index.html');
   assert.ok(Array.isArray(m.models), 'la visionneuse reçoit la liste des modèles 3D');
   assert.equal(m.arretSeul, undefined);
@@ -146,7 +148,9 @@ test('sans dossier ni --demo : la démonstration, comme avant', { timeout: 60000
   const etat = demarrer(['--port', String(port)]);
   t.after(() => etat.then((e) => e.enfant.kill()).catch(() => {}));
   await etat;
-  assert.equal((await (await fetch(`http://127.0.0.1:${port}/api/model`)).json()).project.name, 'Demo shop');
+  const m = await (await fetch(`http://127.0.0.1:${port}/api/model`)).json();
+  assert.equal(m.project.name, 'Demo shop');
+  assert.ok(!('racine' in m));
 });
 
 test('port 0 : la démo conserve la graine par défaut et accepte zéro et les entiers négatifs', { timeout: 30000 }, async () => {
