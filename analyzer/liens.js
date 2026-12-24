@@ -231,10 +231,12 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
     return null;
   };
 
+  // Un serveur placé au cœur de la ville est rangé dans « interface » : son rôle dit sa vraie couche.
+  const coucheDe = (r) => r.role?.layer ?? r.layer;
   // Routes déclarées par les fichiers serveur et données, indexées par leur premier tronçon.
   const indexRoutes = new Map();
   for (const r of recs) {
-    if (r.layer !== 'server' && r.layer !== 'data') continue;
+    if (coucheDe(r) !== 'server' && coucheDe(r) !== 'data') continue;
     for (const c of r.e.chemins || []) {
       const segs = segments(c);
       if (!segs.length) continue;
@@ -303,7 +305,7 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
     // Les blocs <style> d'un composant .vue ou .svelte.
     for (const s of e.feuilles || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');
     // Une adresse n'est une requête que depuis un écran : vers une route déclarée, sinon vers un fichier servi.
-    if (r.layer === 'interface' || r.layer === 'front') {
+    if (coucheDe(r) === 'interface' || coucheDe(r) === 'front') {
       for (const u of (e.urls || []).concat(e.liens || [])) {
         const cible = routePour(u) || resoudreWeb(u, dossier);
         if (cible && cible.layer !== 'front') ajouter(r, cible, 'http');

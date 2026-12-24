@@ -30,12 +30,17 @@ const nombre = (v) => v.toLocaleString(langue);
 // Taille d'un élément, accordée : « 1 ligne », « 12 lignes », « 3 colonnes » pour une table.
 export const tailleDe = (n, kind) => `${nombre(n)} ${kind === 'table' ? NOMS_TRAIT.columns[n === 1 ? 0 : 1] : n === 1 ? texte('line', 'ligne') : texte('lines', 'lignes')}`;
 
+// Genre affiché. Un serveur ou un script placé au cœur faute de page d'entrée porte `role`, sa couche et
+// son genre réels (analyzer/model.js) : c'est eux qui se lisent, avec la mention de sa place.
+export const genreDe = (e) => e.role ? (NOMS[e.role.kind] || e.role.kind) + texte(' (at the city core)', ' (au cœur de la ville)') : NOMS[e.kind] || e.kind;
+
 // Lignes de description de l'élément : [libellé, valeur]. Une valeur absente ne donne pas de ligne ;
 // une couche ou un genre inconnu s'affiche tel quel.
 export function lignesDe(e) {
   const lignes = [];
-  if (e.layer) lignes.push([texte('Layer', 'Couche'), COUCHES[e.layer] || e.layer]);
-  lignes.push([texte('Kind', 'Genre'), NOMS[e.kind] || e.kind]);
+  const couche = e.role?.layer || e.layer;
+  if (couche) lignes.push([texte('Layer', 'Couche'), COUCHES[couche] || couche]);
+  lignes.push([texte('Kind', 'Genre'), genreDe(e)]);
   // Le cœur (module « * ») est à tout le monde : la ligne ne le distinguerait de rien.
   if (e.module && e.module !== '*') lignes.push(['Module', e.module]);
   if (e.moduleOrigine) lignes.push([texte('Original module', 'Module d’origine'), e.moduleOrigine]);

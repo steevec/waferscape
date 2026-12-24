@@ -84,6 +84,11 @@ test('un fichier d’un bâtiment regroupé se trouve et mène à son bâtiment'
   assert.equal(r.module, 'm1');
 });
 
+test('un serveur placé au cœur se trouve sous son vrai genre', () => {
+  const coeur = { id: 'e0', name: 'server.js', kind: 'entry', layer: 'interface', role: { layer: 'server', kind: 'routes' }, module: 'racine' };
+  assert.equal(chercher(indexer({ elements: [coeur] }), 'server').resultats[0].genre, 'routes');
+});
+
 test('une entrée qui n’est pas un élément est ignorée', () => {
   assert.equal(indexer({ elements: [null, 3, 'x', el('a', 'a.php')] }).length, 1);
   assert.deepEqual(indexer({}), []);

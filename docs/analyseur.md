@@ -145,6 +145,11 @@ C’est le fichier auquel une règle donne le genre `entry` ; sinon le plus proc
 `app.py`, `main.py`, `manage.py`, `wsgi.py`, `app.js`, `server.js`, `main.js`.
 Un projet sans aucune de ces entrées n’a pas de cœur.
 
+Un serveur ou un script peut ainsi se retrouver au cœur sans être une page. Dans le modèle, il y prend
+la couche `interface` et le genre `entry`, et le champ `role` (`{ "layer": …, "kind": … }`) garde ce
+qu’il est. Sa fiche, ses traits et ses liens `http` suivent ce rôle : « Serveur », « Routes / API (au
+cœur de la ville) ». Une page d’entrée n’a pas de champ `role`.
+
 ### Le module
 
 Le **premier dossier qui nomme quelque chose** dans le projet.

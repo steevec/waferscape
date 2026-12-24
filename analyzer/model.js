@@ -141,7 +141,7 @@ function complexite(r) {
 // Ce que la ville montre d'un élément (hauteurs, variantes de bâtiment dans viewer/variants.js).
 function traits(r) {
   const e = r.e;
-  switch (r.kind) {
+  switch (r.role?.kind ?? r.kind) {
     case 'entry': return { pages: e.pages || 0, scripts: (e.scripts || []).length, styles: (e.styles || []).length };
     case 'page': case 'component': return { fetch: e.fetch || 0, events: e.evenements || 0, dom: e.dom || 0 };
     case 'class': return { externalCalls: e.externes || 0, sql: e.sql || 0, methods: e.methodes || 0 };
@@ -226,7 +226,11 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
     const pris = {};
     for (const re of config.regles) {
       if (!correspond(f.chemin, re.motif)) continue;
-      for (const champ of ['layer', 'module', 'kind']) if (re[champ] && !pris[champ]) { r[champ] = re[champ]; pris[champ] = true; }
+      for (const champ of ['layer', 'module', 'kind']) if (re[champ] && !pris[champ]) {
+        // Une règle « entry » désigne le cœur : le genre deviné reste, c'est le rôle du fichier (étape 2).
+        if (re[champ] === 'entry') r.coeur = true; else r[champ] = re[champ];
+        pris[champ] = true;
+      }
     }
     if (r.kind === 'table') r.kind = 'model';
     if (pris.layer) r.hesite = false;
@@ -246,8 +250,10 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
     delete r.hesite;
   }
 
-  // 2. Le cœur de la ville : la page d'entrée, en tête des éléments.
-  let entree = recs.find((r) => r.kind === 'entry') || null;
+  // 2. Le cœur de la ville : la page d'entrée, en tête des éléments. Un serveur ou un script peut y tenir
+  //    lieu de page : il prend la place (couche « interface », genre « entry ») et `role` garde ce qu'il
+  //    est vraiment, pour ses traits, ses liens HTTP (liens.js) et sa fiche. Une page n'a pas de `role`.
+  let entree = recs.find((r) => r.coeur) || null;
   if (!entree) {
     let cle = Infinity;
     for (const r of recs) {
@@ -257,7 +263,12 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
       if (c < cle) { entree = r; cle = c; }
     }
   }
-  if (entree) { entree.layer = 'interface'; entree.kind = 'entry'; recs.splice(recs.indexOf(entree), 1); recs.unshift(entree); }
+  for (const r of recs) if (r.coeur && r !== entree) r.kind = 'entry';
+  if (entree) {
+    if (entree.layer !== 'interface') entree.role = { layer: entree.layer, kind: entree.kind };
+    entree.layer = 'interface'; entree.kind = 'entry';
+    recs.splice(recs.indexOf(entree), 1); recs.unshift(entree);
+  }
 
   // 3. Tables déclarées en SQL ou par un ORM, ou citées assez pour exister.
   const django = new Map();
@@ -305,7 +316,7 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   gardees.forEach((t, i) => { t.n = recs.length + i; });
   const arrondi = (x) => Math.round(x * 100) / 100;
   const nomDe = (c) => c.slice(c.lastIndexOf('/') + 1);
-  const elements = recs.map((r) => ({ id: 'e' + r.n, name: nomDe(r.chemin), path: r.chemin, layer: r.layer, module: r.module, kind: r.kind, lines: r.e.lignes || 0, complexity: arrondi(complexite(r)), features: traits(r) }));
+  const elements = recs.map((r) => ({ id: 'e' + r.n, name: nomDe(r.chemin), path: r.chemin, layer: r.layer, module: r.module, kind: r.kind, ...(r.role && { role: r.role }), lines: r.e.lignes || 0, complexity: arrondi(complexite(r)), features: traits(r) }));
   for (const t of gardees) elements.push({ id: 'e' + t.n, name: t.nom, path: t.fichier, layer: 'database', module: t.module, kind: 'table', lines: t.colonnes, complexity: Math.max(0.05, arrondi(Math.min(1, t.colonnes / 32))), features: { columns: t.colonnes, foreignKeys: new Set(t.fks.map((p) => p.join('>'))).size, rows: 0 } });
   const { liens } = construireLiens({ recs, tables: gardees, aliasTs: aliasTypescript(racine), paquets: lirePaquets(racine, recs.map((r) => r.chemin)), initsPy: fichiers.map((f) => f.chemin).filter((c) => /(^|\/)__init__\.py$/.test(c)) });
 

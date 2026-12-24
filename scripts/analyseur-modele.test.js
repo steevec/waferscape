@@ -463,6 +463,36 @@ test('Python « src/ » : les paquets sont reliés depuis tests et scripts, mono
 
 // ---- .waferscape.json -------------------------------------------------------------------------------
 
+// Un projet sans page : son serveur prend le cœur de la ville.
+const API = {
+  'package.json': '{"name":"api-demo","dependencies":{"express":"4.0.0"}}',
+  'server.js': "import express from 'express';\nconst app = express();\napp.get('/api/a', f);\napp.post('/api/b', f);\napp.get('/api/c', f);\n",
+  'web/appel.jsx': "export function Appel() { return <a onClick={() => fetch('/api/a')}>A</a>; }\n",
+};
+
+test('serveur au cœur faute de page : il garde son rôle, ses traits et ses liens HTTP', (t) => {
+  const m = analyser(projet(t, API)), coeur = m.elements[0];
+  assert.equal(coeur.path, 'server.js');
+  assert.deepEqual([coeur.layer, coeur.kind], ['interface', 'entry'], 'la place centrale ne change pas');
+  assert.deepEqual(coeur.role, { layer: 'server', kind: 'routes' });
+  assert.deepEqual(coeur.features, { routes: 3 });
+  assert.deepEqual(liensDe(m, 'web/appel.jsx'), ['http:server.js']);
+  assert.ok(m.elements.slice(1).every((e) => !('role' in e)), 'seul le cœur porte un rôle');
+  assert.equal(layoutRadial(m).core.id, coeur.id);
+});
+
+test('cœur désigné par une règle : le rôle deviné reste ; une vraie page n en porte pas', (t) => {
+  const page = { ...API, 'index.html': '<a href="/x">x</a><script src="web/appel.jsx"></script>' };
+  const m = analyser(projet(t, { ...page, '.waferscape.json': '{"rules":[{"path":"server.js","kind":"entry"}]}' }));
+  assert.equal(m.elements[0].path, 'server.js');
+  assert.deepEqual(m.elements[0].role, { layer: 'server', kind: 'routes' });
+  assert.deepEqual(m.elements[0].features, { routes: 3 });
+  const sans = analyser(projet(t, page)).elements[0];
+  assert.equal(sans.path, 'index.html');
+  assert.ok(!('role' in sans));
+  assert.equal(sans.features.scripts, 1);
+});
+
 test('.waferscape.json : exclusions et retouches de couche ou de genre', (t) => {
   const m = analyser(projet(t, { ...BOUTIQUE, '.waferscape.json': '{"exclude":["db/**","*.test.js"],"rules":[{"path":"src/api/server.js","module":"api"},{"path":"main.js","layer":"interface","kind":"page"}]}' }));
   assert.equal(element(m, 'db/schema.sql'), undefined, 'db/** exclu');

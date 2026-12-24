@@ -21,7 +21,7 @@ export function indexer(model) {
   const entrees = [];
   const ajouter = (e, batiment, dans) => {
     const nom = String(e.name || e.id || e.kind || ''), chemin = String(e.path || '');
-    entrees.push({ id: e.id, batiment, nom, chemin, genre: e.genre ?? e.kind, module: e.module ?? '', dans, nomN: normaliser(nom), cheminN: normaliser(chemin) });
+    entrees.push({ id: e.id, batiment, nom, chemin, genre: e.genre ?? e.role?.kind ?? e.kind, module: e.module ?? '', dans, nomN: normaliser(nom), cheminN: normaliser(chemin) });
   };
   for (const e of Array.isArray(model?.elements) ? model.elements : []) {
     if (!e || typeof e !== 'object') continue;

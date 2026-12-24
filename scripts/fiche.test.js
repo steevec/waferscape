@@ -56,6 +56,8 @@ test('les lignes de description suivent l’élément, table ou fichier', () => 
   assert.deepEqual(lignesDe({ kind: 'table', layer: 'database', module: 'catalog', lines: 12, complexity: 0.375 }), [['Couche', 'Base de données'], ['Genre', 'Table de base'], ['Module', 'catalog'], ['Colonnes', '12'], ['Complexité', '38 %']]);
   // Le cœur n'a pas de module ; un élément incomplet ne montre pas « undefined ».
   assert.deepEqual(lignesDe({ kind: 'entry', layer: 'interface', module: '*' }), [['Couche', 'Interface'], ['Genre', 'Interface (cœur)']]);
+  // Un serveur placé au cœur se lit comme un serveur, avec la mention de sa place.
+  assert.deepEqual(lignesDe({ kind: 'entry', layer: 'interface', role: { layer: 'server', kind: 'routes' }, module: 'app' }), [['Couche', 'Serveur'], ['Genre', 'Routes / API (au cœur de la ville)'], ['Module', 'app']]);
   // Un genre et une couche hors du modèle (projet réglé par .waferscape.json) se lisent tels quels.
   assert.deepEqual(lignesDe({ kind: 'shader', layer: 'gpu' }), [['Couche', 'gpu'], ['Genre', 'shader']]);
 });
