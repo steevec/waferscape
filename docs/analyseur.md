@@ -388,8 +388,9 @@ Le 16/12/2026, Node 24, sur un poste de bureau récent.
 | django | 2 782 | 22 | 2 000 | 2,1 s | 0,32 s |
 
 Côté visionneuse, dans un vrai Chrome sans fenêtre, carte graphique réelle :
-express et ses 154 bâtiments sont prêts en 3 à 4 secondes, kanboard et ses 1 857 en 43 secondes.
-Sans carte graphique (rendu logiciel), kanboard met 108 secondes.
+express et ses 154 bâtiments sont prêts en 3 à 4 secondes, kanboard et ses 1 857 en 43 secondes
+(environ 7 secondes depuis que les gros projets sont regroupés).
+Sans carte graphique (rendu logiciel), kanboard mettait 108 secondes avant ce regroupement.
 
 ## Limites connues
 
@@ -406,9 +407,9 @@ Sans carte graphique (rendu logiciel), kanboard met 108 secondes.
   de chemin.
 - **Les tables, par leur nom.** Vues, procédures stockées et déclencheurs ne sont pas suivis. Une
   requête écrite en clair dans une chaîne du programme n’est une table que si deux fichiers la nomment.
-- **La visionneuse au-delà de quelques centaines de bâtiments** : la ville met des dizaines de secondes à
-  se construire, et les noms de secteurs se chevauchent au-delà de quelques dizaines de modules.
-  Niveau de détail et sélection : feuille de route du README, étape 3.
+- **Un gros projet n’a pas un bâtiment par fichier.** Au-delà de 400 éléments, les fichiers voisins
+  partagent un bâtiment (300 au plus) et les plus petits modules partagent le secteur « autres modules »
+  (30 secteurs au plus). La recherche et la fiche du bâtiment mènent à chaque fichier.
 
 ## Se servir de l’analyseur dans un programme
 
@@ -425,7 +426,8 @@ Le modèle ne contient pas le champ `racine` : `bin/waferscape.js` l’ajoute à
 pour le bouton « Ouvrir dans VS Code ». Un hôte qui ne le transmet pas garde « Copier le chemin » seul.
 
 `analyser` lève `ErreurDossier` (dossier absent) ou `ErreurConfig` (`.waferscape.json` fautif), toutes
-deux avec un message en français.
+deux avec un message dans la langue du système (français ou anglais). Leur champ `messages` porte les deux
+versions, `en` et `fr`.
 Elle rend le modèle au format `waferscape/0`, celui que la visionneuse consomme :
 
 | Champ | Contenu |
@@ -438,7 +440,7 @@ Elle rend le modèle au format `waferscape/0`, celui que la visionneuse consomme
 | `links` | un lien par paire : `from`, `to`, `kind`, `refs` (références relevées dans le code pour la paire, dans les deux sens — une fonction appelée, une table citée, chaque nom qu’un import fait entrer : elles règlent la cadence des impulsions) |
 | `analysis` | `files`, `tables`, `links`, `limits` (facultatif : ce que la ville ne montre pas), `mostlyUnread` (facultatif, vrai quand le code d’un langage non lu dépasse le code lu : `limits` commence alors par lui), `empty` (facultatif : pourquoi la ville est vide), `cache` (`reused`, `read`), `ms` |
 
-Le pipeline tient en huit fichiers de `analyzer/` :
+Le pipeline tient en dix fichiers de `analyzer/` :
 
 | Fichier | Rôle |
 |---|---|
@@ -449,7 +451,10 @@ Le pipeline tient en huit fichiers de `analyzer/` :
 | `config.js` | lit et contrôle `.waferscape.json` |
 | `classer.js` | couche, genre et module de chaque fichier |
 | `model.js` | le modèle complet, tables comprises |
-| `liens.js` | les liens entre éléments et le plafond |
+| `paquets.js` | imports d’un paquet du dépôt à l’autre et imports `#…`, d’après les `package.json` |
+| `liens.js` | tous les liens entre éléments, sans plafond |
 | `analyze.js` | enchaîne le tout et tient le cache |
+
+Le plafond de liens dessinés (`maxLinks`) s’applique après le regroupement, dans `viewer/plafond.js`.
 
 `bin/waferscape.js` appelle `analyser` et sert le modèle sur `/api/model`. La première page reçoit le modèle construit au lancement, chaque rechargement relance l’analyse.
