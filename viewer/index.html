@@ -45,6 +45,7 @@
   #legende [data-liste="sans-lien"] i { box-sizing:border-box; height:8px; border:1px dashed #9aa4b0; box-shadow:none; }
   #legende .aide { margin:6px 0 0; color:#9aa4b0; line-height:1.45; }
   #legende details { margin-top:8px; }
+  #langages section { margin-top:4px; }
   /* Couches, du cœur vers le bord : une cible dont l'anneau de la couche est allumé. */
   #couches { margin-bottom:8px; }
   #couches section { margin-top:4px; }
@@ -323,6 +324,7 @@
   <summary>Legend</summary>
   <details id="couches" hidden><summary>From core to edge</summary><section></section></details>
   <section id="genres"></section>
+  <details id="langages" hidden><summary>Languages</summary><section></section></details>
   <details id="liens-impulsions"><summary>Links and pulses</summary><section id="symboles"></section></details>
 </details>
 <div id="info"></div>
@@ -337,6 +339,7 @@
   if (document.documentElement.lang === 'fr') {
     document.querySelector('#legende summary').textContent = 'Légende';
     document.querySelector('#couches summary').textContent = 'Du cœur vers le bord';
+    document.querySelector('#langages summary').textContent = 'Langues';
     document.querySelector('#liens-impulsions summary').textContent = 'Liens et impulsions';
     document.getElementById('ensemble').textContent = 'Vue d’ensemble';
     document.querySelector('#image span').textContent = 'Enregistrer l’image';

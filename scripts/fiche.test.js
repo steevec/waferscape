@@ -53,7 +53,7 @@ test('les liens sont triés par nom de l’autre bout, puis par genre', () => {
 
 test('les lignes de description suivent l’élément, table ou fichier', () => {
   const fichier = { id: 'e1', name: 'a.php', kind: 'routes', layer: 'server', module: 'catalog', lines: 120, complexity: 0.456 };
-  assert.deepEqual(lignesDe(fichier), [['Couche', 'Serveur'], ['Genre', 'Routes / API'], ['Module', 'catalog'], ['Lignes', '120'], ['Complexité', '46 %']]);
+  assert.deepEqual(lignesDe(fichier), [['Couche', 'Serveur'], ['Genre', 'Routes / API'], ['Langue', 'PHP'], ['Module', 'catalog'], ['Lignes', '120'], ['Complexité', '46 %']]);
   assert.deepEqual(lignesDe({ kind: 'table', layer: 'database', module: 'catalog', lines: 12, complexity: 0.375 }), [['Couche', 'Base de données'], ['Genre', 'Table de base'], ['Module', 'catalog'], ['Colonnes', '12'], ['Complexité', '38 %']]);
   // Le cœur n'a pas de module ; un élément incomplet ne montre pas « undefined ».
   assert.deepEqual(lignesDe({ kind: 'entry', layer: 'interface', module: '*' }), [['Couche', 'Interface'], ['Genre', 'Interface (cœur)']]);

@@ -1,7 +1,8 @@
 // Waferscape — les langages lus par un module à part.
 //
 // Ajouter un langage : écrire `langages/<nom>.js`, l'ajouter à la liste ci-dessous, puis retirer son nom
-// de NON_LUS (scan.js). Rien d'autre à toucher : ni le reste de l'analyseur, ni la visionneuse.
+// de NON_LUS (scan.js) et donner celui de ses extensions à la légende (viewer/langages.js, un test le rappelle).
+// Rien d'autre à toucher, ni dans l'analyseur, ni dans la visionneuse.
 //
 // Le contrat, un objet exporté par défaut :
 //   langue       code court, unique (« cs ») : langue du fichier dans l'analyse, et `lang` de son relevé

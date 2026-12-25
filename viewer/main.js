@@ -23,6 +23,7 @@ import { boucles } from './boucles.js';
 import { accorder, appliquer, memeFiltre, modifies, sansLien } from './filtre.js';
 import { sansTest } from './sans-test.js';
 import { prioritesDe } from './etiquettes.js';
+import { langagesDuProjet } from './langages.js';
 import { ecrireEtat, lireEtat, repereDe, titreOnglet, trouver } from './etat.js';
 import { buildCity, garderBus } from './city.js';
 import { cadrageDepart, cadrageProche, cadrageZone, couchesDe, dansZone } from './layout.js';
@@ -359,8 +360,21 @@ if (couches.length > 1) {
   });
   blocCouches.hidden = false;
 }
+// Les langues du projet, repliées : la lumière dit déjà le genre, la langue ne se lit qu'en texte et par l'éclairage.
+// Une seule langue n'a rien à raconter.
+const langages = langagesDuProjet(model), blocLangages = document.getElementById('langages');
+if (langages.size > 1) {
+  for (const [nom, n] of langages) {
+    const b = document.createElement('button'), libelle = document.createElement('span'), nombre = document.createElement('small');
+    b.type = 'button'; b.className = 'genre'; b.dataset.langue = nom; b.setAttribute('aria-pressed', 'false');
+    b.title = texte('Light up the files in this language.', 'Éclairer les fichiers de cette langue.') + (model.regroupement ? texte(' A grouped building lights up if it holds at least one.', ' Un bâtiment regroupé s’éclaire s’il en contient au moins un.') : '');
+    libelle.textContent = nom; nombre.textContent = n.toLocaleString(langue);
+    b.append(libelle, nombre); blocLangages.querySelector('section').append(b);
+  }
+  blocLangages.hidden = false;
+}
 // Le filtre que pose un bouton de la légende.
-const filtreDe = (b) => (b.dataset.couche ? { type: 'couche', valeur: b.dataset.couche } : b.dataset.genre ? { type: 'genre', valeur: b.dataset.genre } : { type: b.dataset.liste, valeur: null });
+const filtreDe = (b) => (b.dataset.langue ? { type: 'langue', valeur: b.dataset.langue } : b.dataset.couche ? { type: 'couche', valeur: b.dataset.couche } : b.dataset.genre ? { type: 'genre', valeur: b.dataset.genre } : { type: b.dataset.liste, valeur: null });
 const aideLegende = document.createElement('p'); aideLegende.className = 'aide';
 aideLegende.textContent = TACTILE
   ? texte('Tap a layer, a kind or a module name to isolate it, the eye to hide a kind. Drag to rotate, drag with two fingers to pan, pinch to zoom, tap a building for details.', 'Touche une couche, un genre ou un nom de module pour l’isoler, l’œil pour masquer un genre. Glisser : tourner ; glisser à deux doigts : déplacer ; pincer : zoomer ; toucher un bâtiment : sa fiche.')
@@ -1233,7 +1247,10 @@ function appliquerAdresse() {
     const f = { type: 'liens', valeur: designe(voulu.valeur) };
     if (f.valeur != null && model.links?.some(appliquer(model, f).garde)) filtrer(f);
   } else if (voulu && (voulu.type !== 'module' ? [...legende.querySelectorAll('.genre')].some((b) => memeFiltre(filtreDe(b), voulu))
-    : etiquettes.items.some(({ div }) => div.textContent === voulu.valeur))) filtrer(voulu);
+    : etiquettes.items.some(({ div }) => div.textContent === voulu.valeur))) {
+    filtrer(voulu);
+    if (voulu.type === 'langue') blocLangages.open = true; // le bouton à relâcher se voit
+  }
   // Une caméra hors de la scène (adresse retouchée, projet bien plus petit qu'avant) laisserait un écran vide.
   if (vue && Math.hypot(...vue.slice(3)) < radius * 2 && Math.hypot(...vue.slice(0, 3)) < controls.maxDistance + radius * 2) {
     camera.position.set(...vue.slice(0, 3)); controls.target.set(...vue.slice(3)); controls.update();

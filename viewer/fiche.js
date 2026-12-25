@@ -1,4 +1,5 @@
 import { retoursDe } from './boucles.js';
+import { langagesDe } from './langages.js';
 import { langue, texte, pourcentage } from './langue.js';
 
 // Ce que dit la fiche d'un élément sélectionné : noms affichés, lignes de description, liens.
@@ -42,6 +43,8 @@ export function lignesDe(e, nonTestes = null) {
   const couche = e.role?.layer || e.layer;
   if (couche) lignes.push([texte('Layer', 'Couche'), COUCHES[couche] || couche]);
   lignes.push([texte('Kind', 'Genre'), genreDe(e)]);
+  const langages = langagesDe(e);
+  if (langages.length) lignes.push([langages.length > 1 ? texte('Languages', 'Langues') : texte('Language', 'Langue'), langages.join(', ')]);
   // Le cœur (module « * ») est à tout le monde : la ligne ne le distinguerait de rien.
   if (e.module && e.module !== '*') lignes.push(['Module', e.module]);
   if (e.moduleOrigine) lignes.push([texte('Original module', 'Module d’origine'), e.moduleOrigine]);
