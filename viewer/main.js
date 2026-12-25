@@ -175,7 +175,7 @@ const OPERATIONS = {
   ecriture: { coul: '#ffb347', nom: texte('Write (INSERT, UPDATE, POST)', 'Écriture (INSERT, UPDATE, POST)'), v: 4.5, t: 0.24 },
   suppression: { coul: '#ff3d5a', nom: texte('Delete (DELETE)', 'Suppression (DELETE)'), v: 9, t: 0.2 },
   appel: { coul: '#8fb4ff', nom: texte('Method call', 'Appel de méthode'), v: 6, t: 0.17 },
-  rendu: { coul: '#41f0ff', nom: texte('Loading / rendering', 'Chargement / rendu'), v: 8, t: 0.15 },
+  rendu: { coul: '#a2e2ff', nom: texte('Loading / rendering', 'Chargement / rendu'), v: 8, t: 0.15 },
 };
 const PROFIL = { sql: [['lecture', 0.62], ['ecriture', 0.3], ['suppression', 0.08]], http: [['lecture', 0.55], ['ecriture', 0.38], ['suppression', 0.07]], call: [['appel', 0.85], ['lecture', 0.15]], import: [['rendu', 1]], include: [['rendu', 1]], fk: [['lecture', 0.8], ['suppression', 0.2]] };
 const PAR_BUS = 4, _alea = (() => { let s = 99; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
@@ -183,12 +183,10 @@ const tirer = (kind) => { const p = PROFIL[kind] || PROFIL.call; let x = _alea()
 const impulsions = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicNodeMaterial({ color: '#ffffff' }), flux.length * PAR_BUS);
 impulsions.material.mrtNode = toutEmis;
 const etat = [], _c = new THREE.Color(), _mat = new THREE.Matrix4(), _pt = new THREE.Vector3(), _q = new THREE.Quaternion(), _sc = new THREE.Vector3();
-// Activité entre 0 et 1 : 0 pour une seule référence, 1 pour le bus le plus chargé. Tous égaux (démo
-// sans `refs`, ou une référence partout) : activité moyenne partout.
-const refsMax = flux.reduce((m, f) => Math.max(m, f.refs), 1);
-const activiteDe = (refs) => (refsMax > 1 ? Math.log(refs) / Math.log(refsMax) : 0.5);
-flux.forEach((f) => { f.activite = activiteDe(f.refs); for (let k = 0; k < PAR_BUS; k++) etat.push({ f, phase: _alea(), op: tirer(f.kind) }); });
-const teindre = (n) => impulsions.setColorAt(n, _c.set(OPERATIONS[etat[n].op].coul).multiplyScalar(9));
+flux.forEach((f) => { for (let k = 0; k < PAR_BUS; k++) etat.push({ f, phase: _alea(), op: tirer(f.kind) }); });
+// Une impulsion suit l'éclat de son bus (eclat.js), et sa pleine lumière quand un filtre isole des liens.
+let pleinEclat = false;
+const teindre = (n) => impulsions.setColorAt(n, _c.set(OPERATIONS[etat[n].op].coul).multiplyScalar(9 * (pleinEclat ? 1 : etat[n].f.eclat)));
 etat.forEach((_, n) => teindre(n));
 impulsions.frustumCulled = false;
 scene.add(impulsions);
@@ -330,7 +328,7 @@ aideLegende.textContent = TACTILE
 genres.append(aideLegende);
 legende.open = innerWidth >= 1100 && innerHeight >= 640;
 document.getElementById('symboles').innerHTML = `<div style="margin-top:8px;font-weight:600">${texte('Links between modules (up to 8 bars)', 'Liens entre modules (8 barres max.)')}</div><div><i style="background:#39bcff"></i>${texte('Incoming', 'Entrants')}</div><div><i style="background:#ff9c34"></i>${texte('Outgoing', 'Sortants')}</div>`
-  + `<div style="margin-top:8px;font-weight:600">${texte('Pulses', 'Impulsions')}</div><div style="opacity:.8;max-width:240px">${texte('Frequency reflects code references, not runtime activity. Color indicates a typical operation for this link type.', 'Cadence : nombre de références relevées dans le code, pas une mesure d’exécution. Couleur : opération typique de ce genre de lien.')}</div>` + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
+  + `<div style="margin-top:8px;font-weight:600">${texte('Pulses', 'Impulsions')}</div><div style="opacity:.8;max-width:240px">${texte('Frequency reflects code references, not runtime activity. Color indicates a typical operation for this link type. Import links dim when they make up most of the project.', 'Cadence : nombre de références relevées dans le code, pas une mesure d’exécution. Couleur : opération typique de ce genre de lien. Les liens d’import baissent quand ils dominent le projet.')}</div>` + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
 
 // Survol : nom et genre de l'élément sous le curseur.
 // L'infobulle se place côté curseur + 14 px, passe de l'autre côté du curseur si elle sortirait
@@ -543,7 +541,10 @@ function eclairer() {
   if (busGardes) { scene.remove(busGardes); busGardes.traverse((o) => o.geometry?.dispose()); busGardes = null; }
   for (const f of flux) f.eteint = !!tri && !tri.garde(f.lien);
   bus.groupe.visible = !flux.some((f) => f.eteint);
-  if (!bus.groupe.visible) scene.add(busGardes = garderBus(bus, (f) => !f.eteint));
+  // Masquer un genre retire aussi des bus, mais laisse la ville entière : ceux qui restent gardent leur éclat.
+  const pleins = !!filtre && !bus.groupe.visible;
+  if (!bus.groupe.visible) scene.add(busGardes = garderBus(bus, (f) => !f.eteint, pleins));
+  if (pleinEclat !== pleins) { pleinEclat = pleins; etat.forEach((_, n) => teindre(n)); impulsions.instanceColor.needsUpdate = true; }
   genres.classList.toggle('filtre', filtre?.type === 'genre' || filtre?.type === 'sans-lien');
   marquerFiltre();
   noterEtat();

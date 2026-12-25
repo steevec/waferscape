@@ -7,6 +7,7 @@ import { Builder, buildCore, buildElement, substrate, seeded } from './kit.js';
 import { creerPoseur } from './annexes.js';
 import { boxUV, tubesAPlat } from './primitives.js';
 import { LINK_COLOR } from './materials.js';
+import { poserEclat } from './eclat.js';
 import { layoutRadial } from './layout.js';
 import { liensDessines } from './plafond.js';
 import { PLACES, RAYONS, placerNoms } from './etiquettes.js';
@@ -262,7 +263,7 @@ export function buildCity(model, M) {
     const coul = LINK_COLOR[l.kind] || '#ffffff', seg = Math.max(8, pts.length * 2);
     flux.push({ lien: l, curve: haut, rail: curve, seg, coul, len: haut.getLength(), kind: l.kind, refs: l.refs > 0 ? l.refs : 1 });
   }
-  const bus = tracerBus(M, flux);
+  const bus = tracerBus(M, poserEclat(flux));
   city.add(bus.groupe);
 
   // Noms des modules au bord du wafer (voir etiquettesModules).
@@ -278,24 +279,25 @@ const HAUT_FLUX = 0.16;
 // graphique passait de 22 à 53 ms par image, contre 24 ms en tubes allégés (mesuré le 23/12/2026).
 const BUS_PLEINS = 1000;
 
-// Dessine les bus de données de la ville, un maillage par matière et par couleur. Chaque maillage est suivi,
-// dans `morceaux`, de la place que chaque bus y occupe : fondus, ils ne s'éteignent pas un à un.
+// Dessine les bus de données de la ville, un maillage par matière, par couleur et par éclat (eclat.js). Chaque
+// maillage est suivi, dans `morceaux`, de la place que chaque bus y occupe : fondus, ils ne s'éteignent pas un à un.
 function tracerBus(M, flux) {
   const parCouleur = new Map(), groupe = new THREE.Group(), morceaux = [];
   const [pansRail, pansGorge] = flux.length > BUS_PLEINS ? [4, 3] : [8, 5];
   for (const f of flux) {
-    if (!parCouleur.has(f.coul)) parCouleur.set(f.coul, { b: new Builder(), liste: [] });
-    const c = parCouleur.get(f.coul);
+    const cle = f.coul + f.eclat;
+    if (!parCouleur.has(cle)) parCouleur.set(cle, { b: new Builder(), liste: [], tamisee: M.light(f.coul, 0.6 * f.eclat), pleine: M.light(f.coul, 0.6) });
+    const c = parCouleur.get(cle);
     // f.curve est f.rail relevée de HAUT_FLUX : les deux tubes partagent le même parcours.
     const tubes = tubesAPlat(f.rail, f.seg, [{ rayon: 0.2, pans: pansRail }, { rayon: 0.06, pans: pansGorge, dy: HAUT_FLUX }]);
     c.liste.push({ f, n: tubes.map((t) => t.index.count) });
-    c.b.add(M.ceramic(), tubes[0]).add(M.light(f.coul, 0.6), tubes[1]);
+    c.b.add(M.ceramic(), tubes[0]).add(c.tamisee, tubes[1]);
   }
-  for (const { b, liste } of parCouleur.values()) {
+  for (const { b, liste, tamisee, pleine } of parCouleur.values()) {
     b.build(null).children.slice().forEach((maillage, i) => {
       groupe.add(maillage);
       let debut = 0;
-      morceaux.push({ maillage, bus: liste.map(({ f, n }) => { const m = { f, debut, n: n[i] }; debut += n[i]; return m; }) });
+      morceaux.push({ maillage, vive: maillage.material === tamisee ? pleine : maillage.material, bus: liste.map(({ f, n }) => { const m = { f, debut, n: n[i] }; debut += n[i]; return m; }) });
     });
   }
   return { groupe, morceaux };
@@ -303,10 +305,11 @@ function tracerBus(M, flux) {
 
 // Les seuls bus que `garde(f)` retient, recopiés depuis les maillages de la ville. Recalculer leurs tubes
 // figeait l'écran 1,9 s au clic sur le plus gros module d'un projet de 2 391 éléments (mesuré le 23/12/2026).
+// `pleins` : des liens isolés reprennent leur pleine lumière (`vive`), plus rien ne les noie.
 // main.js libère ces géométries au filtre suivant : elles ne partagent donc rien avec celles de la ville.
-export function garderBus({ morceaux }, garde) {
+export function garderBus({ morceaux }, garde, pleins) {
   const groupe = new THREE.Group();
-  for (const { maillage, bus } of morceaux) {
+  for (const { maillage, vive, bus } of morceaux) {
     const gardes = bus.filter((m) => garde(m.f)), total = gardes.reduce((s, m) => s + m.n, 0);
     if (!total) continue;
     const geo = new THREE.BufferGeometry();
@@ -316,7 +319,7 @@ export function garderBus({ morceaux }, garde) {
       for (const { debut, n } of gardes) { copie.set(array.subarray(debut * itemSize, (debut + n) * itemSize), ou); ou += n * itemSize; }
       geo.setAttribute(nom, new THREE.BufferAttribute(copie, itemSize));
     }
-    const m = new THREE.Mesh(geo, maillage.material);
+    const m = new THREE.Mesh(geo, pleins ? vive : maillage.material);
     m.castShadow = maillage.castShadow; m.receiveShadow = maillage.receiveShadow;
     groupe.add(m);
   }

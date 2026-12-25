@@ -12,7 +12,8 @@ export const ACCENT = {
   class: '#4a78ff', functions: '#ffdca6', routes: '#ff6a35', test: '#46d8c0',
   model: '#ffc64a', table: '#ff951f',
 };
-export const LINK_COLOR = { include: '#ffcf8a', import: '#41d9ff', http: '#41d9ff', call: '#8fb4ff', sql: '#ffb347', fk: '#ffb347' };
+// L'import est bleu et non turquoise : il se confondait avec le genre « Tests » (25/12/2026).
+export const LINK_COLOR = { include: '#ffcf8a', import: '#4aa6ff', http: '#41d9ff', call: '#8fb4ff', sql: '#ffb347', fk: '#ffb347' };
 
 const CERAMIC = new THREE.Color('#f3f5f7');
 
