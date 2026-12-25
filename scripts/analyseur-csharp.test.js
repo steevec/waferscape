@@ -126,6 +126,24 @@ test('C# : un morceau de classe partielle mène au fichier de son nom, sans lien
   assert.equal(boucles(m).size, 0);
 });
 
+test('C# : employer un type est un lien différé ; en hériter, même par son nom entier, un lien fort', (t) => {
+  const natures = (arbre) => { const m = modele(t, arbre), nom = new Map(m.elements.map((e) => [e.id, e.name.replace(/\.cs$/, '')])); return m.links.map((l) => [nom.get(l.from) + ' > ' + nom.get(l.to), l.deferred ?? '-', l.back ?? '-'].join(' ')).sort(); };
+  assert.deepEqual(natures({ 'A.cs': 'class A { B b; }', 'B.cs': 'class B { void F(A a) { } }' }), ['A > B true deferred']);
+  assert.deepEqual(natures({ 'A.cs': 'class A { B b = new B(); }', 'B.cs': 'class B : A { }' }), ['A > B true load']);
+  assert.deepEqual(natures({
+    'Mere.cs': 'namespace Base; public class Mere<T> { }', 'IPose.cs': 'namespace Base; public interface IPose { }',
+    'Forme.cs': 'namespace Base; public class Forme { }', 'Autre.cs': 'namespace Base; public class Autre { }',
+    'Fille.cs': 'namespace Jeu; class Fille<T> : Base.Mere<Base.Forme>, Base.IPose where T : Base.Autre { Base.IPose p; }',
+    'Seule.cs': 'using Base; namespace Jeu; class Seule<T> where T : Forme, IPose { }',
+  }), ['Fille > Autre true -', 'Fille > Forme true -', 'Fille > IPose - -', 'Fille > Mere - -', 'Seule > Forme true -', 'Seule > IPose true -']);
+  const m = modele(t, { 'A.cs': 'class A { B b; }', 'B.cs': 'class B { C c; }', 'C.cs': 'class C : A { }' });
+  assert.deepEqual([boucles(m).size, boucles(m, true).size], [3, 0], 'la boucle reste visible, mais ne tient qu’à des types');
+});
+
+test('C# : une classe mère écrite avec son espace de noms classe toujours le fichier', () => {
+  assert.equal(genre('Accueil.cs', 'class Accueil : Microsoft.AspNetCore.Mvc.Controller { }'), 'server/routes');
+});
+
 test('C# : le morceau d’une classe partielle ne rejoint pas son homonyme d’un autre espace de noms', (t) => {
   assert.deepEqual(liens(modele(t, {
     'a/Carte.cs': 'namespace A; partial class Carte { }', 'a/Carte.Rendu.cs': 'namespace A; partial class Carte { }',

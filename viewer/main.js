@@ -328,10 +328,11 @@ function ajouterListe(type, ids, nom, aide) {
 ajouterListe('modifies', changes, texte('Modified', 'Modifiés'),
   texte('Files modified or added since the last commit, according to git when the page was loaded.', 'Fichiers modifiés ou ajoutés depuis le dernier commit, selon git au chargement de la page.'));
 // Le ton reste neutre : un import différé coupe la boucle au chargement, et tous les langages ne le disent pas (boucles.js).
-const AIDE_BOUCLE = texte('Often harmless when an import is made only when needed, or is of types alone: the card says so for JavaScript, TypeScript and Python.', 'Souvent sans conséquence quand un import n’est fait qu’au besoin, ou ne porte que des types : la fiche le dit pour JavaScript, TypeScript et Python.');
+// Aucun texte ne parle de chargement : C# n'en a pas entre fichiers.
+const AIDE_BOUCLE = texte('Often harmless when an import is made only when needed, or is of types alone: the card says so for JavaScript, TypeScript, Python and C#.', 'Souvent sans conséquence quand un import n’est fait qu’au besoin, ou ne porte que des types : la fiche le dit pour JavaScript, TypeScript, Python et C#.');
 ajouterListe('boucles', enBoucle, texte('In a loop', 'En boucle'),
   texte('Files that lead back to themselves through their imports: a imports b, which imports a. Lights them up with the links of their loop. ', 'Fichiers qui reviennent à eux-mêmes par leurs imports : a importe b, qui importe a. Les éclaire avec les liens de leur boucle. ') + AIDE_BOUCLE
-  + (auChargement.size === enBoucle.size ? '' : texte(` Still in a loop at load time: ${auChargement.size.toLocaleString(langue)}.`, ` Encore en boucle dès le chargement : ${auChargement.size.toLocaleString(langue)}.`)));
+  + (auChargement.size === enBoucle.size ? '' : texte(` Still in a loop without those: ${auChargement.size.toLocaleString(langue)}.`, ` Encore en boucle sans ceux-là : ${auChargement.size.toLocaleString(langue)}.`)));
 ajouterListe('sans-lien', isoles, texte('No link detected', 'Sans lien détecté'),
   texte('Files and tables with no detected link to another one. They may still be in use: a script run by hand, an entry page or a dynamic load leaves no link.', 'Fichiers et tables sans aucun lien détecté avec un autre. Ils peuvent servir quand même : un script lancé à la main, une page d’entrée ou un chargement dynamique ne laisse pas de lien.'));
 // Les anneaux de la ville, dans leur ordre : le petit dessin de chaque ligne montre où est la sienne. Une seule couche
@@ -721,8 +722,8 @@ function listeBoucle(e, parId, ouverts) {
   // Sans les imports différés, la boucle disparaît, se réduit, ou reste entière : rien à dire alors.
   const restants = auChargement.get(e.id)?.length ?? 0, combien = restants === 2 ? texte('one', 'l’un') : (restants - 1).toLocaleString(langue);
   const nuance = restants === total ? null : noeud('p', { className: 'aucun' }, restants
-    ? texte(`At load time, it still loops with ${combien} of them.`, `Dès le chargement, il boucle encore avec ${combien} d’entre eux.`)
-    : texte('At load time, this file is in no loop: this one goes through imports made only when needed, or of types alone.', 'Au chargement, ce fichier n’est dans aucune boucle : celle-ci passe par des imports faits au besoin, ou de simples types.'));
+    ? texte(`Without imports made only when needed, or of types alone, it still loops with ${combien} of them.`, `Sans les imports faits au besoin ou de simples types, il boucle encore avec ${combien} d’entre eux.`)
+    : texte('This loop only holds through imports made only when needed, or of types alone: without them, this file is in no loop.', 'Cette boucle ne tient qu’à des imports faits au besoin, ou de simples types : sans eux, ce fichier n’est dans aucune boucle.'));
   let liste = [ul, suite];
   if (total - 1 > LIENS_A_PLAT) {
     const d = noeud('details', { className: 'groupe', open: !!ouverts?.has('boucle') }, noeud('summary', noeud('b', texte('The others', 'Les autres')), noeud('span', n)), ul, suite);

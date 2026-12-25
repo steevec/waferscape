@@ -2,8 +2,9 @@
 // Sans DOM ni three.js : se calcule et se teste hors navigateur (scripts/boucles.test.js).
 //
 // Une boucle est un fait à regarder, pas une erreur : un import fait au besoin (import(), require dans une fonction) ou
-// de simples types la coupe au chargement. Le modèle le dit pour JavaScript, TypeScript et Python (champs `deferred` et
-// `back` des liens, analyzer/liens.js) ; ailleurs, tout import compte comme fait au chargement.
+// de simples types la coupe au chargement. Le modèle le dit pour JavaScript, TypeScript, Python et C# (champs `deferred`
+// et `back` des liens, analyzer/liens.js) ; ailleurs, tout import compte comme fait au chargement. En C#, où les fichiers
+// n'ont pas d'ordre de chargement, seul l'héritage compte comme tel.
 
 // Seuls ces liens font une dépendance entre fichiers : une requête HTTP ou SQL et une clé étrangère n'en sont pas.
 const DEPENDANCES = new Set(['import', 'include']);

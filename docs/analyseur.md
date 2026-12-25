@@ -352,6 +352,9 @@ vaut pour le dossier du fichier qui l’écrit. Deux fichiers possibles : pas de
 mène au fichier qui porte son nom (`Carte.cs` plutôt que `Carte.Rendu.cs`), et à aucun s’il n’existe pas.
 Chaque autre morceau (`Carte.Rendu.cs`) mène lui aussi à ce fichier. Le retour n’existe que si un type déclaré
 seulement dans le morceau est employé ailleurs : la boucle est alors possible.
+Les fichiers C# n’ont pas d’ordre de chargement : seuls l’héritage (classe mère ou interface) et les morceaux d’une
+classe `partial` font un lien fort. Tout autre emploi d’un type, contrainte `where` comprise, est `deferred`, comme un
+`import type` : la fiche dit alors si la boucle tient encore sans lui.
 
 **Razor** se lit avec C#, et cherche ses types de la même façon : `@inject`, `@model`, `@inherits`, `@using`, blocs
 `@code` et expressions `@…`. S’y ajoutent les composants posés dans les balises (`<Panier />`), les vues nommées
@@ -583,7 +586,7 @@ Elle rend le modèle au format `waferscape/0`, celui que la visionneuse consomme
 | `layers` | les couches présentes, de `interface` à `database` |
 | `modules` | les secteurs, du plus fourni au moins fourni |
 | `elements` | un bâtiment par fichier et par table : `id`, `name`, `path`, `layer`, `module`, `kind`, `lines`, `complexity`, `features`, `modified` (facultatif, vrai pour un fichier changé depuis le dernier commit) |
-| `links` | un lien par paire : `from`, `to`, `kind`, `refs` (références relevées dans le code pour la paire, dans les deux sens — une fonction appelée, une table citée, chaque nom qu’un import fait entrer : elles règlent la cadence des impulsions). Facultatifs, pour les imports et les inclusions : `deferred`, vrai quand aucun import de `from` vers `to` n’est exécuté au chargement (`import()`, `require` dans une fonction, `import type`, `import { type A }` sauf si le `tsconfig.json` le plus proche active `verbatimModuleSyntax`, qui charge alors le fichier ; une option héritée d’un paquet npm n’est pas vue ; import Python dans une fonction ou sous `TYPE_CHECKING` ; les autres langages ne sont pas distingués) ; `back`, présent quand `to` dépend aussi de `from`, `load` au chargement ou `deferred` ; `backKind`, la nature de ce retour quand ce n’est pas `kind` (`a` inclut `b`, qui importe une classe de `a`) |
+| `links` | un lien par paire : `from`, `to`, `kind`, `refs` (références relevées dans le code pour la paire, dans les deux sens — une fonction appelée, une table citée, chaque nom qu’un import fait entrer : elles règlent la cadence des impulsions). Facultatifs, pour les imports et les inclusions : `deferred`, vrai quand aucun import de `from` vers `to` n’est exécuté au chargement (`import()`, `require` dans une fonction, `import type`, `import { type A }` sauf si le `tsconfig.json` le plus proche active `verbatimModuleSyntax`, qui charge alors le fichier ; une option héritée d’un paquet npm n’est pas vue ; import Python dans une fonction ou sous `TYPE_CHECKING` ; en C# et Razor, type employé sans en hériter ; les autres langages ne sont pas distingués) ; `back`, présent quand `to` dépend aussi de `from`, `load` au chargement ou `deferred` ; `backKind`, la nature de ce retour quand ce n’est pas `kind` (`a` inclut `b`, qui importe une classe de `a`) |
 | `analysis` | `files`, `tables`, `links`, `limits` (facultatif : ce que la ville ne montre pas), `mostlyUnread` (facultatif, vrai quand le code d’un langage non lu dépasse le code lu : `limits` commence alors par lui), `empty` (facultatif : pourquoi la ville est vide), `cache` (`reused`, `read`), `fingerprint` (facultatif : empreinte du projet, voir plus bas), `ms` |
 
 Le pipeline tient dans `analyzer/` :

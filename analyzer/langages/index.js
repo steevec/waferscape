@@ -14,7 +14,7 @@
 //   classer({ nom, base, dossiers }, e)   { layer, kind } ; base et dossiers en minuscules pour les dossiers
 //   relier(recs, ajouter, { racine, tous })   les liens qui partent des fichiers de ce langage (`recs`) ;
 //                `tous` : ceux du projet entier, pour citer une autre langue (un script qui lance un .py).
-//                `ajouter(de, vers, nature, poids)` se charge des doublons. Un lien incertain ne s'ajoute pas
+//                `ajouter(de, vers, nature, poids, differe)` se charge des doublons (`differe` : voir `deferred`, liens.js). Un lien incertain ne s'ajoute pas
 //   contenants   (facultatif) dossiers propres à ce langage qui rangent sans nommer un module
 //   parType      (facultatif) ceux de `contenants` qui nomment quand même un secteur si « racine » avale la ville
 //   entrees      (facultatif) noms de fichiers qui font le cœur de la ville si aucune page ne le fait

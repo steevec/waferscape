@@ -10,8 +10,8 @@
 // une mesure d'exécution : un appel écrit une fois dans une boucle compte pour un.
 // Le sens (from → to) est celui de la nature retenue. Deux champs facultatifs, pour les imports et inclusions :
 // `deferred` (vrai) quand aucun de ceux de from vers to n'est exécuté au chargement (import(), require dans une
-// fonction, import de types, import Python dans une fonction ou sous TYPE_CHECKING ; les autres langages ne sont pas
-// distingués), et `back` quand to dépend aussi de from : 'load' au chargement, 'deferred' sinon. Sans `back`, deux
+// fonction, import de types, import Python dans une fonction ou sous TYPE_CHECKING ; en C#, type employé sans en hériter ;
+// les autres langages ne sont pas distingués), et `back` quand to dépend aussi de from : 'load' au chargement, 'deferred' sinon. Sans `back`, deux
 // fichiers qui s'importent l'un l'autre, un seul lien pour la paire, ne feraient pas une boucle (viewer/boucles.js).
 // `backKind` dit la nature du retour quand elle n'est pas `kind` : a inclut b, qui importe une classe de a.
 

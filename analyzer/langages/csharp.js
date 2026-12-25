@@ -6,6 +6,10 @@
 // un point (« Reglages.Volume »), puis cherché parmi les types que le fichier peut voir : son espace de
 // noms, ceux qui le contiennent et ceux de ses « using ». Pas de lien si le nom reste ambigu.
 //
+// Les fichiers C# n'ont pas d'ordre de chargement : deux classes qui se citent sont chose courante. Seuls l'héritage, une
+// interface comprise, et les morceaux d'une même classe font un lien fort ; le simple emploi d'un type est `deferred`
+// (liens.js), comme un « import type ». Sans cela, un projet Unity de 1 700 fichiers montrait une boucle de 407 (25/12/2026).
+//
 // Non suivis : méthodes d'extension, réflexion, membres venus de « using static », types imbriqués
 // (l'emploi de « Externe.Interne » mène à Externe), schéma d'Entity Framework, références posées dans
 // un éditeur (scènes et prefabs d'Unity, XAML).
@@ -114,6 +118,7 @@ const CHAINE = new RegExp(`(?<![${LETTRE}])[${DEBUT}][${LETTRE}]*(?:\\.[A-Za-z_]
 const ESPACE = new RegExp(`(?<![${LETTRE}.@])namespace\\s+(${NOM}(?:\\s*\\.\\s*${NOM})*)\\s*([;{])`, 'g');
 const TYPE = new RegExp(`(?<![${LETTRE}.@])(partial\\s+)?(?:class|struct|interface|enum|record(?:\\s+(?:class|struct))?)\\s+@?((?!where\\b|class\\b|struct\\b)${NOM})(?=\\s*(?:[<({:;]|where\\b))`, 'g');
 const DELEGUE = new RegExp(`(?<![${LETTRE}.@])delegate\\s+[^;{}()=]{1,200}?[\\s>\\]?](${NOM})\\s*(?:<[^<>(){};]{0,200}>\\s*)?\\(`, 'g');
+const UNE_CONTRAINTE = new RegExp(`\\bwhere\\s+[${LETTRE}]+\\s*:`);
 const USING = new RegExp(`(?<![${LETTRE}.@])(global\\s+)?using\\s+(static\\s+)?(?:(${NOM})\\s*=\\s*)?(?:global::)?(${NOM}(?:\\s*\\.\\s*${NOM})*)[^;(){}=]{0,300};`, 'g');
 const estLettre = new RegExp(`[${LETTRE}]`);
 const SUITE_TYPE = new RegExp(`\\??(?:\\s*\\[[\\s,]*\\])*\\??\\s*([${LETTRE}]*)`, 'y');
@@ -164,6 +169,16 @@ function plagesMeres(m, types, generique) {
     if (debut >= 0) plages.push([debut, fin + (r?.index ?? morceau.length)]);
   }
   return plages.sort((a, b) => a[0] - b[0]);
+}
+
+// Ce que ces plages contiennent de contraintes (« where T : Forme, IPose ») : des types employés, pas des classes mères.
+function plagesContraintes(m, meres) {
+  const plages = [];
+  for (const [debut, fin] of meres) {
+    const k = CONTRAINTE.test(m.slice(Math.max(0, debut - 80), debut + 1)) ? 0 : m.slice(debut, fin).search(UNE_CONTRAINTE);
+    if (k >= 0) plages.push([debut + k, fin]);
+  }
+  return plages;
 }
 
 // Espaces de noms du fichier et types qu'il déclare : { espaces, types: [{ nom, fin, partiel, espace }] },
@@ -226,6 +241,7 @@ function relever(m, t, chaines) {
 
   const generique = generiques(m), meres = plagesMeres(m, types, generique);
   const dansGenerique = dansPlages(generique.plages), dansMeres = dansPlages(meres), dansEntete = dansPlages(entetes);
+  const dansContrainte = dansPlages(plagesContraintes(m, meres));
   // surs : noms là où la grammaire attend un type ; possibles : noms devant un point, qui peuvent aussi
   // être un membre ; membres : ce que le fichier déclare lui-même sous un nom en majuscule.
   const surs = new Set(), possibles = new Set(), membres = new Set(), attributs = new Set(), bases = new Set();
@@ -257,7 +273,7 @@ function relever(m, t, chaines) {
       continue;
     }
     if (suivant && !PAS_UN_NOM.has(suivant) && !/^\d/.test(suivant)) { surs.add(nom); continue; }
-    if (enMere && !mot && (p === ':' || p === ',')) { surs.add(nom); bases.add(nom.slice(nom.lastIndexOf('.') + 1)); continue; }
+    if (enMere && !mot && (p === ':' || p === ',')) { surs.add(nom); if (!dansContrainte(i)) bases.add(nom); continue; }
     if (mot ? AVANT_TYPE.has(mot) : enGenerique && (p === '<' || p === ',' || p === '(')) { surs.add(nom); continue; }
     if (p === ':' && CONTRAINTE.test(m.slice(Math.max(0, a - 80), a + 1))) { surs.add(nom); continue; }
     if (p === '(') {
@@ -356,7 +372,7 @@ const CONTROLEURS = mots('Controller ControllerBase ODataController ApiControlle
 function classer({ nom, base, dossiers }, e) {
   if (e.tests || dossiers.some((d) => TESTS_DOSSIER.test(d)) || /[a-z\d]Tests\.cs$/.test(nom)) return { layer: 'server', kind: 'test' };
   if (e.razor) return classerRazor(base, dossiers, e);
-  const bases = e.bases || [], une = (ensemble) => bases.some((b) => ensemble.has(b));
+  const bases = (e.bases || []).map((b) => b.slice(b.lastIndexOf('.') + 1)), une = (ensemble) => bases.some((b) => ensemble.has(b));
   if (e.routes || une(CONTROLEURS)) return { layer: 'server', kind: 'routes' };
   let role = '';
   for (let i = dossiers.length - 1; i >= 0 && !role; i--) {
@@ -435,13 +451,13 @@ function relier(recs, ajouter, { racine, tous }) {
       }
       return '';
     };
-    const vus = new Set();
-    const lier = (cle) => { if (cle && !vus.has(cle)) { vus.add(cle); ajouter(r, cibles.get(cle), 'import'); } };
+    const vus = new Set(), herites = new Set((e.bases || []).map(designe));
+    const lier = (cle, fort = herites.has(cle)) => { if (cle && !vus.has(cle)) { vus.add(cle); ajouter(r, cibles.get(cle), 'import', 1, !fort); } };
     // Un morceau de classe partielle mène au fichier qui porte le nom de la classe, jamais l'inverse. Le code associé
     // d'un écran (X.razor.cs) est déjà relié par lui (relierEcrans) : un second lien, en retour, ferait une boucle.
     for (const [espace, nom] of e.declare || []) {
       const cle = espace ? espace + '.' + nom : nom, porteur = cibles.get(cle);
-      if (porteur && porteur !== r && r.chemin.toLowerCase() !== (porteur.chemin + '.cs').toLowerCase()) lier(cle);
+      if (porteur && porteur !== r && r.chemin.toLowerCase() !== (porteur.chemin + '.cs').toLowerCase()) lier(cle, true);
     }
     for (const n of e.emploie || []) lier(designe(n));
     // [Exemple] désigne ExempleAttribute, à défaut Exemple.
