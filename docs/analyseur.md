@@ -295,7 +295,7 @@ Sept natures :
 | `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un type C# employé, un morceau de classe `partial`, un composant Blazor posé dans une balise ; un `import`, `export` ou `part` de Dart ; un `@import`, `@use` ou `@forward` d’une feuille de style |
 | `http` | une adresse demandée par un écran (un lien, un `fetch`, une adresse en clair) qui mène à une route déclarée ou à un fichier servi |
 | `call` | une fonction PHP définie dans le projet et appelée ailleurs ; un fichier du projet lancé par un script Shell |
-| `path` | un fichier du projet désigné en JS/TS ou en Python par un chemin écrit en clair depuis le dossier du script : page servie, script lancé, fichier relu par un test |
+| `path` | un fichier du projet désigné en JS/TS ou en Python par un chemin écrit en clair, depuis le dossier du script ou, en JS/TS, depuis la racine du projet : page servie, script lancé, fichier relu par un test |
 | `sql` | un fichier qui cite une table dessinée |
 | `fk` | une clé étrangère entre deux tables dessinées |
 
@@ -311,8 +311,15 @@ racines web (`public/`, `static/`, `www/`, `web/`, `webroot/`, `htdocs/`, `asset
 
 Le lien `path` suit `path.join(__dirname, 'a', 'b.html')` (ou `path.resolve`, ou `import.meta.dirname`),
 `__dirname + '/a.py'` et `new URL('./a.js', import.meta.url)`. Le chemin doit nommer le fichier entier, extension
-comprise : un dossier, un morceau variable ou une constante intermédiaire (`path.join(RACINE, 'a.js')`) ne donnent
-aucun lien. Ce n’est pas un import : il n’entre jamais dans une boucle, même écrit dans un `require(…)`.
+comprise : un dossier ou un morceau variable ne donnent aucun lien. Ce n’est pas un import : il n’entre jamais dans une boucle, même écrit dans un `require(…)`.
+
+Il suit aussi un chemin écrit depuis la racine du projet : une chaîne entière (`['node', 'src/x/traiter.js']`), ou
+des morceaux joints à une base inconnue (`path.join(RACINE, 'src', 'x.js')`). La chaîne doit porter au moins un dossier
+et désigner exactement un fichier analysé, casse comprise ; `path.join(RACINE, 'a.js')`, trop vague, ne donne aucun lien.
+Rien n’est relié ainsi depuis un test, qui relit souvent un source sans en dépendre, ni depuis un fichier de réglage
+(`*.config.js`), qui énumère des fichiers.
+
+`importScripts('x.js')`, dans un worker, est un `import` relatif au fichier.
 
 En Python, il suit `os.path.join(os.path.dirname(__file__), 'a', 'b.sh')`, `Path(__file__).parent / 'a/b.html'`,
 `.parents[1]`, `.joinpath(…)`, `.with_name('x.py')` et `.with_suffix('.sql')`, où qu’ils soient écrits

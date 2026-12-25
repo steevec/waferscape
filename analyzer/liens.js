@@ -15,6 +15,7 @@
 // fichiers qui s'importent l'un l'autre, un seul lien pour la paire, ne feraient pas une boucle (viewer/boucles.js).
 // `backKind` dit la nature du retour quand elle n'est pas `kind` : a inclut b, qui importe une classe de a.
 
+import { CONFIG_JS } from './classer.js';
 import { ciblesDePaquet } from './paquets.js';
 import { LANGAGES } from './langages/index.js';
 import { NATURES } from '../viewer/plafond.js';
@@ -359,6 +360,9 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
       // Un fichier désigné par son chemin (page servie, script lancé, code relu par un test) : le chemin exact, sans
       // extension devinée. Ce n'est pas un import : ces liens restent hors des boucles (viewer/boucles.js).
       for (const s of e.designes || []) ajouter(r, designe(s, dossier), 'path');
+      // Un chemin écrit depuis la racine du projet. Un test qui relit un source ou un réglage qui liste des fichiers n'en
+      // dépendent pas : 298 des 424 paires relevées sur un gros projet venaient de ses tests (mesuré le 25/12/2026).
+      if (r.kind !== 'test' && !CONFIG_JS.test(r.chemin)) for (const s of e.depuisRacine || []) ajouter(r, parChemin.get(s), 'path');
     }
     // Les blocs <style> d'un composant .vue ou .svelte.
     for (const s of e.feuilles || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');

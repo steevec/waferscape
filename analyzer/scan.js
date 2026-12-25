@@ -191,9 +191,9 @@ function masquerPhp(t, chaines, html) {
 }
 
 // JS, TS et dérivés : chaînes d'une ligne non fermée, littéraux gabarit avec « ${ … } », expressions
-// régulières devinées d'après le signe qui les précède.
+// régulières devinées d'après le signe qui les précède. `positions` : [début, fin] des chaînes entre guillemets.
 function masquerJs(t, chaines) {
-  const M = new Masque(t), valeurs = chaines ? [] : null, gabarits = [], attente = [];
+  const M = new Masque(t), valeurs = chaines ? [] : null, positions = [], gabarits = [], attente = [];
   let prof = 0, dernier = '', i = 0, morceau = '';
   // `i` est après « ` » ou après le « } » d'un « ${ … } » : masque jusqu'à la fin du gabarit ou de l'interpolation.
   const gabarit = () => {
@@ -217,7 +217,7 @@ function masquerJs(t, chaines) {
     if (c === '/' && t[i + 1] === '*') { const f = t.indexOf('*/', i + 2); const fin = f < 0 ? t.length : f + 2; M.blanc(i, fin); i = fin; continue; }
     if (c === '\'' || c === '"') {
       const f = finChaine(t, i, c, true);
-      if (chaines) { M.blanc(i, f); valeurs.push(t.slice(i + 1, t[f - 1] === c ? f - 1 : f)); }
+      if (chaines) { M.blanc(i, f); positions.push([i, f]); valeurs.push(t.slice(i + 1, t[f - 1] === c ? f - 1 : f)); }
       i = f; dernier = c; continue;
     }
     if (c === '`') { if (chaines) { attente.push(morceau); morceau = ''; } i++; gabarit(); continue; }
@@ -244,7 +244,7 @@ function masquerJs(t, chaines) {
     if (c > ' ') dernier = c;
     i++;
   }
-  return { m: M.texte(), chaines: valeurs };
+  return { m: M.texte(), chaines: valeurs, positions };
 }
 
 // Python : « # » en commentaire, chaînes simples ou triples.
@@ -759,6 +759,10 @@ function typesUnParUn(instruction) {
   return noms.length > 0 && noms.every((s) => /^type\s+(?!as\s+[\w$]+$)[\w$]/.test(s));
 }
 
+const LITTERAL_JS = String.raw`(?:'[^'\\\n]*'|"[^"\\\n]*")`;
+const litterauxJs = (s) => s.match(new RegExp(LITTERAL_JS, 'g')).map((l) => l.slice(1, -1));
+const IMPORT_SCRIPTS = new RegExp(String.raw`(?<![\w$.]|\bfunction\s)(?:(?:self|globalThis)\.)?importScripts\s*\(\s*(${LITTERAL_JS}\s*(?:,\s*${LITTERAL_JS}\s*)*)(?:,\s*)?\)`, 'g');
+
 function releverImportsJs(code, m, e) {
   // `noms` : combien de noms chaque fichier importé fournit (« import { a, b } » en vaut 2, deux
   // instructions s'additionnent) ; il règle la cadence des impulsions du lien (analyzer/liens.js).
@@ -774,6 +778,16 @@ function releverImportsJs(code, m, e) {
     else if (!IMPORT_DE_TYPES.test(instruction)) statiques.add(spec);
     if (imports.has(spec)) noms[spec] = (noms[spec] || 1) + nomsImportes(instruction); else { imports.add(spec); const n = nomsImportes(instruction); if (n > 1) noms[spec] = n; }
   }
+  // « importScripts('x.js', 'y.js') » d'un worker : relatif au fichier, même sans « ./ ».
+  for (const r of code.matchAll(IMPORT_SCRIPTS)) {
+    if (m[r.index] !== code[r.index]) continue;
+    for (const s of litterauxJs(r[1])) {
+      const u = s.split(/[?#]/)[0];
+      if (!u || /^(?:[a-z][\w+.-]*:|\/\/)/i.test(u)) continue;
+      const spec = /^\.{0,2}\//.test(u) ? u : './' + u;
+      imports.add(spec); appels.push([r.index, spec, false]);
+    }
+  }
   const places = appels.filter(([, spec, differe]) => !differe && !statiques.has(spec));
   const dedans = dansFonctionJs(m, code, places.map(([position]) => position));
   for (const [position, spec] of places) if (!dedans.has(position)) statiques.add(spec);
@@ -787,8 +801,8 @@ function releverImportsJs(code, m, e) {
 
 // Fichiers désignés depuis le dossier du script par un chemin écrit en clair : « path.join(__dirname, 'a', 'b.html') »
 // (join ou resolve, import.meta.dirname compris), « __dirname + '/a.py' », « new URL('./a.js', import.meta.url) ».
-// Un morceau variable, et rien n'est relevé. Les constantes intermédiaires (« path.join(RACINE, … ) ») ne sont pas suivies.
-const ICI_JS = String.raw`(?<![\w$.])(?:__dirname|import\.meta\.dirname)`, LITTERAL_JS = String.raw`(?:'[^'\\\n]*'|"[^"\\\n]*")`;
+// Un morceau variable, et rien n'est relevé. Une constante intermédiaire (« path.join(RACINE, … ) ») : releverDepuisRacine.
+const ICI_JS = String.raw`(?<![\w$.])(?:__dirname|import\.meta\.dirname)`;
 const CHEMIN_JOINT = new RegExp(String.raw`(?<![\w$])(join|resolve)\s*\(\s*${ICI_JS}\s*((?:,\s*${LITTERAL_JS}\s*)+)(?:,\s*)?\)`, 'g');
 const CHEMIN_AJOUTE = new RegExp(String.raw`${ICI_JS}\s*\+\s*(${LITTERAL_JS})(?!\s*(?:\+|\.\s*\w))`, 'g');
 const CHEMIN_URL = new RegExp(String.raw`(?<![\w$.])new\s+URL\s*\(\s*(${LITTERAL_JS})\s*,\s*import\.meta\.url\s*(?:,\s*)?\)`, 'g');
@@ -798,7 +812,7 @@ function releverDesignes(code, m) {
   // Un appel cité dans une chaîne est visible dans `code`, masqué dans `m`.
   const reel = (r) => m[r.index] === code[r.index];
   for (const r of code.matchAll(CHEMIN_JOINT)) {
-    const morceaux = r[2].match(new RegExp(LITTERAL_JS, 'g')).map((s) => s.slice(1, -1));
+    const morceaux = litterauxJs(r[2]);
     // resolve('/x') repart de la racine du disque ; join('/x') reste sous le dossier.
     if (reel(r) && !(r[1] === 'resolve' && morceaux.some((s) => s.startsWith('/')))) designes.add(morceaux.join('/'));
   }
@@ -808,6 +822,38 @@ function releverDesignes(code, m) {
     if (reel(r) && u && !/^(?:[a-z][\w+.-]*:|\/)/i.test(u)) designes.add(u);
   }
   return designes;
+}
+
+// Fichiers peut-être désignés depuis la racine du projet : une chaîne entière (« ['node', 'src/x/traiter.js'] »), ou les
+// morceaux joints, au besoin à une base que l'analyseur ne connaît pas (« path.join(RACINE, 'src', 'x.js') »). Il faut au moins un
+// dossier et une extension ; liens.js ne garde que le chemin exact d'un fichier. Une chaîne ajoutée à une autre, l'argument
+// d'un join, resolve, URL ou importScripts, et un import ne sont pas lus comme une chaîne entière.
+const DEPUIS_RACINE = /^(?!\.\/[^/]*$)(?:[^\s\\/:*?"'<>|#{}]+\/)+[^\s\\/:*?"'<>|#{}]+\.\w{1,10}$/;
+const BASE_INCONNUE = new RegExp(String.raw`(?<![\w$])(?:join|resolve)\s*\(\s*(?:(?!__dirname\b|import\.meta\b)(?:process\.cwd\(\s*\)|[A-Za-z_$][\w$.]*)\s*,\s*)?(${LITTERAL_JS}\s*(?:,\s*${LITTERAL_JS}\s*)*)(?:,\s*)?\)`, 'g');
+const APPEL_A_BASE = /(?<![\w$])(?:join|resolve|URL|importScripts)\s*\(/g;
+
+function releverDepuisRacine(code, m, positions, parentheseFermante, imports) {
+  const trouves = new Set();
+  const relever = (s) => { if (DEPUIS_RACINE.test(s) && !/(?:^|\/)\.\.\//.test(s)) trouves.add(s.replace(/^\.\//, '')); };
+  for (const r of code.matchAll(BASE_INCONNUE)) {
+    const morceaux = litterauxJs(r[1]);
+    if (m[r.index] === code[r.index] && !morceaux.some((s) => s.startsWith('/'))) relever(morceaux.join('/'));
+  }
+  const plages = [];
+  for (const r of m.matchAll(APPEL_A_BASE)) {
+    const o = r.index + r[0].length - 1, f = parentheseFermante(o);
+    if (f >= 0) plages.push([o, f]);
+  }
+  const dansAppel = dansPlages(plages);
+  for (const [de, a] of positions) {
+    const s = code.slice(de + 1, a - 1);
+    if (dansAppel(de) || !DEPUIS_RACINE.test(s) || imports.has(s)) continue;
+    let i = de - 1, j = a;
+    while (i >= 0 && /\s/.test(code[i])) i--;
+    while (j < code.length && /\s/.test(code[j])) j++;
+    if (code[i] !== '+' && code[j] !== '+' && code[j] !== '.') relever(s);
+  }
+  return trouves;
 }
 
 function extraireJs(texte) {
@@ -860,6 +906,8 @@ function extraireJs(texte) {
   releverImportsJs(code, m, e);
   const designes = releverDesignes(code, m);
   if (designes.size) e.designes = [...designes];
+  const depuisRacine = releverDepuisRacine(code, m, a.positions, parentheseFermante, new Set(e.imports));
+  if (depuisRacine.size) e.depuisRacine = [...depuisRacine];
   const chemins = new Set();
   for (const r of code.matchAll(ROUTES_JS)) {
     const fin = r.index + r[0].length;

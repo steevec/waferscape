@@ -14,6 +14,7 @@
 - An allow-list `.gitignore` (`*`, then `!src/`) is now respected at the root of a repository, instead of being skipped entirely.
 - Routes declared verb first (`router.add('GET', '/x', …)`, whatever the method is called), Fastify's `.route({ method, url })` and hand-written servers (`pathname === '/x'` next to `createServer`) are recognized, so the pages that call them are linked to them. `fetch('/status')` and `fetch('./api/x')` now find their route too.
 - An outgoing Node call (`http.get({ host, path: '/x' })`) is no longer taken for a route, and a page is no longer linked to a test that mocks its server.
+- A JS/TS file is linked to the file it names by a path written from the project root: `['node', 'src/jobs/run.js']`, `path.join(ROOT, 'src', 'x.js')`. Tests and `*.config.js` files are left out. `importScripts('x.js')` in a worker is read as an import.
 - A Python file is linked to the file it names by its path: `os.path.join(HERE, "x.sh")`, `Path(__file__).parent / "x.html"`, `.with_name("x.py")`, or an absolute path inside the project. A test that runs its script this way is no longer left as “no detected link”.
 - A JS/TS or PHP file with more functions than classes and methods combined is now drawn as “Functions”, as in Python: one small error class no longer turns it into a “Class”.
 - A `<script>` commented out in a `.vue` or `.svelte` file is no longer read as live code.

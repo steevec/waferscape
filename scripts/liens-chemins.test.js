@@ -36,6 +36,7 @@ test('coût linéaire sur un appel jamais fermé', () => {
   const debut = performance.now();
   extraire('js', 'join(__dirname' + ", 'a'".repeat(40000) + ' '.repeat(40000));
   extraire('js', "join(__dirname, 'a' ".repeat(20000));
+  for (const code of ["join(R, 'a' ".repeat(20000), "join('a'" + ", 'a'".repeat(40000), 'join(' + 'a.'.repeat(40000), "importScripts('a', ".repeat(20000), "'" + 'a/'.repeat(80000) + "'", "f('a/" + '.a'.repeat(80000) + "')", "'a/b.js'" + ' '.repeat(80000)]) extraire('js', code);
   assert.ok(performance.now() - debut < 4000);
 });
 
@@ -59,6 +60,52 @@ test('les liens « path » : fichier exact seulement, l’import l’emporte, au
       'src/lib/a.js import src/lib/b.js', 'src/lib/c.js path src/lib/d.js', 'src/serveur.js path outils/x.py', 'src/serveur.js path src/ui/page.html',
     ]);
     assert.equal(boucles(m).size, 0);
+  } finally { fs.rmSync(racine, { recursive: true, force: true }); }
+});
+
+const depuisRacine = (code) => (extraire('js', code).depuisRacine || []).join(' ');
+
+test('un chemin écrit depuis la racine : les formes suivies', () => {
+  for (const [code, attendu] of [
+    ["const cmd = (a) => ['node', 'src/x/traiter.js', a];", 'src/x/traiter.js'], ['run([python(), "scripts/a.py"]);', 'scripts/a.py'], ["fork('./src/a.js');", 'src/a.js'],
+    ["path.join(RACINE, 'src', 'server', 'a.js');", 'src/server/a.js'], ["require(path.join(RACINE, 'src/a.js'));", 'src/a.js'], ["path.resolve(process.cwd(), 'src/a.js');", 'src/a.js'],
+    ["path.join(cfg.racine,\n  'src',\n  'a.js',\n);", 'src/a.js'], ["path.resolve('src/a.js'); path.join('src', 'b.js');", 'src/a.js src/b.js'],
+  ]) assert.equal(depuisRacine(code), attendu, code);
+});
+
+test('un chemin écrit depuis la racine : ce qui n’est pas relevé', () => {
+  for (const code of [
+    "f('a.js');", "f('./a.js');", "f('/src/a.js');", "f('../src/a.js');", "f('src/../a.js');", "f('src/a');", "f('node src/a.js');", "f('https://a.b/c.js');", "f('src/*.js');",
+    "f('src/a.js' + nom);", "f(nom + 'src/a.js');", "f('src/a.js'.length);", "f(`src/${nom}/a.js`);", "// f('src/a.js')", "f(\"voir 'src/a.js'\");",
+    "path.join(__dirname, 'src/a.js');", "path.join(RACINE, nom, 'src/a.js');", "path.join(RACINE, 'src/a.js', nom);", "path.join(RACINE, 'a.js');", "path.join(RACINE, '..', 'src/a.js');",
+    "path.resolve(RACINE, '/src/a.js');", "new URL('src/a.js', import.meta.url);", "import a from 'src/a.js';", "require('src/a.js');",
+  ]) assert.equal(depuisRacine(code), '', code);
+});
+
+test('importScripts : des imports relatifs au fichier', () => {
+  const imports = (code) => (extraire('js', code).imports || []).join(' ');
+  assert.equal(imports("importScripts('a.js', './b.js', '../c.js', '/d.js');"), './a.js ./b.js ../c.js /d.js');
+  assert.equal(imports("self.importScripts('a/b.js');"), './a/b.js');
+  assert.equal(depuisRacine("importScripts('a/b.js');"), '');
+  assert.deepEqual(extraire('js', "importScripts('a.js'); function f() { importScripts('b.js'); }").differes, ['./b.js']);
+  for (const code of ["importScripts(nom);", "importScripts('https://a.b/c.js');", "o.importScripts('a.js');", "// importScripts('a.js')", 'f("importScripts(\'a.js\')");']) assert.equal(imports(code), '', code);
+});
+
+test('les liens d’un chemin écrit depuis la racine : ni depuis un test, ni depuis un réglage', () => {
+  const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'waferscape-racine-'));
+  try {
+    const code = "export const cmd = ['node', 'src/x/traiter.js', 'src/x/absent.js', 'src/x/traiter'];\n";
+    const fichiers = {
+      'src/serveur.js': code, 'tests/serveur.test.js': code, 'eslint.config.js': code, 'src/x/traiter.js': 'export const a = 1;\n',
+      'ext/fond.js': "importScripts('page.js');\n", 'ext/page.js': 'const p = 1;\n', 'page.js': 'const q = 1;\n',
+    };
+    for (const [nom, texte] of Object.entries(fichiers)) {
+      fs.mkdirSync(path.dirname(path.join(racine, nom)), { recursive: true });
+      fs.writeFileSync(path.join(racine, nom), texte);
+    }
+    const m = analyser(racine, { cache: false }), noms = new Map(m.elements.map((e) => [e.id, e.path]));
+    assert.equal(m.elements.length, 7);
+    assert.deepEqual(m.links.map((l) => `${noms.get(l.from)} ${l.kind} ${noms.get(l.to)}`).sort(), ['ext/fond.js import ext/page.js', 'src/serveur.js path src/x/traiter.js']);
   } finally { fs.rmSync(racine, { recursive: true, force: true }); }
 });
 
