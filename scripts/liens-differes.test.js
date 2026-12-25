@@ -86,3 +86,15 @@ test('regroupé : le bus de deux bâtiments ne porte pas ces champs, les liens d
   assert.ok(!('deferred' in g.links[0]) && !('back' in g.links[0]));
   assert.deepEqual([g.origine.links[0].deferred, g.origine.links[0].back], [true, 'load']);
 });
+
+test('liens : le retour dit sa nature quand elle diffère', (t) => {
+  const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'waferscape-test-'));
+  t.after(() => fs.rmSync(racine, { recursive: true, force: true }));
+  const lus = (b) => {
+    fs.writeFileSync(path.join(racine, 'a.php'), "<?php\nrequire 'b.php';\nclass Alpha {}\n");
+    fs.writeFileSync(path.join(racine, 'b.php'), b);
+    return analyser(racine, { cache: false }).links.map((l) => [l.kind, l.back ?? '-', l.backKind ?? '-'].join(' '));
+  };
+  assert.deepEqual(lus("<?php\n$x = new Alpha();\n"), ['include load import']);
+  assert.deepEqual(lus("<?php\nrequire 'a.php';\n$x = new Alpha();\n"), ['include load -']);
+});

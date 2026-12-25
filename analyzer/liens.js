@@ -13,6 +13,7 @@
 // fonction, import de types, import Python dans une fonction ou sous TYPE_CHECKING ; les autres langages ne sont pas
 // distingués), et `back` quand to dépend aussi de from : 'load' au chargement, 'deferred' sinon. Sans `back`, deux
 // fichiers qui s'importent l'un l'autre, un seul lien pour la paire, ne feraient pas une boucle (viewer/boucles.js).
+// `backKind` dit la nature du retour quand elle n'est pas `kind` : a inclut b, qui importe une classe de a.
 
 import { ciblesDePaquet } from './paquets.js';
 import { LANGAGES } from './langages/index.js';
@@ -43,7 +44,7 @@ const dernier = (s) => s.slice(s.lastIndexOf('\\') + 1);
 
 // recs : fichiers classés, portant n (numéro d'élément), chemin, langue, couche (layer), module et relevé (e).
 // initsPy : chemins de tous les « __init__.py », vides compris (ceux-là ne sont pas dans recs).
-// tables : tables gardées, portant n, nom, fks. Rend { liens: [{ from, to, kind, refs, deferred?, back? }] }.
+// tables : tables gardées, portant n, nom, fks. Rend { liens: [{ from, to, kind, refs, deferred?, back?, backKind? }] }.
 export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier: new Map(), parNom: new Map() }, initsPy = [], racine = '' }) {
   const parChemin = new Map(), insensibles = new Map(), parBase = new Map(), parNom = new Map(), parFqn = new Map(), parDef = new Map(), parTable = new Map();
   for (const r of recs) {
@@ -300,8 +301,9 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
     if (!a || !b || a === b) return;
     const cle = a.n < b.n ? a.n + '-' + b.n : b.n + '-' + a.n;
     let l = paires.get(cle);
-    if (!l) paires.set(cle, l = { de: a, vers: b, kind, refs: poids, deps: new Map() });
+    if (!l) paires.set(cle, l = { de: a, vers: b, kind, refs: poids, deps: new Map(), incluent: new Set() });
     else { l.refs += poids; if (NATURES.indexOf(kind) < NATURES.indexOf(l.kind)) { l.kind = kind; l.de = a; l.vers = b; } }
+    if (kind === 'include') l.incluent.add(a);
     // Par sens : un seul import exécuté au chargement suffit pour que la dépendance le soit.
     if ((kind === 'import' || kind === 'include') && l.deps.get(a) !== 'load') l.deps.set(a, differe ? 'deferred' : 'load');
   };
@@ -361,5 +363,5 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
   // Tous les liens partent dans le modèle : le plafond ne porte que sur le dessin (viewer/plafond.js).
   const liens = [...paires.values()];
   liens.sort((a, b) => a.de.n - b.de.n || a.vers.n - b.vers.n);
-  return { liens: liens.map((l) => ({ from: 'e' + l.de.n, to: 'e' + l.vers.n, kind: l.kind, refs: l.refs, ...(l.deps.get(l.de) === 'deferred' && { deferred: true }), ...(l.deps.has(l.vers) && { back: l.deps.get(l.vers) }) })) };
+  return { liens: liens.map((l) => ({ from: 'e' + l.de.n, to: 'e' + l.vers.n, kind: l.kind, refs: l.refs, ...(l.deps.get(l.de) === 'deferred' && { deferred: true }), ...(l.deps.has(l.vers) && { back: l.deps.get(l.vers), ...(l.kind === 'include' && !l.incluent.has(l.vers) && { backKind: 'import' }) }) })) };
 }

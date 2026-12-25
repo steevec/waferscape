@@ -1,3 +1,4 @@
+import { retoursDe } from './boucles.js';
 import { langue, texte, pourcentage } from './langue.js';
 
 // Ce que dit la fiche d'un élément sélectionné : noms affichés, lignes de description, liens.
@@ -99,6 +100,7 @@ export function traitsDe(e) {
 // Liens qui concernent un élément, groupés par autre bout et par genre.
 //   sortants : [{ autre, kind, n }] — ce que l'élément fait aux autres (from === id)
 //   entrants : ce que les autres lui font (to === id)
+// Deux fichiers qui s'importent l'un l'autre n'ont qu'un lien : son retour (boucles.js, retoursDe) compte dans l'autre sens.
 // n compte les liens identiques entre les deux mêmes éléments. Un lien vers un élément que le
 // modèle ne contient plus est ignoré : sa fiche n'aurait rien à montrer.
 // Tri par nom de l'autre bout, puis par genre. Les deux tableaux sont neufs à chaque appel : la
@@ -116,6 +118,11 @@ export function liensDe(model, id) {
     const n = Number.isFinite(l.n) && l.n > 0 ? l.n : 1;
     if (l.from === id && presents.has(l.to)) ajouter('sortant', l.kind, l.to, n);
     if (l.to === id && presents.has(l.from)) ajouter('entrant', l.kind, l.from, n);
+    if (l.from === l.to) continue;
+    for (const [kind, r] of Object.entries(retoursDe(l))) {
+      if (l.to === id && presents.has(l.from)) ajouter('sortant', kind, l.from, r);
+      if (l.from === id && presents.has(l.to)) ajouter('entrant', kind, l.to, r);
+    }
   }
   const parId = new Map((model.elements || []).map((e) => [e.id, e]));
   const parNom = (a, b) => nomDe(parId.get(a.autre)).localeCompare(nomDe(parId.get(b.autre)), langue) || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0);

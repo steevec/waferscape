@@ -8,6 +8,10 @@
 // Seuls ces liens font une dépendance entre fichiers : une requête HTTP ou SQL et une clé étrangère n'en sont pas.
 const DEPENDANCES = new Set(['import', 'include']);
 
+// Ce qu'un lien dit aussi de `to` vers `from` : { nature: nombre }, vide le plus souvent. Un lien entre fichiers le tient
+// de `back` et `backKind` (analyzer/liens.js), un lien entre bâtiments regroupés de `retours` (regroupement.js).
+export const retoursDe = (l) => l.retours ?? (l.back && DEPENDANCES.has(l.kind) ? { [l.backKind ?? l.kind]: 1 } : {});
+
 // Rend une Map : id de fichier → les ids de sa boucle, lui compris, dans l'ordre du modèle (le même tableau pour tous
 // ses membres). Un fichier hors de toute boucle n'y est pas. « Boucle » : le plus grand groupe où chaque fichier
 // mène à tous les autres (composante fortement connexe) ; il peut réunir plusieurs cycles qui se touchent.

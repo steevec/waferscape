@@ -49,3 +49,7 @@ test('projet regroupé : ses fichiers, avec les chiffres de leur fiche', () => {
   for (const f of d.complexes) assert.equal(f.valeur, vueDe(groupe, f.id).element.complexity, f.nom);
   for (const f of d.longs) assert.equal(f.valeur, vueDe(groupe, f.id).element.lines, f.nom);
 });
+
+test('deux fichiers qui s’importent l’un l’autre s’utilisent tous les deux', () => {
+  assert.equal(departs({ elements: [el('a'), el('b')], links: [{ ...lien('a', 'b', 'import'), back: 'load' }] }).utilises.length, 2);
+});

@@ -1,3 +1,4 @@
+import { retoursDe } from './boucles.js';
 import { texte } from './langue.js';
 
 // Regroupement des gros projets : au-delà de SEUIL éléments, la visionneuse ne dessine plus un
@@ -217,11 +218,15 @@ export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, bati
     const deja = liens.get(cle);
     // `refs` (références relevées dans le code) s'additionne : il règle la cadence des impulsions du bus.
     const refs = l.refs > 0 ? l.refs : 1;
-    if (deja) { deja.n += l.n || 1; deja.refs += refs; } else {
-      // `deferred` et `back` décrivent deux fichiers, pas deux bâtiments : ils se lisent dans `origine`.
-      const { deferred: _, back: __, ...reste } = l;
-      liens.set(cle, { ...reste, from, to, n: l.n || 1, refs });
+    const lien = deja ?? { ...l, from, to, n: 0, refs: 0 };
+    lien.n += l.n || 1; lien.refs += refs;
+    if (!deja) {
+      // Ces champs décrivent deux fichiers, pas deux bâtiments : ils se lisent dans `origine`.
+      for (const champ of ['deferred', 'back', 'backKind', 'retours']) delete lien[champ];
+      liens.set(cle, lien);
     }
+    // Les retours se comptent pour la fiche du bâtiment, sans second bus : `refs` couvre déjà les deux sens.
+    for (const [kind, r] of Object.entries(retoursDe(l))) { lien.retours ??= {}; lien.retours[kind] = (lien.retours[kind] || 0) + r; }
   }
 
   // Une entrée qui n'est pas un élément reste dans la liste : la disposition la signale (layout.js).

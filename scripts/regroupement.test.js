@@ -220,3 +220,14 @@ test('sans plafond dans le modèle (la démo), tous les liens sont dessinés', (
   const m = generateDemo();
   assert.equal(liensDessines(m), m.links);
 });
+
+test('imports mutuels entre bâtiments : un seul bus, le retour compté dans la fiche', () => {
+  const elements = ['a1', 'a2', 'b1', 'b2'].map((id) => ({ id, name: id, kind: id[0] === 'a' ? 'class' : 'routes', module: 'm', layer: 'server' }));
+  const links = [{ from: 'a1', to: 'b1', kind: 'include', back: 'load', backKind: 'import' }, { from: 'a1', to: 'b2', kind: 'include', back: 'deferred' }, { from: 'a2', to: 'b2', kind: 'include' }, { from: 'a1', to: 'a2', kind: 'import', back: 'load' }];
+  const g = regrouper({ elements, links }, { seuil: 1, batimentsMax: 3 });
+  assert.equal(g.links.length, 1);
+  assert.deepEqual([g.links[0].n, g.links[0].retours], [3, { import: 1, include: 1 }]);
+  const lus = (sens) => liensDe(g, g.links[0].from)[sens].map((l) => l.kind + ':' + l.n);
+  assert.deepEqual([lus('sortants'), lus('entrants')], [['include:3'], ['import:1', 'include:1']]);
+  assert.deepEqual(vueDe(g, 'b1').liens.sortants.map((l) => l.autre + ':' + l.kind), ['a1:import']);
+});

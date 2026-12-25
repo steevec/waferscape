@@ -205,3 +205,15 @@ test('un bâtiment regroupé se range sous son propre dossier', () => {
   parId.set('e0', { id: 'e0', module: 'a', path: 'a/y', membres: [] });
   assert.deepEqual(resume(rangerLiens(liste, parId)), ['dossier', 'a/x 7 import', 'a/y 7 import']);
 });
+
+test('deux fichiers qui s’importent l’un l’autre : un seul lien, lu dans les deux sens', () => {
+  const m = { elements: ['a', 'b'].map((id) => ({ id, name: id })), links: [{ from: 'a', to: 'b', kind: 'import', back: 'load' }] };
+  const lus = (id) => { const { sortants, entrants } = liensDe(m, id); return [sortants, entrants].map((s) => s.map((g) => `${g.autre}:${g.kind}:${g.n}`).join()); };
+  assert.deepEqual([lus('a'), lus('b')], [['b:import:1', 'b:import:1'], ['a:import:1', 'a:import:1']]);
+  // a inclut b, qui importe une classe de a.
+  m.links = [{ from: 'a', to: 'b', kind: 'include', back: 'load', backKind: 'import' }];
+  assert.deepEqual([lus('a'), lus('b')], [['b:include:1', 'b:import:1'], ['a:import:1', 'a:include:1']]);
+  // Un bout disparu ne laisse pas de retour.
+  m.links = [{ from: 'a', to: 'fantome', kind: 'import', back: 'load' }];
+  assert.deepEqual(lus('a'), ['', '']);
+});
