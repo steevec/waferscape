@@ -101,6 +101,31 @@ test('un dossier en argument : il est analysé au démarrage et servi à la plac
   assert.equal(relu.analysis.cache.reused, 1, 'le script inchangé n\'est pas relu');
 });
 
+test('/api/empreinte : dit si le projet a bougé depuis le modèle servi, sans erreur quand il est illisible', { timeout: 60000 }, async (t) => {
+  const dossier = projet(t), port = await portLibre();
+  const serveur = await demarrer([dossier, '--port', String(port)]);
+  t.after(() => serveur.enfant.kill());
+  const lire = async (chemin) => (await fetch(`http://127.0.0.1:${port}${chemin}`)).json();
+  const { fingerprint } = (await lire('/api/model')).analysis;
+  assert.deepEqual(await lire('/api/empreinte'), { fingerprint });
+  fs.appendFileSync(path.join(dossier, 'app.js'), 'let suite;\n');
+  assert.notEqual((await lire('/api/empreinte')).fingerprint, fingerprint);
+  assert.equal((await lire('/api/empreinte')).fingerprint, (await lire('/api/model')).analysis.fingerprint, 'recharger remet la page à jour');
+  fs.writeFileSync(path.join(dossier, '.waferscape.json'), '{');
+  assert.deepEqual(await lire('/api/empreinte'), { fingerprint: null });
+  // Même garde que les autres adresses : un domaine tiers pointé sur la boucle locale est refusé.
+  const code = await new Promise((r) => http.get({ host: '127.0.0.1', port, path: '/api/empreinte', headers: { Host: 'ailleurs.example' } }, (res) => { res.resume(); r(res.statusCode); }));
+  assert.equal(code, 403);
+});
+
+test('/api/empreinte n existe pas pour la démonstration', { timeout: 60000 }, async (t) => {
+  const port = await portLibre();
+  const serveur = await demarrer(['--demo', '--port', String(port)]);
+  t.after(() => serveur.enfant.kill());
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/empreinte`)).status, 404);
+  assert.equal((await (await fetch(`http://127.0.0.1:${port}/api/model`)).json()).analysis?.fingerprint, undefined);
+});
+
 test('cache rangé ailleurs : relu au passage suivant, et rien n est écrit dans le projet', (t) => {
   const dossier = projet(t), cache = path.join(projet(t), 'ailleurs');
   assert.deepEqual(analyser(dossier, { cache }).analysis.cache, { reused: 0, read: 2 });

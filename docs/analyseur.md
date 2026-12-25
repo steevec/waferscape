@@ -27,7 +27,7 @@ Chaque limite atteinte ajoute une ligne sous le bilan (liens au-delà du plafond
 fichiers compressés, tables lues une seule fois…).
 
 Le projet est **analysé de nouveau à chaque chargement de page**.
-Un fichier modifié, ajout ou retiré apparaît dès que tu recharges.
+Un fichier modifié, ajouté ou retiré apparaît dès que tu recharges ; au retour sur la page, un bouton « Le code a changé · Actualiser » le propose.
 
 `npx waferscape <dossier>` lance la même analyse depuis le registre npm, sans cloner le dépôt.
 
@@ -557,7 +557,7 @@ Elle rend le modèle au format `waferscape/0`, celui que la visionneuse consomme
 | `modules` | les secteurs, du plus fourni au moins fourni |
 | `elements` | un bâtiment par fichier et par table : `id`, `name`, `path`, `layer`, `module`, `kind`, `lines`, `complexity`, `features`, `modified` (facultatif, vrai pour un fichier changé depuis le dernier commit) |
 | `links` | un lien par paire : `from`, `to`, `kind`, `refs` (références relevées dans le code pour la paire, dans les deux sens — une fonction appelée, une table citée, chaque nom qu’un import fait entrer : elles règlent la cadence des impulsions). Facultatifs, pour les imports et les inclusions : `deferred`, vrai quand aucun import de `from` vers `to` n’est exécuté au chargement (`import()`, `require` dans une fonction, `import type`, import Python dans une fonction ou sous `TYPE_CHECKING` ; les autres langages ne sont pas distingués) ; `back`, présent quand `to` dépend aussi de `from`, `load` au chargement ou `deferred` |
-| `analysis` | `files`, `tables`, `links`, `limits` (facultatif : ce que la ville ne montre pas), `mostlyUnread` (facultatif, vrai quand le code d’un langage non lu dépasse le code lu : `limits` commence alors par lui), `empty` (facultatif : pourquoi la ville est vide), `cache` (`reused`, `read`), `ms` |
+| `analysis` | `files`, `tables`, `links`, `limits` (facultatif : ce que la ville ne montre pas), `mostlyUnread` (facultatif, vrai quand le code d’un langage non lu dépasse le code lu : `limits` commence alors par lui), `empty` (facultatif : pourquoi la ville est vide), `cache` (`reused`, `read`), `fingerprint` (facultatif : empreinte du projet, voir plus bas), `ms` |
 
 Le pipeline tient dans `analyzer/` :
 
@@ -579,3 +579,7 @@ Le pipeline tient dans `analyzer/` :
 Le plafond de liens dessinés (`maxLinks`) s’applique après le regroupement, dans `viewer/plafond.js`.
 
 `bin/waferscape.js` appelle `analyser` et sert le modèle sur `/api/model`. La première page reçoit le modèle construit au lancement, chaque rechargement relance l’analyse.
+
+`empreinte(dossier)` (`analyze.js`) rend l’empreinte actuelle du projet sans lire le code : chemins, tailles et dates des fichiers retenus
+et des réglages, état git. `/api/empreinte` la sert (`{ "fingerprint": "…" }`, ou `null` si le projet est illisible) ; la page la compare à
+`analysis.fingerprint` quand on y revient. Un modèle sans `fingerprint` ne déclenche aucun contrôle.

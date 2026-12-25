@@ -18,7 +18,7 @@ import { generateDemo } from '../demo/generate-demo.js';
 import { createVeille, ecouter } from './ecoute.js';
 import { variants } from '../viewer/variants.js';
 import { modelPath, piecesDe } from './modeles.js';
-import { analyser, ErreurDossier } from '../analyzer/analyze.js';
+import { analyser, empreinte, ErreurDossier } from '../analyzer/analyze.js';
 import { langue, langueDe, texte } from '../viewer/langue.js';
 import { FORMAT, analysePour } from '../analyzer/model.js';
 import { ErreurConfig, nombre } from '../analyzer/config.js';
@@ -193,6 +193,15 @@ const server = http.createServer((req, res) => {
     // `racine` : dossier du projet, pour ouvrir un fichier dans l'éditeur (viewer/fiche.js, fichierDe). Ajoutée ici et
     // non par l'analyseur, qu'un autre hôte peut réutiliser : ce serveur-ci ne répond qu'à la boucle locale.
     return res.end(JSON.stringify({ ...m, analysis: analysePour(m.analysis, cible), models: piecesDe(m), ...(projet ? { racine: projet.dossier } : {}), ...(veille ? { arretSeul: true } : {}) }));
+  }
+  // La page y revient pour savoir si sa ville est périmée (viewer/changement.js). Projet devenu illisible : pas
+  // d'empreinte plutôt qu'une erreur, que le navigateur écrirait en console ; recharger la page dira la cause.
+  if (p === '/api/empreinte' && projet) {
+    let fingerprint = null;
+    try { fingerprint = empreinte(projet.dossier); }
+    catch (err) { if (!(err instanceof ErreurDossier || err instanceof ErreurConfig)) throw err; }
+    res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ fingerprint }));
   }
   if (p === '/api/flux' && veille) return veille.tenir(res);
   const variant = p.match(/^\/viewer\/models\/([a-z_]+)\.glb$/)?.[1];

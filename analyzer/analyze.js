@@ -18,6 +18,7 @@ import { construireModele } from './model.js';
 
 export class ErreurDossier extends ErreurLocalisee {}
 
+const REGLAGE = '.waferscape.json';
 const DOSSIER_CACHE = '.waferscape-cache';
 const FICHIER_CACHE = 'extraits.json';
 const LANGAGES = 'langages/';
@@ -55,17 +56,48 @@ function ecrireCache(dossier, fichier, contenu) {
   } catch { return false; }
 }
 
+// Ce que l'analyse et l'empreinte ont en commun : le réglage du projet et la liste de ses fichiers, sans les lire.
+function relever(dossier) {
+  const racine = path.resolve(dossier);
+  let estDossier = false;
+  try { estDossier = fs.statSync(racine).isDirectory(); } catch { /* n'existe pas */ }
+  if (!estDossier) throw new ErreurDossier(`“${dossier}” is not a folder.`, `« ${dossier} » n'est pas un dossier.`);
+  // Daté avant d'être lu : un réglage changé entre les deux donne une empreinte périmée, jamais l'inverse.
+  let reglage = null;
+  try { const { size, mtimeMs } = fs.statSync(path.join(racine, REGLAGE)); reglage = { chemin: REGLAGE, taille: size, mtimeMs }; } catch { /* pas de réglage */ }
+  const config = lireConfig(racine);
+  const { reglages, ...liste } = lister(racine, (c) => config.exclus.some((re) => correspond(c, re)), { gitignore: config.gitignore });
+  return { racine, config, ...liste, reglages: reglage ? [reglage, ...reglages] : reglages };
+}
+
+// Fichiers relevés que git dit changés depuis le dernier commit. Sans le .gitignore, lister() n'a pas interrogé
+// git : on tente la racine seule.
+function modifiesDe({ racine, config, fichiers, depots }) {
+  const modifies = modifiesSelonGit(racine, config.gitignore ? depots : ['']);
+  return new Set(modifies.size ? fichiers.map((f) => f.chemin).filter((c) => modifies.has(cle(c))) : []);
+}
+
+// Résume chemins, tailles, dates et état git de ce que la ville montre. Un fichier que git ignore, ou que
+// l'analyse n'utilise pas (un texte, une image), n'y entre pas.
+function empreinteDe({ fichiers, reglages }, modifies) {
+  const h = crypto.createHash('sha256');
+  for (const f of [...reglages, ...fichiers]) h.update(`${f.chemin}\0${f.taille}\0${f.mtimeMs}\0${modifies.has(f.chemin) ? 1 : 0}\n`);
+  return h.digest('hex').slice(0, 16);
+}
+
+// Empreinte actuelle du projet, à comparer à `analysis.fingerprint` d'un modèle : différente, la ville affichée
+// est périmée. Aucun fichier de code n'est lu, rien n'est écrit. Lève les mêmes erreurs qu'analyser().
+export function empreinte(dossier) {
+  const releve = relever(dossier);
+  return empreinteDe(releve, modifiesDe(releve));
+}
+
 // Analyse `dossier` (avec son .waferscape.json). Lève ErreurDossier ou ErreurConfig (config.js).
 // Options : cache (vrai) — relit et met à jour .waferscape-cache/extraits.json. Un chemin de dossier y range
 // le cache à la place : rien n'est alors écrit dans le projet analysé.
 export function analyser(dossier, { cache = true } = {}) {
   const t0 = performance.now();
-  const racine = path.resolve(dossier);
-  let estDossier = false;
-  try { estDossier = fs.statSync(racine).isDirectory(); } catch { /* n'existe pas */ }
-  if (!estDossier) throw new ErreurDossier(`“${dossier}” is not a folder.`, `« ${dossier} » n'est pas un dossier.`);
-  const config = lireConfig(racine);
-  const { fichiers, comptes, depots } = lister(racine, (c) => config.exclus.some((re) => correspond(c, re)), { gitignore: config.gitignore });
+  const releve = relever(dossier), { racine, config, fichiers, comptes } = releve;
 
   const fichierCache = path.join(typeof cache === 'string' ? path.resolve(cache) : path.join(racine, DOSSIER_CACHE), FICHIER_CACHE);
   const ancien = cache ? lireCache(fichierCache) : {};
@@ -87,10 +119,10 @@ export function analyser(dossier, { cache = true } = {}) {
     meta: { cache: { reused: reutilises, read: lus } },
     limites: { illisibles, cacheBloque },
   });
-  // Hors du cache : un commit change l'état d'un fichier sans toucher à sa taille ni à sa date. Sans le .gitignore,
-  // lister() n'a pas interrogé git : on tente la racine seule.
-  const modifies = modifiesSelonGit(racine, config.gitignore ? depots : ['']);
-  if (modifies.size) for (const e of modele.elements) if (e.kind !== 'table' && modifies.has(cle(e.path))) e.modified = true;
+  // Hors du cache : un commit change l'état d'un fichier sans toucher à sa taille ni à sa date.
+  const modifies = modifiesDe(releve);
+  if (modifies.size) for (const e of modele.elements) if (e.kind !== 'table' && modifies.has(e.path)) e.modified = true;
+  modele.analysis.fingerprint = empreinteDe(releve, modifies);
   modele.analysis.ms = Math.round(performance.now() - t0);   // lecture, construction du modèle et cache compris
   return modele;
 }

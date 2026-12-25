@@ -29,6 +29,7 @@ import { REPERES } from './silhouettes.js';
 import { loadParts } from './parts.js';
 import { profile } from './variants.js';
 import { fautDessiner } from './cadence.js';
+import { creerControle } from './changement.js';
 import { NOMS_MAX, TAILLE, assezPres, choisirNoms, nomCourt, nommerLots } from './noms.js';
 import { dessinerNoms, finesse, nomImage, signer } from './image.js';
 
@@ -1227,6 +1228,23 @@ controls.addEventListener('change', () => { redessiner(); dernierGeste = perform
 // attente mettrait l'état que l'on quitte dans l'entrée où l'on arrive.
 addEventListener('popstate', oublierAttente);
 addEventListener('hashchange', appliquerAdresse);
+
+// Au retour sur la page, un bouton dit que le code a changé ; la ville, elle, ne bouge pas toute seule. « focus »
+// en plus de « visibilitychange » : un éditeur posé à côté du navigateur ne cache pas l'onglet.
+const verifierCode = creerControle({
+  reference: model.analysis?.fingerprint,
+  demander: async () => { const r = await fetch('./api/empreinte' + location.search); return r.ok ? (await r.json()).fingerprint : null; },
+  signaler: () => {
+    const bouton = document.createElement('button');
+    bouton.type = 'button';
+    bouton.textContent = texte('The code has changed · Refresh', 'Le code a changé · Actualiser');
+    // L'adresse porte choix, filtre et vue : un geste tout juste fini y est écrit avant de partir.
+    bouton.addEventListener('click', () => { ecrireAdresse(); location.reload(); });
+    document.getElementById('changement').append(bouton);
+  },
+});
+addEventListener('focus', verifierCode);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) verifierCode(); });
 
 addEventListener('resize', () => {
   redessiner(); dernierGeste = performance.now();

@@ -49,6 +49,8 @@ const NON_LUS = new Map(Object.entries({
 const TIERS = new Set(['.git', '.hg', '.svn', 'node_modules', 'vendor', 'bower_components', 'third_party', 'third-party', 'thirdparty', '__pypackages__', '.venv', 'venv', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.svelte', '.angular', '.output', '.vercel', '.netlify', '.cache', '.parcel-cache', '.turbo', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.tox', '__pycache__', '.idea', '.vscode', '.waferscape-cache']);
 const OCTETS_MAX = 2 * 1024 * 1024;
 const FICHIERS_MAX = 50000;
+// Lus par l'analyse sans être dessinés : noms de paquets, alias d'importation, projets .NET.
+const REGLAGES = /^(?:package\.json|composer\.json|[jt]sconfig.*\.json|pubspec\.yaml|pyproject\.toml|.+\.csproj)$/i;
 
 // Parcourt `racine` et rend les fichiers de code, en chemin relatif à barres obliques, triés par
 // ordre d'octets (deux analyses du même projet donnent le même modèle). Liens symboliques et
@@ -56,9 +58,10 @@ const FICHIERS_MAX = 50000;
 // .gitignore écartent est compté mais pas rendu (option gitignore à faux : tout est rendu) ; un dossier
 // où git ne garde aucun fichier n'est pas ouvert, il compte pour un dans `comptes.dossiersGit`.
 // `depots` : les dépôts git rencontrés, en dossiers relatifs finis par une barre ('' pour la racine).
+// `reglages` : les fichiers de réglage gardés, avec taille et date ; ils servent à l'empreinte du projet (analyze.js).
 // `comptes.nonLus` : { langage: fichiers } du code que la ville aurait montré si son langage était lu.
 export function lister(racine, exclus = () => false, { gitignore = true } = {}) {
-  const fichiers = [], depots = [], comptes = { tiers: 0, exclus: 0, compres: 0, gros: 0, limite: 0, gitignore: 0, dossiersGit: 0, nonLus: {} };
+  const fichiers = [], reglages = [], depots = [], comptes = { tiers: 0, exclus: 0, compres: 0, gros: 0, limite: 0, gitignore: 0, dossiersGit: 0, nonLus: {} };
   // `garde` : null sans git, sinon { liste, dossiers, depuis } — les chemins du dépôt courant et les dossiers
   // qui les contiennent, relatifs à `depuis`.
   const depot = (absolu, rel) => { const liste = gardesParGit(absolu); if (liste) depots.push(rel); return liste && { liste, dossiers: dossiersDe(liste), depuis: rel.length }; };
@@ -79,6 +82,10 @@ export function lister(racine, exclus = () => false, { gitignore = true } = {}) 
         // Sous-module ou dépôt imbriqué que le dépôt courant n'ignore pas : ses propres règles valent.
         parcourir(chemin, relatif + '/', imbrique ? depot(chemin, relatif + '/') : garde);
       } else if (ent.isFile()) {
+        if (REGLAGES.test(nom) && !exclus(relatif) && estGarde(garde, relatif)) {
+          try { const { size, mtimeMs } = fs.statSync(path.join(absolu, nom)); reglages.push({ chemin: relatif, taille: size, mtimeMs }); } catch { /* disparu entre-temps */ }
+          continue;
+        }
         const point = nom.lastIndexOf('.'), extension = nom.slice(point + 1).toLowerCase(), langue = EXTENSIONS[extension];
         const nonLu = !langue && point > 0 && NON_LUS.get(extension);
         if (nonLu) {
@@ -99,7 +106,7 @@ export function lister(racine, exclus = () => false, { gitignore = true } = {}) 
     }
   };
   parcourir(racine, '', gitignore ? depot(racine, '') : null);
-  return { fichiers, comptes, depots };
+  return { fichiers, reglages, comptes, depots };
 }
 
 // ---- Outils propres à JavaScript --------------------------------------------------
