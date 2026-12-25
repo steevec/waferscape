@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accorder, appliquer, memeFiltre, sansLien } from '../viewer/filtre.js';
+import { accorder, appliquer, memeFiltre, modifies, sansLien } from '../viewer/filtre.js';
 import { regrouper } from '../viewer/regroupement.js';
 
 const el = (id, kind, module, layer = 'server') => ({ id, kind, module, layer });
@@ -97,4 +97,18 @@ test('genres masqués, projet regroupé : le bâtiment entier s’éteint, et re
     links: [{ from: 'a1', to: 'b', kind: 'call' }, { from: 'b', to: 'c', kind: 'call' }] }, { seuil: 1, batimentsMax: 3 });
   assert.deepEqual(vusSans(['test'], null, m), ['b,c', 'bc']);
   assert.deepEqual([...accorder(m, { type: 'liens', valeur: 'a1' }, new Set(['test']))], []);
+});
+
+test('modifiés : leurs seuls bâtiments, sans bus ni cœur ; regroupé, celui qui contient un fichier modifié', () => {
+  const filtre = { type: 'modifies', valeur: null }, touche = (e) => ({ ...e, modified: true });
+  assert.equal(modifies(model).size, 0);
+  assert.equal(modifies({}).size, 0);
+  const m = { ...model, elements: model.elements.map((e) => (e.id === 'b' ? touche(e) : e)) };
+  const f = appliquer(m, filtre);
+  assert.deepEqual(m.elements.filter(f.allume).map((e) => e.id), ['b']);
+  assert.equal(m.links.some(f.garde), false);
+  assert.deepEqual([...accorder(m, filtre, new Set(['routes', 'class']))], ['class'], 'un genre masqué qui cachait tout se réaffiche');
+  const g = regrouper({ elements: [el('a1', 'class', 'm'), touche(el('a2', 'class', 'm')), el('a3', 'class', 'm'), el('b1', 'routes', 'm'), el('b2', 'routes', 'm'), el('c', 'model', 'm')], links: [] }, { seuil: 1, batimentsMax: 3 });
+  assert.deepEqual([...modifies(g)], ['a2']);
+  assert.deepEqual(g.elements.filter(appliquer(g, filtre).allume).map((e) => e.membres?.map((x) => x.id).join() ?? e.id), ['a1,a2,a3']);
 });

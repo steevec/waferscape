@@ -11,6 +11,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { cle, modifiesSelonGit } from './git.js';
 import { lister, extraire } from './scan.js';
 import { lireConfig, correspond, ErreurLocalisee } from './config.js';
 import { construireModele } from './model.js';
@@ -64,7 +65,7 @@ export function analyser(dossier, { cache = true } = {}) {
   try { estDossier = fs.statSync(racine).isDirectory(); } catch { /* n'existe pas */ }
   if (!estDossier) throw new ErreurDossier(`“${dossier}” is not a folder.`, `« ${dossier} » n'est pas un dossier.`);
   const config = lireConfig(racine);
-  const { fichiers, comptes } = lister(racine, (c) => config.exclus.some((re) => correspond(c, re)), { gitignore: config.gitignore });
+  const { fichiers, comptes, depots } = lister(racine, (c) => config.exclus.some((re) => correspond(c, re)), { gitignore: config.gitignore });
 
   const fichierCache = path.join(typeof cache === 'string' ? path.resolve(cache) : path.join(racine, DOSSIER_CACHE), FICHIER_CACHE);
   const ancien = cache ? lireCache(fichierCache) : {};
@@ -86,6 +87,10 @@ export function analyser(dossier, { cache = true } = {}) {
     meta: { cache: { reused: reutilises, read: lus } },
     limites: { illisibles, cacheBloque },
   });
+  // Hors du cache : un commit change l'état d'un fichier sans toucher à sa taille ni à sa date. Sans le .gitignore,
+  // lister() n'a pas interrogé git : on tente la racine seule.
+  const modifies = modifiesSelonGit(racine, config.gitignore ? depots : ['']);
+  if (modifies.size) for (const e of modele.elements) if (e.kind !== 'table' && modifies.has(cle(e.path))) e.modified = true;
   modele.analysis.ms = Math.round(performance.now() - t0);   // lecture, construction du modèle et cache compris
   return modele;
 }

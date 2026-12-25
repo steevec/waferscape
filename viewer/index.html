@@ -35,8 +35,9 @@
   #legende .oeil:hover, #legende .oeil:focus-visible, #legende .reafficher:hover, #legende .reafficher:focus-visible { background:rgba(120,170,220,.16); }
   #legende .reafficher { position:absolute; right:12px; top:8px; padding:3px 8px; font:inherit; color:#ffb347; background:transparent; border:0; border-radius:6px; cursor:pointer; }
   #legende .reafficher[hidden] { display:none; }
-  #legende .sans-lien { width:calc(100% - 28px); }
-  #legende .sans-lien i { box-sizing:border-box; height:8px; border:1px dashed #9aa4b0; box-shadow:none; }
+  #legende .liste { width:calc(100% - 28px); }
+  #legende [data-liste="modifies"] i { box-sizing:border-box; height:8px; background:#e8edf2; box-shadow:none; }
+  #legende [data-liste="sans-lien"] i { box-sizing:border-box; height:8px; border:1px dashed #9aa4b0; box-shadow:none; }
   #legende .aide { margin:6px 0 0; color:#9aa4b0; line-height:1.45; }
   #legende details { margin-top:8px; }
   #legende i { flex:none; width:18px; height:4px; border-radius:2px; box-shadow:0 0 8px currentColor; }
@@ -168,7 +169,7 @@
     #legende summary, #limites summary, #chargement summary { min-width:40px; padding:12px 0; line-height:16px; }
     #legende details { margin-top:0; }
     #legende .oeil { width:40px; }
-    #legende .sans-lien { width:calc(100% - 42px); }
+    #legende .liste { width:calc(100% - 42px); }
     #legende .reafficher { top:4px; }
     #fiche .fermer { width:40px; margin:-8px -8px 0 0; font-size:22px; }
     #fiche .lien, #fiche .membre, #fiche .retour, #fiche .groupe summary { align-items:center; }

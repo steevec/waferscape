@@ -97,6 +97,16 @@ test('le contenu dit quels fichiers sont sans lien, et combien au-delà des fich
   assert.equal(membresDe(e).sansLien, 0);
 });
 
+test('un fichier modifié selon git le dit dans sa fiche et dans le contenu de son bâtiment', () => {
+  const e = { kind: 'class', module: 'app', membres: ['a', 'b', 'c'].map((id) => ({ id, lines: 10, module: 'app' })) };
+  const { liste, modifies } = membresDe(e, 2, null, new Set(['b']), new Set(['b', 'c']));
+  assert.deepEqual(liste.map((m) => m.detail), ['10 lignes', '10 lignes · sans lien · modifié']);
+  assert.equal(modifies, 2);
+  assert.equal(membresDe(e).modifies, 0);
+  assert.deepEqual(lignesDe({ kind: 'class', modified: true }).at(-1), ['Git', 'Modifié depuis le dernier commit']);
+  assert.ok(!lignesDe({ kind: 'class' }).some(([libelle]) => libelle === 'Git'));
+});
+
 test('la vue d’un fichier regroupé montre ses propres liens, celle du bâtiment ceux du groupe', () => {
   const el = (id, kind) => ({ id, name: id + '.js', path: `lib/${kind}/${id}.js`, layer: 'server', module: 'm', kind, lines: 10, complexity: 0.2, features: { functions: 2 } });
   const brut = { elements: [el('a', 'class'), el('b', 'class'), el('c', 'model'), el('d', 'model'), el('seul', 'routes')], links: [

@@ -93,6 +93,17 @@ Tout est parcouru, comme hors d’un dépôt, quand git est absent ou ne répond
 le dépôt qui contient le dossier ignore ce dossier en entier, ou quand la liste est vide.
 `"gitignore": false` dans `.waferscape.json` montre aussi ce que git écarte.
 
+### Les fichiers modifiés
+
+`git status` donne les fichiers modifiés, ajoutés ou non suivis depuis le dernier commit : leur élément
+porte `modified: true`, et la légende gagne une ligne « Modifiés ». Un fichier renommé compte sous son
+nouveau nom ; un fichier supprimé n’a pas de bâtiment ; une table n’est jamais marquée. Un sous-module ou un
+dépôt imbriqué répond pour ses propres fichiers (la racine seule est interrogée avec `"gitignore": false`).
+L’état est relu à chaque chargement de page, hors du cache, sans rien écrire dans le dépôt. Les filtres
+(`filter.<nom>.clean`, `.process`) que le `.git/config` du dépôt déclare lui-même ne sont pas lancés : le
+dossier analysé n’est pas forcément de confiance. Quand git est absent, échoue ou dépasse 10 secondes,
+rien n’est marqué.
+
 ## La place de chaque fichier
 
 Chaque fichier devient un bâtiment avec une **couche** (son anneau), un **genre** (sa forme) et un
@@ -533,7 +544,7 @@ Elle rend le modèle au format `waferscape/0`, celui que la visionneuse consomme
 | `project` | `name`, `root`, `key` (chemin absolu normalisé, qui identifie le projet auprès des autres Waferscape) |
 | `layers` | les couches présentes, de `interface` à `database` |
 | `modules` | les secteurs, du plus fourni au moins fourni |
-| `elements` | un bâtiment par fichier et par table : `id`, `name`, `path`, `layer`, `module`, `kind`, `lines`, `complexity`, `features` |
+| `elements` | un bâtiment par fichier et par table : `id`, `name`, `path`, `layer`, `module`, `kind`, `lines`, `complexity`, `features`, `modified` (facultatif, vrai pour un fichier changé depuis le dernier commit) |
 | `links` | un lien par paire : `from`, `to`, `kind`, `refs` (références relevées dans le code pour la paire, dans les deux sens — une fonction appelée, une table citée, chaque nom qu’un import fait entrer : elles règlent la cadence des impulsions) |
 | `analysis` | `files`, `tables`, `links`, `limits` (facultatif : ce que la ville ne montre pas), `mostlyUnread` (facultatif, vrai quand le code d’un langage non lu dépasse le code lu : `limits` commence alors par lui), `empty` (facultatif : pourquoi la ville est vide), `cache` (`reused`, `read`), `ms` |
 
@@ -544,7 +555,7 @@ Le pipeline tient dans `analyzer/` :
 | `scan.js` | parcourt le dossier, masque chaînes et commentaires, relève par motifs |
 | `texte.js` | outils de lecture partagés : masque, accolades, comptages |
 | `langages/` | un module par langage ajouté (`csharp.js`, `dart.js`, `shell.js`) ; `razor.js` prépare les écrans que `csharp.js` lit ; `index.js` dit comment en écrire un |
-| `git.js` | ce que le `.gitignore` du projet laisse voir |
+| `git.js` | ce que le `.gitignore` du projet laisse voir, et les fichiers changés depuis le dernier commit |
 | `sql.js` | tables créées, citées, clés étrangères |
 | `orm.js` | déclarations de tables et relations Laravel, Django et Prisma |
 | `config.js` | lit et contrôle `.waferscape.json` |

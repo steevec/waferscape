@@ -22,6 +22,9 @@ export function trouver(entrees, repere) {
   return entrees.find((e) => e.chemin === repere.chemin && (repere.nom == null || e.nom === repere.nom)) || null;
 }
 
+// Filtres qui n'ont pas de valeur : leur seule présence les pose.
+const SANS_VALEUR = ['sans-lien', 'modifies'];
+
 // etat : { choix: repère, filtre: { type, valeur } (valeur : un repère pour « liens »), camera: [x, y, z, cx, cy, cz] },
 // chaque partie pouvant être null ; masques : genres masqués. Rend le fragment sans « # », vide quand il n'y a rien à dire.
 export function ecrireEtat({ choix = null, filtre = null, masques = [], camera = null }) {
@@ -33,7 +36,7 @@ export function ecrireEtat({ choix = null, filtre = null, masques = [], camera =
   if (filtre?.type === 'liens') {
     p.set(filtre.valeur.groupe ? 'liens-groupe' : 'liens', filtre.valeur.chemin);
     if (filtre.valeur.nom != null) p.set('liens-nom', filtre.valeur.nom);
-  } else if (filtre) p.set(filtre.type, filtre.valeur ?? '1'); // « sans-lien » n'a pas de valeur
+  } else if (filtre) p.set(filtre.type, filtre.valeur ?? '1'); // ceux de SANS_VALEUR
   if (masques.length) p.set('masques', masques.join());
   if (camera) p.set('camera', camera.map((v) => Number(v.toFixed(2))).join());
   // « / » et « , » sont permis dans un fragment : l'adresse reste lisible.
@@ -49,11 +52,11 @@ export function titreOnglet(projet, batiment = null) {
 export function lireEtat(fragment) {
   const p = new URLSearchParams(String(fragment ?? '').replace(/^#/, ''));
   const repere = (cle, cleNom) => (p.has(cle) ? { chemin: p.get(cle), nom: p.get(cleNom), groupe: cle.endsWith('groupe') } : null);
-  const type = ['genre', 'module', 'liens', 'liens-groupe', 'sans-lien'].find((t) => p.has(t));
+  const type = ['genre', 'module', 'liens', 'liens-groupe', ...SANS_VALEUR].find((t) => p.has(t));
   const nombres = (p.get('camera') || '').split(',').map((v) => (v.trim() ? Number(v) : NaN));
   return {
     choix: repere('fichier', 'nom') || repere('groupe', 'nom'),
-    filtre: !type ? null : type.startsWith('liens') ? { type: 'liens', valeur: repere(type, 'liens-nom') } : { type, valeur: type === 'sans-lien' ? null : p.get(type) },
+    filtre: !type ? null : type.startsWith('liens') ? { type: 'liens', valeur: repere(type, 'liens-nom') } : { type, valeur: SANS_VALEUR.includes(type) ? null : p.get(type) },
     masques: [...new Set((p.get('masques') || '').split(',').filter(Boolean))],
     camera: nombres.length === 6 && nombres.every(Number.isFinite) ? nombres : null,
   };

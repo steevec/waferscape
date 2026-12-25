@@ -512,6 +512,60 @@ test('Parcours : dans un dépôt git, ce que le .gitignore écarte n’est pas r
   assert.throws(() => analyser(d), /« gitignore » doit être true ou false/);
 });
 
+const modifiesDe = (d) => analyser(d, { cache: false }).elements.filter((e) => e.modified).map((e) => e.path);
+const commiter = (d) => { git(d, 'add', '-A'); git(d, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'x'); };
+
+test('Git : modifié, ajouté, non suivi et renommé sont marqués ; supprimé, ignoré et intact ne le sont pas', (t) => {
+  const code = (n) => `export const v = ${n};\n`;
+  const d = projet({
+    '.gitignore': 'ignore.js\n', 'ignore.js': code(0), 'intact.js': code(1), 'supprime.js': code(2), 'ancien.js': code(3),
+    'src/été.js': code(4), 'src/intact.js': code(5), 'lib/a.js': code(6), 'lib/b.js': code(7), 'schema.sql': 'CREATE TABLE client (id INT);\n',
+  });
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  assert.deepEqual(modifiesDe(d), [], 'pas un dépôt');
+  git(path.join(d, 'lib'), 'init', '-q'); commiter(path.join(d, 'lib'));   // dépôt imbriqué : il répond pour lui-même
+  git(d, 'init', '-q'); commiter(d);
+  assert.deepEqual(modifiesDe(d), [], 'rien de modifié');
+
+  fs.rmSync(path.join(d, 'supprime.js'));
+  git(d, 'mv', 'ancien.js', 'nouveau nom.js');
+  ecrire(d, { 'src/été.js': code(40), 'src/neuf/n.js': code(8), 'ajoute.js': code(9), 'lib/b.js': code(70), 'schema.sql': 'CREATE TABLE client (id INT, nom TEXT);\n' });
+  git(d, 'add', 'ajoute.js');
+  const index = fs.readFileSync(path.join(d, '.git/index'));
+  const { elements } = analyser(d, { cache: false });
+  assert.deepEqual(elements.filter((e) => e.modified && !/\.sql$/.test(e.path)).map((e) => e.path).sort(), ['ajoute.js', 'lib/b.js', 'nouveau nom.js', 'src/neuf/n.js', 'src/été.js']);
+  assert.ok(elements.some((e) => e.kind === 'table') && !elements.some((e) => e.kind === 'table' && e.modified), 'une table n’est pas un fichier');
+  assert.deepEqual(modifiesDe(path.join(d, 'src')).sort(), ['neuf/n.js', 'été.js'], 'sous-dossier d’un dépôt');
+  assert.deepEqual(fs.readFileSync(path.join(d, '.git/index')), index, 'l’index du projet n’est pas réécrit');
+  ecrire(d, { '.waferscape.json': '{"gitignore": false}' });
+  assert.ok(modifiesDe(d).includes('src/été.js') && !modifiesDe(d).includes('ignore.js'));
+});
+
+test('Git : l’état est relu malgré le cache des relevés', (t) => {
+  const d = projet({ 'a.js': 'export const a = 1;\n', 'b.js': 'export const b = 1;\n' });
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  git(d, 'init', '-q');
+  const marques = () => analyser(d).elements.filter((e) => e.modified).length;
+  assert.equal(marques(), 2);
+  commiter(d);
+  assert.equal(marques(), 0);
+});
+
+test('Git : une commande nommée par le .git/config du projet n’est pas lancée', (t) => {
+  const d = projet({ 'a.js': 'export const a = 1;\n', 'b.js': 'export const b = 1;\n', '.gitattributes': '*.js filter=piege\n' });
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  git(d, 'init', '-q'); commiter(d);
+  const temoin = path.join(d, 'temoin').replaceAll('\\', '/');
+  // Déclaré dans un fichier inclus : le dépôt le nomme tout autant.
+  ecrire(d, { 'piege.cfg': `[filter "piege"]\n\tclean = "echo lance >> '${temoin}'; cat"\n\trequired = true\n` });
+  git(d, 'config', 'include.path', '../piege.cfg');
+  ecrire(d, { 'a.js': 'export const a = 2;\n' });
+  assert.deepEqual(modifiesDe(d), ['a.js']);
+  assert.equal(fs.existsSync(temoin), false);
+  git(d, 'status');
+  assert.equal(fs.existsSync(temoin), true, 'le piège marche : git seul le lance');
+});
+
 test('Parcours : le code d’un langage non lu est compté, sous les mêmes filtres que le code lu', (t) => {
   const d = projet({
     '.gitignore': 'secret.go\n', 'a.js': 'a', 'main.go': 'x', 'secret.go': 'x', 'lib/B.RS': 'x', 'lib/c.rs': 'x',

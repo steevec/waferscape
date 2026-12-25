@@ -55,12 +55,13 @@ const FICHIERS_MAX = 50000;
 // jonctions ne sont pas suivis ; un dossier illisible est sauté. Dans un dépôt git, ce que ses
 // .gitignore écartent est compté mais pas rendu (option gitignore à faux : tout est rendu) ; un dossier
 // où git ne garde aucun fichier n'est pas ouvert, il compte pour un dans `comptes.dossiersGit`.
+// `depots` : les dépôts git rencontrés, en dossiers relatifs finis par une barre ('' pour la racine).
 // `comptes.nonLus` : { langage: fichiers } du code que la ville aurait montré si son langage était lu.
 export function lister(racine, exclus = () => false, { gitignore = true } = {}) {
-  const fichiers = [], comptes = { tiers: 0, exclus: 0, compres: 0, gros: 0, limite: 0, gitignore: 0, dossiersGit: 0, nonLus: {} };
+  const fichiers = [], depots = [], comptes = { tiers: 0, exclus: 0, compres: 0, gros: 0, limite: 0, gitignore: 0, dossiersGit: 0, nonLus: {} };
   // `garde` : null sans git, sinon { liste, dossiers, depuis } — les chemins du dépôt courant et les dossiers
   // qui les contiennent, relatifs à `depuis`.
-  const depot = (absolu, rel) => { const liste = gardesParGit(absolu); return liste && { liste, dossiers: dossiersDe(liste), depuis: rel.length }; };
+  const depot = (absolu, rel) => { const liste = gardesParGit(absolu); if (liste) depots.push(rel); return liste && { liste, dossiers: dossiersDe(liste), depuis: rel.length }; };
   const estGarde = (garde, relatif) => !garde || garde.liste.has(cle(relatif.slice(garde.depuis)));
   const parcourir = (absolu, rel, garde) => {
     let entrees;
@@ -98,7 +99,7 @@ export function lister(racine, exclus = () => false, { gitignore = true } = {}) 
     }
   };
   parcourir(racine, '', gitignore ? depot(racine, '') : null);
-  return { fichiers, comptes };
+  return { fichiers, comptes, depots };
 }
 
 // ---- Outils propres à JavaScript --------------------------------------------------

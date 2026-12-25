@@ -13,6 +13,7 @@
 
 ### Viewer
 
+- “Modified” in the legend lights up the files changed since the last commit, according to git; the card of a file says so too.
 - The card of a file with many links says both totals at the top and sorts its links into foldable groups, by module or by folder.
 - The browser's Back and Forward buttons go through the buildings you opened, each with its view.
 - The tab is named after the project, and after the open building.

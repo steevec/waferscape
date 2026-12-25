@@ -48,6 +48,8 @@ export function lignesDe(e) {
   if (Array.isArray(e.membres)) lignes.push([texte('Contains', 'Regroupe'), `${nombre(e.membres.length)} ${e.kind === 'table' ? 'tables' : texte('files', 'fichiers')}`]);
   if (Number.isFinite(e.lines)) lignes.push([e.kind === 'table' ? texte('Columns', 'Colonnes') : texte('Lines', 'Lignes'), nombre(e.lines)]);
   if (Number.isFinite(e.complexity)) lignes.push([Array.isArray(e.membres) ? texte('Peak complexity', 'Complexité (la plus forte)') : texte('Complexity', 'Complexité'), pourcentage(e.complexity)]);
+  // Fichier changé depuis le dernier commit (analyzer/git.js) ; un bâtiment regroupé le dit dans son contenu.
+  if (e.modified) lignes.push(['Git', texte('Uncommitted changes', 'Modifié depuis le dernier commit')]);
   return lignes;
 }
 
@@ -57,8 +59,8 @@ export function lignesDe(e) {
 // `cherche` (id d'un membre, dont on vient de quitter la fiche) marque ce fichier (`cherche: true`) ;
 // s'il tombe au-delà des `max` listés, il prend la tête de la liste pour rester visible.
 // `isoles` (filtre.js, sansLien) : ids sans aucun lien détecté ; ces fichiers le disent dans leur détail, et
-// `sansLien` les compte tous, même au-delà des `max` listés.
-export function membresDe(e, max = 200, cherche = null, isoles = null) {
+// `sansLien` les compte tous, même au-delà des `max` listés. `modifies` : de même pour les fichiers changés selon git.
+export function membresDe(e, max = 200, cherche = null, isoles = null, modifies = null) {
   const membres = Array.isArray(e?.membres) ? e.membres : [];
   let choisis = membres.slice(0, max);
   const rang = cherche == null ? -1 : membres.findIndex((m) => m.id === cherche);
@@ -67,10 +69,11 @@ export function membresDe(e, max = 200, cherche = null, isoles = null) {
     id: m.id,
     nom: m.name || m.id || '',
     chemin: m.path || '',
-    detail: [Number.isFinite(m.lines) ? tailleDe(m.lines, e.kind) : '', m.module && m.module !== e.module ? m.module : '', isoles?.has(m.id) ? texte('no link', 'sans lien') : ''].filter(Boolean).join(' · '),
+    detail: [Number.isFinite(m.lines) ? tailleDe(m.lines, e.kind) : '', m.module && m.module !== e.module ? m.module : '', isoles?.has(m.id) ? texte('no link', 'sans lien') : '', modifies?.has(m.id) ? texte('modified', 'modifié') : ''].filter(Boolean).join(' · '),
     cherche: rang >= 0 && m === membres[rang],
   }));
-  return { liste, reste: Math.max(0, membres.length - liste.length), sansLien: isoles ? membres.filter((m) => isoles.has(m.id)).length : 0 };
+  const compter = (ids) => (ids ? membres.filter((m) => ids.has(m.id)).length : 0);
+  return { liste, reste: Math.max(0, membres.length - liste.length), sansLien: compter(isoles), modifies: compter(modifies) };
 }
 
 // Traits de l'élément, une mention chacun (« 12 méthodes »). Un trait nul dit « aucun » : la fiche n'encombre pas.
