@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { cadrageDepart, cadrageProche, cadrageZone, couchesDe, dansZone, layoutRadial } from '../viewer/layout.js';
+import { cadrageDepart, cadrageProche, cadrageZone, couchesDe, dansZone, directionDepart, layoutRadial } from '../viewer/layout.js';
 import { generateDemo } from '../demo/generate-demo.js';
 
 function rng(seed) {
@@ -184,6 +184,33 @@ test('vue du départ : le sommet du cœur et le bord du wafer tiennent à l’é
     const vue = cadrageDepart({ points, rayon, aspect: 16 / 9, fov, haut });
     assert.equal(vue.recul, rayon * 2.62);
     assert.deepEqual(vue.cible, [0, -0.15 * rayon, 0]);
+  }
+});
+
+// Avant le 25/12/2026, la plongée était la même partout : en portrait, la ville n'était qu'une galette aplatie.
+test('vue du départ : plus plongeante sur écran vertical, inchangée sur écran large', () => {
+  const rayon = 40, haut = 0.08, fov = 30, points = [[0, 8, 0], [-30, 3, 0], [30, 3, 0]];
+  const plongee = (aspect) => { const [x, y, z] = directionDepart(aspect); return (Math.atan2(y, Math.hypot(x, z)) * 180) / Math.PI; };
+  for (const aspect of [21 / 9, 16 / 9, 4 / 3]) {
+    const { position, recul } = cadrageDepart({ points, rayon, aspect, fov, haut }), norme = Math.hypot(0.12, 0.45, 0.89);
+    assert.deepEqual(position, [0.12, 0.45, 0.89].map((v) => (v / norme) * recul), `aspect ${aspect.toFixed(2)} : direction changée`);
+  }
+  // Continue et sans retour en arrière : redimensionner la fenêtre ne fait pas sauter la vue.
+  for (let a = 2; a > 0.3; a -= 0.01) {
+    const pas = plongee(a - 0.01) - plongee(a);
+    assert.ok(pas >= -1e-9 && pas < 0.5, `aspect ${a.toFixed(2)} : saut de ${pas.toFixed(2)}°`);
+  }
+  assert.ok(plongee(390 / 844) > 45 && plongee(390 / 844) < 60, 'téléphone : plongeante, sans vue de dessus');
+  assert.ok(plongee(768 / 1024) > 35, 'tablette : déjà relevée');
+  for (const aspect of [390 / 844, 768 / 1024, 1, 1.2]) {
+    const { position, cible } = cadrageDepart({ points, rayon, aspect, fov, haut });
+    const camera = new PerspectiveCamera(fov, aspect, 0.5, rayon * 100);
+    camera.position.set(...position); camera.lookAt(...cible); camera.updateMatrixWorld();
+    const bord = Array.from({ length: 72 }, (_, i) => [rayon * Math.cos((i * Math.PI) / 36), 0, rayon * Math.sin((i * Math.PI) / 36)]);
+    for (const p of [...points, ...bord]) {
+      const v = new Vector3(...p).project(camera);
+      assert.ok(Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1, `aspect ${aspect.toFixed(2)} : point hors de l’écran`);
+    }
   }
 });
 

@@ -23,6 +23,7 @@
 
 ### Viewer
 
+- On a phone or any upright screen, the city opens from a higher angle and fills much more of the height. Nothing changes on a wide screen.
 - Back on the page after the project has changed, a “The code has changed · Refresh” button appears; nothing moves until you click it.
 - “In a loop” in the legend lights up the files that import one another in a loop, with the links of those loops; the card of a file lists the others, and says whether the loop still holds without the imports made only when needed or of types alone (JavaScript, TypeScript, Python, and C#, where only inheritance and `partial` pieces are firm links).
 - “No test” in the legend lights up the code files that no test imports, even through other files; the card of a file says so too. The line is absent when the project has no test.

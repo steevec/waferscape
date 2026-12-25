@@ -319,12 +319,22 @@ export const dansZone = (points, zone) => points.every(([x, y, z]) => z < 0
 // (la démo) ; sinon la cible monte tant que le bord avant du wafer reste visible, puis la caméra recule.
 // `points` : coins hauts des bâtiments ; `haut` : part de l'écran prise en tête (0 à 1).
 const VERS = [0.12, 0.45, 0.89], BAS_MAX = 0.93;
+// Sur un écran vertical, la largeur impose le recul : sous la plongée d'origine (27°) la ville n'y était
+// qu'une galette au milieu du vide. La caméra monte donc à mesure que l'écran se resserre, en continu,
+// jusqu'à PLONGEE_MAX sur un téléphone ; au-delà les façades disparaissent. Dès LARGE, rien ne change.
+const LARGE = 1.25, ETROIT = 0.5, PLONGEE_MAX = 48 * (Math.PI / 180);
+export function directionDepart(aspect) {
+  const plan = Math.hypot(VERS[0], VERS[2]), t = Math.min(1, Math.max(0, (LARGE - aspect) / (LARGE - ETROIT)));
+  if (!t) return VERS;
+  const origine = Math.atan2(VERS[1], plan), plongee = origine + (PLONGEE_MAX - origine) * t;
+  return [(VERS[0] / plan) * Math.cos(plongee), Math.sin(plongee), (VERS[2] / plan) * Math.cos(plongee)];
+}
 export function cadrageDepart({ points, rayon, aspect, fov, haut }) {
-  const norme = Math.hypot(...VERS), tan = Math.tan((fov * Math.PI) / 360);
+  const vers = directionDepart(aspect), norme = Math.hypot(...vers), tan = Math.tan((fov * Math.PI) / 360);
   const bord = Array.from({ length: 48 }, (_, i) => [rayon * Math.cos((i / 48) * Math.PI * 2), 0, rayon * Math.sin((i / 48) * Math.PI * 2)]);
   let vue;
   for (let recul = rayon * Math.max(2.62, 4.25 / aspect), i = 0; i < 80; i++, recul *= 1.03) {
-    const position = VERS.map((v) => (v / norme) * recul);
+    const position = vers.map((v) => (v / norme) * recul);
     for (let y = -0.15; y <= 0.4; y += 0.025) {
       vue = { position, cible: [0, y * rayon, 0], recul };
       // Hauteur à l'écran d'un point, 0 en haut et 1 en bas ; un point derrière la caméra ne tient pas.
