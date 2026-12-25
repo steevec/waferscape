@@ -307,6 +307,11 @@ configurations étendues ou désignées par `references` ; un paquet référenc�
 pour `src/` quand rien ne les déclare, `$lib` pour le `src/lib/` d’une application SvelteKit, les
 racines web (`public/`, `static/`, `www/`, `web/`, `webroot/`, `htdocs/`, `assets/`, `resources/`).
 
+Une page peut charger un script ou une feuille de style depuis un dossier maison (`/ui/x.js`, servi depuis
+`src/server/ui/`). Quand aucune racine web ne répond, l’adresse absolue de la balise mène au fichier dont le
+chemin **finit par elle en entier**. Plusieurs fichiers possibles : celui qui partage le plus de dossiers avec
+la page ; à égalité, pas de lien. Les autres adresses (`fetch`, liens, chaînes) n’ont pas ce repli.
+
 En Python, `from pkg import a, b` ajoute une référence par nom résolu. Chaque nom pointe vers son
 sous-module (`pkg/a.py`) ou son sous-paquet (`pkg/a/__init__.py`). Les autres noms comptent pour
 `pkg.py` ou `pkg/__init__.py`. Un `__init__.py` vide est absent de la ville et ne reçoit aucun lien.

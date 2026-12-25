@@ -237,6 +237,33 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
     return null;
   };
 
+  // Le script ou la feuille de style d'une balise. Un serveur peut servir un dossier que RACINES_WEB ignore :
+  // une adresse absolue qui n'y mène nulle part désigne alors le fichier dont le chemin finit par elle en
+  // entier. Plusieurs : celui qui partage le plus de dossiers avec la page ; à égalité, aucun. Réservé aux
+  // balises, qui nomment un fichier : une chaîne quelconque (« /api/x ») donnerait de faux liens.
+  const memoFins = new Map();
+  const finissantPar = (c) => {
+    let l = memoFins.get(c);
+    if (!l) memoFins.set(c, l = (parBase.get(c.slice(c.lastIndexOf('/') + 1)) || []).filter((r) => r.chemin.toLowerCase().endsWith('/' + c)));
+    return l;
+  };
+  const resoudreBalise = (ref, dossier) => {
+    const direct = resoudreWeb(ref, dossier);
+    if (direct || !/^\/(?!\/)/.test(ref)) return direct;
+    const c = normaliser(ref.split(/[?#]/)[0]);
+    const candidats = c ? finissantPar(c.toLowerCase()) : [];
+    if (candidats.length < 2) return candidats[0] || null;
+    const page = dossier.split('/').slice(0, -1);
+    let mieux = -1, choisi = null;
+    for (const r of candidats) {
+      const d = r.chemin.split('/').slice(0, -1);
+      let k = 0;
+      while (k < page.length && k < d.length && page[k] === d[k]) k++;
+      if (k > mieux) { mieux = k; choisi = r; } else if (k === mieux) choisi = null;
+    }
+    return choisi;
+  };
+
   // Un serveur placé au cœur de la ville est rangé dans « interface » : son rôle dit sa vraie couche.
   const coucheDe = (r) => r.role?.layer ?? r.layer;
   // Routes déclarées par les fichiers serveur et données, indexées par leur premier tronçon.
@@ -284,7 +311,7 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
     const e = r.e, dossier = dossierDe(r.chemin), differes = new Set((r.langue === 'php' ? e.jsEnLigne : e)?.differes);
     // Une page charge ses scripts et ses feuilles de style, en PHP comme en HTML statique.
     if (r.langue === 'php' || r.langue === 'html') {
-      for (const s of [...(e.scripts || []), ...(e.styles || [])]) ajouter(r, resoudreWeb(s, dossier), 'include');
+      for (const s of [...(e.scripts || []), ...(e.styles || [])]) ajouter(r, resoudreBalise(s, dossier), 'include');
       const js = r.langue === 'php' ? e.jsEnLigne : e;
       for (const s of js?.imports || []) {
         const cible = s.startsWith('/') ? resoudreWeb(s, dossier) : resoudreJs(s, dossier);
