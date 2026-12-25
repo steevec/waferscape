@@ -99,6 +99,7 @@
   #fiche .membre small, #fiche .retour small { flex:none; color:#9aa4b0; }
   #fiche .membre.cherche { background:rgba(255,179,71,.18); box-shadow:inset 2px 0 #ffb347; }
   #fiche .membre.cherche b { color:#ffd9a0; }
+  #fiche .adresses li { padding:2px 6px; overflow-wrap:anywhere; }
   #fiche .aucun { margin:0; color:#7a838e; font-style:italic; }
   #fiche button:hover, #fiche button:focus-visible, #fiche .ouvrir:hover, #fiche .ouvrir:focus-visible { background:rgba(120,170,220,.16); }
   #fiche .voir:hover, #fiche .voir:focus-visible { background:#ffffff; }
@@ -114,6 +115,7 @@
   #resultats button.actif, #resultats button:hover { background:rgba(120,170,220,.18); }
   #resultats b { display:block; font-weight:600; overflow-wrap:anywhere; }
   #resultats small { display:block; color:#9aa4b0; overflow-wrap:anywhere; }
+  #resultats small.adresse { color:#ffb08a; }
   #resultats small.chemin { font-size:11px; color:#7a838e; }
   #resultats .bilan { margin:4px 8px 2px; color:#7a838e; }
   /* « Par où commencer » (viewer/departs.js), champ vide : le chiffre de chaque fichier en face de son nom. */
@@ -327,7 +329,7 @@
 <section id="vide" hidden><h1>The city is empty</h1></section>
 <details id="limites" hidden><summary>What the city does not show</summary></details>
 <div id="recherche">
-  <input id="champ" type="search" placeholder="Find a file or table (Ctrl+K or /)" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="resultats" aria-label="Find a file or table by name">
+  <input id="champ" type="search" placeholder="Find a file, table or route (Ctrl+K or /)" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="resultats" aria-label="Find a file or table by name, or a file by a route it serves">
   <div id="resultats" role="listbox" hidden></div>
 </div>
 <aside id="fiche" hidden aria-label="Selected item details"></aside>
@@ -342,12 +344,12 @@
     document.querySelector('#vide h1').textContent = 'La ville est vide';
     document.querySelector('#limites summary').textContent = 'Ce que la ville ne montre pas';
     const champ = document.getElementById('champ');
-    champ.placeholder = 'Chercher un fichier ou une table (Ctrl+K ou /)';
-    champ.setAttribute('aria-label', 'Chercher un fichier ou une table par son nom');
+    champ.placeholder = 'Chercher fichier, table ou adresse (Ctrl+K ou /)';
+    champ.setAttribute('aria-label', 'Chercher un fichier ou une table par son nom, ou un fichier par une adresse qu’il sert');
     document.getElementById('fiche').setAttribute('aria-label', 'Fiche de l’élément sélectionné');
   }
   // Au doigt, pas de clavier : le rappel des raccourcis ne servirait à rien.
-  if (matchMedia('(pointer: coarse)').matches) document.getElementById('champ').placeholder = document.documentElement.lang === 'fr' ? 'Chercher un fichier ou une table' : 'Find a file or table';
+  if (matchMedia('(pointer: coarse)').matches) document.getElementById('champ').placeholder = document.documentElement.lang === 'fr' ? 'Chercher fichier, table ou adresse' : 'Find a file, table or route';
 </script>
 <script type="module" src="./viewer/main.js"></script>
 </body>

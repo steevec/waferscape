@@ -14,7 +14,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
-import { COUCHES, LIENS_A_PLAT, NOMS, NOMS_LIEN, batimentDe, boucleDe, fichierDe, genreDe, lignesDe, membresDe, rangerLiens, tailleDe, traitsDe, vueDe } from './fiche.js';
+import { COUCHES, LIENS_A_PLAT, NOMS, NOMS_LIEN, adressesDe, batimentDe, boucleDe, fichierDe, genreDe, lignesDe, membresDe, rangerLiens, tailleDe, traitsDe, vueDe } from './fiche.js';
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { departs } from './departs.js';
@@ -711,6 +711,17 @@ function listeMembres(e, cherche) {
     seuls ? noeud('p', { className: 'aucun' }, texte(`${seuls.toLocaleString(langue)} with no link detected`, `${seuls.toLocaleString(langue)} sans lien détecté`)) : null, ul,
     reste ? noeud('p', { className: 'aucun' }, texte(`… and ${reste.toLocaleString(langue)} more.`, `… et ${reste.toLocaleString(langue)} de plus.`)) : null);
 }
+// Les adresses que sert ce fichier, repliées quand elles sont nombreuses : du texte, rien à ouvrir.
+function listeAdresses(e, ouverts) {
+  const adresses = adressesDe(e), n = adresses.length.toLocaleString(langue);
+  if (!adresses.length) return null;
+  let liste = noeud('ul', { className: 'adresses' }, adresses.map((a) => noeud('li', a)));
+  if (adresses.length > LIENS_A_PLAT) {
+    liste = noeud('details', { className: 'groupe', open: !!ouverts?.has('adresses') }, noeud('summary', noeud('b', texte('Show the addresses', 'Voir les adresses')), noeud('span', n)), liste);
+    liste.dataset.cle = 'adresses';
+  }
+  return noeud('section', noeud('h3', texte('Addresses served', 'Adresses servies'), noeud('span', n)), liste);
+}
 // La boucle d'imports dont ce fichier fait partie : les autres, chacun ouvre sa fiche. Repliée quand elle est longue.
 function listeBoucle(e, parId, ouverts) {
   const boucle = boucleDe(enBoucle, e.id, parId);
@@ -786,6 +797,7 @@ function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
     voir,
     isoler,
     listeMembres(e, cherche),
+    listeAdresses(e, fichesQuittees.get(e.id)?.ouverts),
     listeBoucle(e, model.origine ? parIdOrigine : parId, fichesQuittees.get(e.id)?.ouverts),
     ...SENS.map((s) => listeLiens(s, liens, noms, vide, fichesQuittees.get(e.id)?.ouverts)),
   ].filter(Boolean));
@@ -1063,7 +1075,7 @@ fiche.addEventListener('click', (ev) => {
 });
 fiche.addEventListener('pointerenter', masquerInfo);
 
-// Recherche par nom (Ctrl+K ou /) : le rangement est dans recherche.js, calculé à chaque frappe
+// Recherche par nom ou par adresse servie (Ctrl+K ou /) : le rangement est dans recherche.js, calculé à chaque frappe
 // (moins d'une milliseconde sur 2 800 fichiers, mesuré : pas d'attente de pause). Rien ne se calcule
 // par image. Entrée ou clic : ouvre la fiche du fichier et cadre le bâtiment qui le porte. Les noms
 // viennent du projet analysé : posés en texte, jamais lus comme du HTML.
@@ -1118,12 +1130,13 @@ function afficherResultats() {
   const ul = noeud('ul', {}, resultats.map((r, i) => {
     const b = noeud('button', { type: 'button', id: 'resultat-' + i, title: r.chemin }, noeud('b', r.nom),
       noeud('small', [NOMS[r.genre] || r.genre, r.module && r.module !== '*' ? r.module : ''].filter(Boolean).join(' · ')),
+      r.adresse ? noeud('small', { className: 'adresse' }, r.adresse) : null,
       // Le chemin départage deux fichiers de même nom ; « dans » dit sur quel bâtiment regroupé on atterrit.
       r.chemin || r.dans ? noeud('small', { className: 'chemin' }, [r.chemin, r.dans ? texte(`in “${r.dans}”`, `dans «\u00a0${r.dans}\u00a0»`) : ''].filter(Boolean).join(' · ')) : null);
     b.setAttribute('role', 'option'); b.dataset.n = i;
     return noeud('li', b);
   }));
-  const bilan = !total ? texte('No matching file or table.', 'Aucun fichier ni table de ce nom.') : total > resultats.length ? texte(`First ${resultats.length} of ${total.toLocaleString(langue)}`, `${resultats.length} premiers sur ${total.toLocaleString(langue)}`) : `${total.toLocaleString(langue)} ${texte('result', 'résultat')}${total > 1 ? 's' : ''}`;
+  const bilan = !total ? texte('No matching file, table or route.', 'Aucun fichier, aucune table ni adresse ne correspond.') : total > resultats.length ? texte(`First ${resultats.length} of ${total.toLocaleString(langue)}`, `${resultats.length} premiers sur ${total.toLocaleString(langue)}`) : `${total.toLocaleString(langue)} ${texte('result', 'résultat')}${total > 1 ? 's' : ''}`;
   listeResultats.replaceChildren(...[resultats.length ? ul : null, noeud('p', { className: 'bilan' }, bilan)].filter(Boolean));
   listeResultats.hidden = false; champ.setAttribute('aria-expanded', 'true');
   actif = -1; if (resultats.length) marquerActif(0);

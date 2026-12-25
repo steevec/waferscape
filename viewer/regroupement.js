@@ -199,7 +199,7 @@ export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, bati
         lines: paquet.reduce((s, e) => s + nombre(e.lines), 0),
         complexity: Math.max(...paquet.map((e) => (Number.isFinite(e.complexity) ? e.complexity : 0.5))),
         features,
-        membres: paquet.map((e) => ({ id: e.id, name: e.name || e.id || e.kind, path: e.path || '', lines: nombre(e.lines), module: moduleDe(e) })),
+        membres: paquet.map((e) => ({ id: e.id, name: e.name || e.id || e.kind, path: e.path || '', lines: nombre(e.lines), module: moduleDe(e), ...(Array.isArray(e.routes) && { routes: e.routes }) })),
       });
       for (const e of paquet) vers.set(e.id, id);
       regroupes += paquet.length;

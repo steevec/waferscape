@@ -2,7 +2,7 @@ import './francais.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateDemo } from '../demo/generate-demo.js';
-import { COUCHES, NOMS, NOMS_LIEN, adresseEditeur, batimentDe, boucleDe, fichierDe, lignesDe, liensDe, membresDe, rangerLiens, traitsDe, vueDe } from '../viewer/fiche.js';
+import { COUCHES, NOMS, NOMS_LIEN, adresseEditeur, adressesDe, batimentDe, boucleDe, fichierDe, lignesDe, liensDe, membresDe, rangerLiens, traitsDe, vueDe } from '../viewer/fiche.js';
 import { regrouper } from '../viewer/regroupement.js';
 
 const element = (m, nom) => m.elements.find((e) => e.name === nom);
@@ -225,4 +225,11 @@ test('deux fichiers qui s’importent l’un l’autre : un seul lien, lu dans l
   // Un bout disparu ne laisse pas de retour.
   m.links = [{ from: 'a', to: 'fantome', kind: 'import', back: 'load' }];
   assert.deepEqual(lus('a'), ['', '']);
+});
+
+test('adresses servies : triées, sans rien d’autre que du texte, sans toucher au modèle', () => {
+  const e = { id: 'a', routes: ['/z', '/a', 3, '', '/a/b'] };
+  assert.deepEqual(adressesDe(e), ['/a', '/a/b', '/z']);
+  assert.equal(e.routes[0], '/z');
+  for (const x of [{}, { routes: 4 }, null]) assert.deepEqual(adressesDe(x), []);
 });

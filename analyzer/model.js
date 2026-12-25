@@ -166,6 +166,17 @@ function traits(r) {
   }
 }
 
+// Adresses que sert un fichier, pour la recherche et la fiche de la visionneuse (`features.routes` n'en donne que le
+// nombre). Même tri que les liens http (liens.js) : un test monte un faux serveur, un client du navigateur appelle des
+// adresses sans les servir. Mesuré le 25/12/2026 sur 2 490 éléments : 350 adresses, 27 au plus dans un fichier ; le
+// plafond ne sert qu'à borner un fichier hors norme.
+const MAX_ADRESSES = 500, LONGUEUR_ADRESSE = 200;
+function adresses(r) {
+  if (!r.e.chemins || r.kind === 'test' || r.role?.kind === 'test' || (r.role?.layer ?? r.layer) === 'front') return null;
+  const liste = [...new Set(r.e.chemins)].filter((c) => c.length <= LONGUEUR_ADRESSE).slice(0, MAX_ADRESSES);
+  return liste.length ? liste : null;
+}
+
 // La première page réutilise le modèle du terminal, parfois dans une autre langue.
 // Garder les traductions hors du JSON et les libérer avec le bilan.
 const traductions = new WeakMap();
@@ -363,7 +374,8 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   gardees.forEach((t, i) => { t.n = recs.length + i; });
   const arrondi = (x) => Math.round(x * 100) / 100;
   const nomDe = (c) => c.slice(c.lastIndexOf('/') + 1);
-  const elements = recs.map((r) => ({ id: 'e' + r.n, name: nomDe(r.chemin), path: r.chemin, layer: r.layer, module: r.module, kind: r.kind, ...(r.role && { role: r.role }), lines: r.e.lignes || 0, complexity: arrondi(complexite(r)), features: traits(r) }));
+  const avecAdresses = (el, r) => { const routes = adresses(r); if (routes) el.routes = routes; return el; };
+  const elements = recs.map((r) => avecAdresses({ id: 'e' + r.n, name: nomDe(r.chemin), path: r.chemin, layer: r.layer, module: r.module, kind: r.kind, ...(r.role && { role: r.role }), lines: r.e.lignes || 0, complexity: arrondi(complexite(r)), features: traits(r) }, r));
   for (const t of gardees) elements.push({ id: 'e' + t.n, name: t.nom, path: t.fichier, layer: 'database', module: t.module, kind: 'table', lines: t.colonnes, complexity: Math.max(0.05, arrondi(Math.min(1, t.colonnes / 32))), features: { columns: t.colonnes, foreignKeys: new Set(t.fks.map((p) => p.join('>'))).size, rows: 0 } });
   const { liens } = construireLiens({ racine, recs, tables: gardees, aliasTs: aliasTypescript(racine), verbatim: importsVerbatim(racine), paquets: lirePaquets(racine, recs.map((r) => r.chemin)), initsPy: fichiers.map((f) => f.chemin).filter((c) => /(^|\/)__init__\.py$/.test(c)) });
 

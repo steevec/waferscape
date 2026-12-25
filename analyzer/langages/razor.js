@@ -42,7 +42,7 @@ export const formeRazor = (chemin) => /\.(razor|cshtml)$/i.exec(chemin)?.[1].toL
 export function traduire(t, chemin, masquer) {
   const forme = formeRazor(chemin), nom = chemin.slice(chemin.lastIndexOf('/') + 1).replace(/\.\w+$/, '');
   const sortie = [], chaines = [], usings = [], meres = [], composants = new Set(), vues = new Set(), liens = new Set(), ressources = new Set(), types = new Set();
-  const infos = { pages: 0, evenements: 0, espace: '' };
+  const infos = { pages: 0, evenements: 0, espace: '', chemins: new Set() };
   let dernier = ';', i = 0;
   const ecrire = (s) => {
     if (!s) return;
@@ -56,6 +56,8 @@ export function traduire(t, chemin, masquer) {
   const masque = (s) => { const r = masquer(s); chaines.push(...r.chaines); return r.m; };
   const jusque = (signe, de, long = signe.length) => { const f = t.indexOf(signe, de); return f < 0 ? t.length : f + long; };
 
+  // L'adresse d'une page, écrite en entier (« @page "/panier" ») : sans barre, elle dépend du dossier servi.
+  const noterAdresse = (s) => { const r = /^(?:\[\s*Route\s*\(\s*)?"(\/[^"\n]*)"/.exec(s); if (r) infos.chemins.add(r[1]); };
   const directive = (mot, reste) => {
     const s = reste.replace(/;\s*$/, '').trim();
     // Écrit en entier avec un espace en minuscule (« eBoutique.Services.Panier »), un type se confond ailleurs
@@ -68,8 +70,8 @@ export function traduire(t, chemin, masquer) {
     else if (mot === 'model') ecrire(masque(s) + ' Model;');
     else if (mot === 'layout') ecrire(`typeof(${masque(s)});`);
     else if (mot === 'namespace') infos.espace = /^[\w.]+/.exec(s)?.[0] || '';
-    else if (mot === 'page') infos.pages++;
-    else if (mot === 'attribute') { if (/^\[\s*Route\b/.test(s)) infos.pages++; ecrire(masque(s) + ';'); }
+    else if (mot === 'page') { infos.pages++; noterAdresse(s); }
+    else if (mot === 'attribute') { if (/^\[\s*Route\b/.test(s)) { infos.pages++; noterAdresse(s); } ecrire(masque(s) + ';'); }
   };
   // Une directive va jusqu'au bout de sa ligne ; « @using (…) » est une instruction.
   const lireDirective = (mot, fin) => {
@@ -261,13 +263,14 @@ export function traduire(t, chemin, masquer) {
 }
 
 // Complète le relevé C# `e` de la classe traduite avec ce que seul un écran montre.
-export function completer(e, chemin, { pages, evenements, espace, composants, vues, liens, ressources, types, classe }) {
+export function completer(e, chemin, { pages, chemins, evenements, espace, composants, vues, liens, ressources, types, classe }) {
   // La classe de l'écran n'est écrite nulle part ; son espace de noms dépend du projet (voir `rattacher`).
   delete e.declare; delete e.espaces;
   e.classes--;
   e.razor = formeRazor(chemin);
   if (e.razor === 'razor' && !chemin.endsWith(REGLAGES.razor)) e.nomme = classe;
   if (pages) e.pages = pages;
+  if (chemins.size) e.chemins = [...chemins];
   if (evenements) e.evenements = evenements;
   if (espace) e.espace = espace;
   if (types.size) e.emploie = [...new Set([...(e.emploie || []), ...types])];

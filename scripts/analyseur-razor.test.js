@@ -127,3 +127,11 @@ test('Razor : linéaire sur les fichiers mal formés ou très chargés', () => {
     assert.ok(ms < 3000, `${nom}, « ${debutCode}${u} » : ${Math.round(ms)} ms`);
   }
 });
+
+test('Razor : l’adresse écrite en entier d’un écran est relevée, jusque dans le modèle', (t) => {
+  const texte = '@page "/panier/{Id:int}"\n@page "/cart"\n@attribute [Route("/basket")]\n<p></p>';
+  assert.deepEqual(lire(texte).chemins, ['/panier/{Id:int}', '/cart', '/basket']);
+  for (const sans of ['<p></p>', '@page\n<p></p>', '@page "{id}"\n<p></p>', '@attribute [Route(Adresses.Panier)]\n<p></p>']) assert.equal(lire(sans).chemins?.length || 0, 0, sans);
+  const m = modele(t, { 'App/Pages/Panier.razor': texte });
+  assert.deepEqual(m.elements.find((e) => e.name === 'Panier.razor').routes, ['/panier/{Id:int}', '/cart', '/basket']);
+});

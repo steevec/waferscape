@@ -25,6 +25,7 @@
 - “In a loop” in the legend lights up the files that import one another in a loop, with the links of those loops; the card of a file lists the others, and says whether the loop still holds without the imports made only when needed or of types alone (JavaScript, TypeScript, Python, and C#, where only inheritance and `partial` pieces are firm links).
 - “No test” in the legend lights up the code files that no test imports, even through other files; the card of a file says so too. The line is absent when the project has no test.
 - Two files that import each other now say so on both cards, and each counts as a user of the other under the empty search.
+- Search finds a file by a route it serves: type `/api/orders`, and the file comes with the matching route. The card of a file lists its routes.
 - “Modified” in the legend lights up the files changed since the last commit, according to git; the card of a file says so too.
 - The card of a file with many links says both totals at the top and sorts its links into foldable groups, by module or by folder.
 - The browser's Back and Forward buttons go through the buildings you opened, each with its view.

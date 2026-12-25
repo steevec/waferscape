@@ -99,6 +99,10 @@ export function traitsDe(e) {
   return mentions;
 }
 
+// Adresses que sert un fichier (`routes`, analyzer/model.js), dans l'ordre alphabétique. Un bâtiment regroupé n'en
+// liste pas : chacun de ses fichiers a sa fiche, et la recherche y mène.
+export const adressesDe = (e) => (Array.isArray(e?.routes) ? e.routes.filter((a) => typeof a === 'string' && a) : []).sort((a, b) => a.localeCompare(b, langue));
+
 // Liens qui concernent un élément, groupés par autre bout et par genre.
 //   sortants : [{ autre, kind, n }] — ce que l'élément fait aux autres (from === id)
 //   entrants : ce que les autres lui font (to === id)

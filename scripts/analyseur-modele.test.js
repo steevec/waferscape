@@ -808,3 +808,19 @@ test('moduleDeRepli : le type, puis les tests, puis le conteneur parlant', () =>
     ['a.js', 'js', ''],
   ]) assert.equal(moduleDeRepli(chemin, langue), attendu, chemin);
 });
+
+test('adresses servies : posées sur les fichiers du serveur, ni sur un test, ni sur un client, et bornées', (t) => {
+  const express = (lignes) => `import express from 'express';\nconst app = express();\n${lignes}\n`;
+  const m = analyser(projet(t, {
+    'src/server/api.js': express("app.get('/api/paniers/:id', f);\napp.post('/api/paniers/:id', f);\napp.get('/api/stock', f);"),
+    'src/server/long.js': express(`app.get('/${'a'.repeat(300)}', f);`),
+    'src/server/enorme.js': express(Array.from({ length: 700 }, (_, i) => `app.get('/n/${i}', f);`).join('\n')),
+    'tests/api.test.js': express("app.get('/faux', f);\nit('x', () => {});"),
+    'src/util.js': 'export const double = (n) => n * 2;\n',
+  }), { cache: false });
+  const adresses = Object.fromEntries(m.elements.map((e) => [e.path, e.routes]));
+  assert.deepEqual([...adresses['src/server/api.js']].sort(), ['/api/paniers/:id', '/api/stock'], 'une adresse par verbe ne compte qu’une fois');
+  assert.equal(adresses['src/server/enorme.js'].length, 500);
+  for (const c of ['src/server/long.js', 'tests/api.test.js', 'src/util.js']) assert.equal(adresses[c], undefined, c);
+  assert.ok(!('routes' in element(m, 'src/util.js')), 'champ absent, pas vide');
+});

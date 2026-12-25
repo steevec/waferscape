@@ -5,7 +5,8 @@
 // Format du modèle (v0) — c'est aussi ce que produira l'analyseur :
 //   { project, layers: [...], modules: [...], elements: [Element], links: [{ from, to, kind, refs }] }
 //   refs : références relevées dans le code pour ce lien (facultatif, 1 par défaut)
-//   Element = { id, name, path, layer, module, kind, lines, complexity (0..1), features: {...} }
+//   Element = { id, name, path, layer, module, kind, lines, complexity (0..1), features: {...}, routes? }
+//   routes : adresses servies par le fichier (facultatif), pour la recherche et la fiche
 //   layer : interface | front | server | data | database
 //   kind  : entry | page | component | style | class | functions | routes | test | model | table
 //   Un élément incomplet s'affiche quand même : lines, complexity, features, module et nom absents
@@ -24,6 +25,10 @@ const MODULES = [
   { name: 'account', weight: 1.5 }, { name: 'admin', weight: 2.4 }, { name: 'blog', weight: 1.1 },
   { name: 'payment', weight: 1.2 }, { name: 'search', weight: 1.0 },
 ];
+
+// Adresses d'un fichier de routes, autant que sa fiche en compte (21 au plus). Sans tirage : la ville d'une graine reste la même.
+const SUITES = ['', '/{id}', '/search', '/export', '/{id}/edit', '/{id}/history', '/stats', '/import', '/{id}/duplicate', '/{id}/archive', '/recent', '/{id}/comments', '/tags', '/{id}/files', '/settings', '/{id}/status', '/batch', '/{id}/share', '/drafts', '/{id}/notes', '/preview'];
+const adresses = (module, n) => SUITES.slice(0, n).map((s) => `/api/${module}${s}`);
 
 export function generateDemo({ seed = 7 } = {}) {
   const r = rng(seed);
@@ -52,6 +57,7 @@ export function generateDemo({ seed = 7 } = {}) {
       const kind = i === 0 ? 'routes' : r() < 0.25 ? 'functions' : 'class';
       server.push(add({ name: `${m.name[0].toUpperCase() + m.name.slice(1)}${kind === 'class' ? 'Service' + i : kind === 'routes' ? 'Routes' : 'Helpers' + i}.php`, path: `src/server/${m.name}/${kind}-${i}.php`, layer: 'server', module: m.name, kind, lines: Math.round(60 + c * 1400), complexity: c, features: { methods: Math.round(1 + c * 28), functions: kind === 'functions' ? Math.round(3 + c * 20) : 0, routes: kind === 'routes' ? Math.round(3 + c * 18) : 0, sql: Math.round(c * 8 * r()), externalCalls: Math.round(c * 3 * r()) } }));
     }
+    server[0].routes = adresses(m.name, server[0].features.routes);
     if (r() < 0.7) server.push(add({ name: `${m.name}.test.php`, path: `tests/${m.name}.test.php`, layer: 'server', module: m.name, kind: 'test', lines: Math.round(between(80, 500)), complexity: between(0.2, 0.8), features: { tests: Math.round(between(4, 40)) } }));
     const nData = Math.max(1, Math.round(between(1, 3) * w));
     for (let i = 0; i < nData; i++) {

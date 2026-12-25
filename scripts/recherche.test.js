@@ -93,3 +93,34 @@ test('une entrée qui n’est pas un élément est ignorée', () => {
   assert.equal(indexer({ elements: [null, 3, 'x', el('a', 'a.php')] }).length, 1);
   assert.deepEqual(indexer({}), []);
 });
+
+test('un fichier se trouve par une adresse qu’il sert, et le résultat la dit', () => {
+  const idx = indexer({ elements: [
+    el('m', 'serveur.js', { routes: ['/api/model/export', '/API/Modèle', '/api/model'] }),
+    el('p', 'model.js', { path: 'src/api/model.js' }),
+    el('s', 'autre.js', { routes: ['/api/model/export/csv', null, 3] }),
+    el('n', 'model-routes.js', { routes: ['/api/model/x'] }),
+  ] });
+  const lus = (q) => chercher(idx, q).resultats.map((x) => x.id + (x.adresse ? ' ' + x.adresse : ''));
+  assert.deepEqual(lus('/api/model'), ['m /api/model', 'n /api/model/x', 's /api/model/export/csv', 'p'], 'identique, début, puis le chemin');
+  assert.deepEqual(lus('/model'), ['m /api/model', 'n /api/model/x', 's /api/model/export/csv', 'p']);
+  assert.deepEqual(lus('api/model'), ['p', 'm /api/model', 'n /api/model/x', 's /api/model/export/csv'], 'sans barre en tête, le chemin d’abord');
+  assert.deepEqual(lus('model'), ['p', 'n', 'm /api/model', 's /api/model/export/csv'], 'trouvé par son nom : pas d’adresse');
+  assert.deepEqual(lus('/api/modele'), ['m /API/Modèle']);
+  assert.deepEqual(lus('/absent'), []);
+});
+
+test('l’adresse d’un fichier d’un bâtiment regroupé mène à ce fichier', () => {
+  const elements = Array.from({ length: 500 }, (_, i) => el('f' + i, `fichier${i}.php`, { path: `app/m${i % 3}/fichier${i}.php`, module: 'm' + (i % 3) }));
+  elements[7].routes = ['/panier/{id}'];
+  const m = regrouper({ elements, links: [] }), [r] = chercher(indexer(m), '/panier').resultats;
+  assert.equal(r.id, 'f7');
+  assert.equal(r.adresse, '/panier/{id}');
+  assert.ok(m.elements.find((b) => b.id === r.batiment).membres.some((x) => x.id === 'f7'));
+});
+
+test('la démonstration porte autant d’adresses que ses fichiers de routes en comptent', () => {
+  const m = generateDemo(), routes = m.elements.filter((e) => e.kind === 'routes');
+  for (const e of routes) assert.equal(e.routes.length, e.features.routes);
+  assert.equal(chercher(indexer(m), '/api/cart').resultats[0].nom, 'CartRoutes.php');
+});
