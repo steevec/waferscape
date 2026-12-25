@@ -1,6 +1,6 @@
 // Waferscape — ce que git garde d'un dossier : les fichiers suivis et les non suivis que les
 // .gitignore n'écartent pas (.git/info/exclude et le fichier d'exclusions global compris) ; et ceux
-// d'entre eux qui ont changé depuis le dernier commit.
+// d'entre eux qui ont changé depuis le dernier commit, ou souvent changé depuis un an.
 //
 // Le dossier analysé n'est pas forcément de confiance, d'où deux précautions : git est cherché dans le
 // PATH seulement (Windows chercherait sinon git.exe dans le dossier courant, qui peut être le projet),
@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const DELAI_MS = 10000;
+const DELAI_HISTORIQUE_MS = 5000;   // un classement en plus ne vaut pas d'attendre davantage la ville
 const SORTIE_MAX = 256 * 1024 * 1024;
 
 // Windows et macOS ne distinguent pas la casse, et l'index peut garder l'ancienne après un renommage ;
@@ -68,6 +69,14 @@ function sansFiltresDuDepot(dossier, delai) {
   return [...noms].flatMap((n) => ['clean=', 'process=', 'required=false'].flatMap((v) => ['-c', `filter.${n}.${v}`]));
 }
 
+// Git nomme les fichiers depuis la racine du dépôt, que le dossier analysé n'est pas toujours : rend le chemin de
+// `dossier` dans son dépôt, passé par cle() et fini par une barre ('' à la racine), ou null si git échoue.
+function prefixeDe(dossier, delai) {
+  if (fs.existsSync(path.join(dossier, '.git'))) return '';
+  const r = git(dossier, ['rev-parse', '--show-prefix'], delai);
+  return r.status === 0 ? cle(r.stdout.replace(/\r?\n$/, '')) : null;
+}
+
 // Fichiers changés depuis le dernier commit (modifiés, ajoutés, non suivis), relatifs à `racine` et passés par
 // cle(). `depots` : dossiers à interroger, relatifs à `racine` et finis par une barre ('' pour elle-même) ; les
 // sous-modules n'y figurent que si lister() les a ouverts. Un fichier supprimé peut y être : la ville n'en a pas de
@@ -81,13 +90,8 @@ export function modifiesSelonGit(racine, depots) {
     if (performance.now() >= fin) break;
     const options = sansFiltresDuDepot(dossier, reste());
     if (!options) continue;
-    // « git status » nomme les fichiers depuis la racine du dépôt, que le dossier analysé n'est pas toujours.
-    let prefixe = '';
-    if (!fs.existsSync(path.join(dossier, '.git'))) {
-      const r = git(dossier, ['rev-parse', '--show-prefix'], reste());
-      if (r.status !== 0) continue;
-      prefixe = cle(r.stdout.replace(/\r?\n$/, ''));
-    }
+    const prefixe = prefixeDe(dossier, reste());
+    if (prefixe === null) continue;
     // --no-renames : un renommage donne l'ancien nom et le nouveau, chacun dans son champ « XY chemin ».
     const r = git(dossier, [...options, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=all', '--', '.'], reste());
     if (r.status !== 0) continue;
@@ -97,6 +101,35 @@ export function modifiesSelonGit(racine, depots) {
     }
   }
   return modifies;
+}
+
+// Nombre de commits des 12 derniers mois, hors fusions, qui ont modifié chaque fichier : Map chemin -> nombre, chemins
+// et `depots` comme pour modifiesSelonGit. Créer un fichier n'est pas le modifier : sans cela, le premier commit d'un
+// projet, ou la limite d'un clone superficiel, compterait pour tous ses fichiers. Un renommage est une création : le
+// compte repart de zéro. Aucun auteur n'est lu. Délai dépassé : rien du tout, un classement partiel tromperait.
+export function modificationsSelonGit(racine, depots, delai = DELAI_HISTORIQUE_MS) {
+  const nombres = new Map();
+  if (!depots.length || !trouverGit()) return nombres;
+  const fin = performance.now() + delai, reste = () => Math.max(1, Math.round(fin - performance.now()));
+  for (const depot of depots) {
+    const dossier = path.join(racine, depot), prefixe = prefixeDe(dossier, reste());
+    if (performance.now() >= fin) return new Map();
+    if (prefixe === null) continue;
+    // --no-show-signature : log.showSignature lancerait le gpg.program que le .git/config du dépôt nomme.
+    // --full-history : limité à un sous-dossier, git sauterait sinon des branches fusionnées.
+    const r = git(dossier, ['log', '--since=12 months ago', '--no-merges', '--no-show-signature', '--format=', '--name-only', '-z', '--diff-filter=MT',
+      '--no-renames', '--no-relative', '--no-color', '--ignore-submodules=all', ...(prefixe ? ['--full-history', '--', '.'] : ['--'])], reste());
+    if (r.error || performance.now() >= fin) return new Map();
+    if (r.status !== 0) continue;   // dépôt sans commit
+    for (const champ of r.stdout.split('\0')) {
+      if (!champ) continue;
+      const chemin = cle(champ);
+      if (!chemin.startsWith(prefixe)) continue;
+      const c = cle(depot) + chemin.slice(prefixe.length);
+      nombres.set(c, (nombres.get(c) || 0) + 1);
+    }
+  }
+  return nombres;
 }
 
 // Dossiers qui contiennent au moins un chemin de `liste`, à tout niveau : lister() n'ouvre pas les autres.

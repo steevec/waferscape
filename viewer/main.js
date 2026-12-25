@@ -1103,6 +1103,7 @@ function afficherDeparts() {
   pistes ??= departs(model);
   const listes = [
     [texte('Most used', 'Les plus utilisés'), pistes.utilises, (n) => texte(`by ${n.toLocaleString(langue)} ${n > 1 ? 'files' : 'file'}`, `par ${n.toLocaleString(langue)} ${n > 1 ? 'fichiers' : 'fichier'}`)],
+    [texte('Most often modified (12 months)', 'Les plus souvent modifiés (12 mois)'), pistes.modifies, (n) => texte(n === 1 ? 'once' : `${n.toLocaleString(langue)} times`, `${n.toLocaleString(langue)} fois`)],
     [texte('Most complex', 'Les plus complexes'), pistes.complexes, pourcentage],
     [texte('Longest', 'Les plus longs'), pistes.longs, (n) => tailleDe(n)],
   ].filter(([, liste]) => liste.length);

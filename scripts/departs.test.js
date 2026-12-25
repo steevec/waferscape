@@ -35,9 +35,14 @@ test('tests et tables écartés, même au cœur de la ville ; un test compte par
 });
 
 test('sans lien, sans mesure ou sans fichier : la liste est vide', () => {
-  const d = departs({ elements: [el('a', { lines: undefined, complexity: 0 }), null] });
-  assert.deepEqual(d, { utilises: [], complexes: [], longs: [] });
-  for (const m of [undefined, {}, { elements: [], links: [] }]) assert.deepEqual(departs(m), { utilises: [], complexes: [], longs: [] });
+  const vide = { utilises: [], modifies: [], complexes: [], longs: [] };
+  assert.deepEqual(departs({ elements: [el('a', { lines: undefined, complexity: 0 }), null] }), vide);
+  for (const m of [undefined, {}, { elements: [], links: [] }]) assert.deepEqual(departs(m), vide);
+});
+
+test('modifiés : par nombre de commits, hors tests ; un fichier sans historique n’y est pas', () => {
+  const elements = [el('a', { commits: 2 }), el('b', { commits: 12 }), el('c'), el('t', { kind: 'test', commits: 99 })];
+  assert.equal(lu(departs({ elements, links: [] }).modifies), 'b12 a2');
 });
 
 test('projet regroupé : ses fichiers, avec les chiffres de leur fiche', () => {

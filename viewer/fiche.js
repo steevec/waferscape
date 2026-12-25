@@ -49,6 +49,8 @@ export function lignesDe(e, nonTestes = null) {
   if (Array.isArray(e.membres)) lignes.push([texte('Contains', 'Regroupe'), `${nombre(e.membres.length)} ${e.kind === 'table' ? 'tables' : texte('files', 'fichiers')}`]);
   if (Number.isFinite(e.lines)) lignes.push([e.kind === 'table' ? texte('Columns', 'Colonnes') : texte('Lines', 'Lignes'), nombre(e.lines)]);
   if (Number.isFinite(e.complexity)) lignes.push([Array.isArray(e.membres) ? texte('Peak complexity', 'Complexité (la plus forte)') : texte('Complexity', 'Complexité'), pourcentage(e.complexity)]);
+  // Commits des 12 derniers mois qui ont modifié le fichier (analyzer/git.js).
+  if (Number.isFinite(e.commits) && e.commits > 0) lignes.push([texte('History', 'Historique'), texte(`Modified ${e.commits === 1 ? 'once' : nombre(e.commits) + ' times'} in 12 months`, `Modifié ${nombre(e.commits)} fois en 12 mois`)]);
   // Fichier changé depuis le dernier commit (analyzer/git.js) ; un bâtiment regroupé le dit dans son contenu.
   if (e.modified) lignes.push(['Git', texte('Uncommitted changes', 'Modifié depuis le dernier commit')]);
   if (nonTestes?.has(e.id)) lignes.push(['Tests', texte('No test imports it, even indirectly', 'Aucun test ne l’importe, même indirectement')]);

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { extraire, lister, EXTENSIONS } from '../analyzer/scan.js';
 import { classer } from '../analyzer/classer.js';
 import { releverSql, nomTable } from '../analyzer/sql.js';
+import { modificationsSelonGit } from '../analyzer/git.js';
 import { analyser } from '../analyzer/analyze.js';
 import { analysePour, construireModele } from '../analyzer/model.js';
 import { motif, correspond } from '../analyzer/config.js';
@@ -583,6 +584,72 @@ test('Git : une commande nommée par le .git/config du projet n’est pas lancé
   assert.equal(fs.existsSync(temoin), false);
   git(d, 'status');
   assert.equal(fs.existsSync(temoin), true, 'le piège marche : git seul le lance');
+});
+
+const commitsDe = (d) => Object.fromEntries(analyser(d, { cache: false }).elements.filter((e) => 'commits' in e).map((e) => [e.path, e.commits]));
+
+test('Git : les modifications des 12 derniers mois sont comptées par fichier, ni la création ni les fusions', (t) => {
+  const d = projet({ 'a.js': 'let a = 0;\n', 'src/été.js': 'let e = 0;\n', 'src/b.js': 'let b = 0;\n', 'lib/c.js': 'let c = 0;\n', 'ancien.js': 'let r = 0;\n', 'schema.sql': 'CREATE TABLE client (id INT);\n' });
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  assert.deepEqual(commitsDe(d), {}, 'pas un dépôt');
+  const lib = path.join(d, 'lib');
+  git(lib, 'init', '-q');                                 // dépôt imbriqué : il répond pour lui-même
+  git(d, 'init', '-q');
+  assert.deepEqual(commitsDe(d), {}, 'dépôt sans commit');
+  const auteur = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false'];
+  commiter(lib); commiter(d);
+  assert.deepEqual(commitsDe(d), {}, 'créer n’est pas modifier');
+
+  ecrire(d, { 'a.js': 'let a = 1;\n', 'src/été.js': 'let e = 1;\n', 'ancien.js': 'let r = 1;\n', 'schema.sql': 'CREATE TABLE client (id INT, nom TEXT);\n', 'lib/c.js': 'let c = 1;\n' });
+  commiter(lib); commiter(d);
+  git(d, 'checkout', '-q', '-b', 'branche');
+  ecrire(d, { 'src/été.js': 'let e = 2;\n' }); commiter(d);
+  git(d, 'checkout', '-q', '-');
+  git(d, 'mv', 'ancien.js', 'nouveau.js');
+  ecrire(d, { 'a.js': 'let a = 2;\n' }); commiter(d);
+  git(d, ...auteur, 'merge', '-q', '--no-edit', 'branche');
+  ecrire(d, { 'src/b.js': 'let b = 1;\n' });              // modifié, pas encore commité
+  const { elements } = analyser(d, { cache: false });
+  assert.ok(!elements.some((e) => e.kind === 'table' && 'commits' in e), 'une table n’est pas un fichier');
+  const lus = commitsDe(d); delete lus['schema.sql'];
+  assert.deepEqual(lus, { 'a.js': 2, 'src/été.js': 2, 'lib/c.js': 1 });
+  assert.deepEqual(commitsDe(path.join(d, 'src')), { 'été.js': 2 }, 'sous-dossier d’un dépôt');
+  assert.equal(modificationsSelonGit(d, ['', 'lib/'], 0).size, 0, 'délai dépassé : aucun compte partiel');
+});
+
+test('Git : lire l’historique ne lance pas le gpg.program du projet', (t) => {
+  const d = projet({ 'a.js': 'let a = 0;\n' });
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  git(d, 'init', '-q'); commiter(d);
+  ecrire(d, { 'a.js': 'let a = 1;\n' }); commiter(d);
+  // Un commit signé, sans avoir besoin de gpg : la signature est posée à la main dans l'objet.
+  const lire = (...args) => execFileSync('git', ['-C', d, ...args], { encoding: 'utf8', windowsHide: true });
+  const signe = lire('cat-file', 'commit', 'HEAD').replace('\n\n', '\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n');
+  const objet = execFileSync('git', ['-C', d, 'hash-object', '-t', 'commit', '-w', '--stdin'], { input: signe, encoding: 'utf8', windowsHide: true }).trim();
+  git(d, 'update-ref', 'HEAD', objet);
+  const temoin = path.join(d, 'temoin').replaceAll('\\', '/'), piege = path.join(d, 'piege.sh').replaceAll('\\', '/');
+  fs.writeFileSync(piege, `#!/bin/sh\necho lance >> '${temoin}'\n`, { mode: 0o755 });
+  git(d, 'config', 'gpg.program', piege); git(d, 'config', 'log.showSignature', 'true');
+  assert.deepEqual(commitsDe(d), { 'a.js': 1 });
+  assert.equal(fs.existsSync(temoin), false);
+  git(d, 'log');
+  assert.equal(fs.existsSync(temoin), true, 'le piège marche : git seul le lance');
+});
+
+test('Git : une modification de plus de 12 mois ne compte pas', (t) => {
+  const d = projet({ 'a.js': 'let a = 0;\n' });
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  git(d, 'init', '-q');
+  const dater = (jours) => {
+    const date = new Date(Date.now() - jours * 86400000).toISOString();
+    git(d, 'add', '-A');
+    execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'x'], { stdio: 'ignore', windowsHide: true, env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
+  };
+  dater(800);
+  ecrire(d, { 'a.js': 'let a = 1;\n' }); dater(700);
+  assert.deepEqual(commitsDe(d), {});
+  ecrire(d, { 'a.js': 'let a = 2;\n' }); dater(30);
+  assert.deepEqual(commitsDe(d), { 'a.js': 1 });
 });
 
 test('Parcours : le code d’un langage non lu est compté, sous les mêmes filtres que le code lu', (t) => {

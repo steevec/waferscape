@@ -106,6 +106,14 @@ L’état est relu à chaque chargement de page, hors du cache, sans rien écrir
 dossier analysé n’est pas forcément de confiance. Quand git est absent, échoue ou dépasse 10 secondes,
 rien n’est marqué.
 
+### Les fichiers souvent modifiés
+
+`git log` donne le nombre de commits des 12 derniers mois, hors fusions, qui ont modifié chaque fichier : leur
+élément porte `commits`, que lisent la fiche et « Par où commencer ». Créer un fichier n’est pas le modifier. Mêmes
+dépôts et mêmes précautions que pour les fichiers modifiés ; aucun auteur n’est lu. Limites : un fichier renommé ou
+déplacé repart de zéro, et un clone superficiel (`--depth`) ne connaît que ses derniers commits. Au-delà de
+5 secondes, la ville s’ouvre sans ce compte. Un fichier jamais modifié sur la période ne porte rien.
+
 ## La place de chaque fichier
 
 Chaque fichier devient un bâtiment avec une **couche** (son anneau), un **genre** (sa forme) et un
@@ -608,7 +616,7 @@ Elle rend le modèle au format `waferscape/0`, celui que la visionneuse consomme
 | `project` | `name`, `root`, `key` (chemin absolu normalisé, qui identifie le projet auprès des autres Waferscape) |
 | `layers` | les couches présentes, de `interface` à `database` |
 | `modules` | les secteurs, du plus fourni au moins fourni |
-| `elements` | un bâtiment par fichier et par table : `id`, `name`, `path`, `layer`, `module`, `kind`, `lines`, `complexity`, `features`, `modified` (facultatif, vrai pour un fichier changé depuis le dernier commit), `routes` (facultatif : les adresses que sert un fichier du serveur ou une page, telles qu’écrites dans le code, 500 au plus ; un groupe de routes, un préfixe ou une adresse calculée n’y sont pas, `features.routes` peut donc en compter plus ; en C#, seules les adresses de `MapGet` et semblables, pas celles des attributs `[HttpGet]` ; en Razor, `@page` et `[Route]` suivis d’une adresse qui commence par `/`) |
+| `elements` | un bâtiment par fichier et par table : `id`, `name`, `path`, `layer`, `module`, `kind`, `lines`, `complexity`, `features`, `modified` (facultatif, vrai pour un fichier changé depuis le dernier commit), `commits` (facultatif, nombre de commits des 12 derniers mois qui ont modifié le fichier), `routes` (facultatif : les adresses que sert un fichier du serveur ou une page, telles qu’écrites dans le code, 500 au plus ; un groupe de routes, un préfixe ou une adresse calculée n’y sont pas, `features.routes` peut donc en compter plus ; en C#, seules les adresses de `MapGet` et semblables, pas celles des attributs `[HttpGet]` ; en Razor, `@page` et `[Route]` suivis d’une adresse qui commence par `/`) |
 | `links` | un lien par paire : `from`, `to`, `kind`, `refs` (références relevées dans le code pour la paire, dans les deux sens — une fonction appelée, une table citée, chaque nom qu’un import fait entrer : elles règlent la cadence des impulsions). Facultatifs, pour les imports et les inclusions : `deferred`, vrai quand aucun import de `from` vers `to` n’est exécuté au chargement (`import()`, `require` dans une fonction, `import type`, `import { type A }` sauf si le `tsconfig.json` le plus proche active `verbatimModuleSyntax`, qui charge alors le fichier ; une option héritée d’un paquet npm n’est pas vue ; import Python dans une fonction ou sous `TYPE_CHECKING` ; en C# et Razor, type employé sans en hériter ; les autres langages ne sont pas distingués) ; `back`, présent quand `to` dépend aussi de `from`, `load` au chargement ou `deferred` ; `backKind`, la nature de ce retour quand ce n’est pas `kind` (`a` inclut `b`, qui importe une classe de `a`) |
 | `analysis` | `files`, `tables`, `links`, `limits` (facultatif : ce que la ville ne montre pas), `mostlyUnread` (facultatif, vrai quand le code d’un langage non lu dépasse le code lu : `limits` commence alors par lui), `empty` (facultatif : pourquoi la ville est vide), `cache` (`reused`, `read`), `fingerprint` (facultatif : empreinte du projet, voir plus bas), `ms` |
 

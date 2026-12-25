@@ -11,7 +11,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cle, modifiesSelonGit } from './git.js';
+import { cle, modificationsSelonGit, modifiesSelonGit } from './git.js';
 import { lister, extraire } from './scan.js';
 import { lireConfig, correspond, ErreurLocalisee } from './config.js';
 import { construireModele } from './model.js';
@@ -70,10 +70,12 @@ function relever(dossier) {
   return { racine, config, ...liste, reglages: reglage ? [reglage, ...reglages] : reglages };
 }
 
-// Fichiers relevés que git dit changés depuis le dernier commit. Sans le .gitignore, lister() n'a pas interrogé
-// git : on tente la racine seule.
-function modifiesDe({ racine, config, fichiers, depots }) {
-  const modifies = modifiesSelonGit(racine, config.gitignore ? depots : ['']);
+// Sans le .gitignore, lister() n'a pas interrogé git : on tente la racine seule.
+const depotsDe = ({ config, depots }) => (config.gitignore ? depots : ['']);
+
+// Fichiers relevés que git dit changés depuis le dernier commit.
+function modifiesDe(releve) {
+  const { racine, fichiers } = releve, modifies = modifiesSelonGit(racine, depotsDe(releve));
   return new Set(modifies.size ? fichiers.map((f) => f.chemin).filter((c) => modifies.has(cle(c))) : []);
 }
 
@@ -122,6 +124,12 @@ export function analyser(dossier, { cache = true } = {}) {
   // Hors du cache : un commit change l'état d'un fichier sans toucher à sa taille ni à sa date.
   const modifies = modifiesDe(releve);
   if (modifies.size) for (const e of modele.elements) if (e.kind !== 'table' && modifies.has(e.path)) e.modified = true;
+  // Hors de l'empreinte, qui se recalcule à chaque retour sur la page : l'historique coûte bien plus que l'état.
+  const modifications = modificationsSelonGit(racine, depotsDe(releve));
+  if (modifications.size) for (const e of modele.elements) {
+    const n = e.kind !== 'table' && modifications.get(cle(e.path));
+    if (n) e.commits = n;
+  }
   modele.analysis.fingerprint = empreinteDe(releve, modifies);
   modele.analysis.ms = Math.round(performance.now() - t0);   // lecture, construction du modèle et cache compris
   return modele;

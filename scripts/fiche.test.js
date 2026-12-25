@@ -119,6 +119,12 @@ test('un fichier qu’aucun test n’importe le dit dans sa fiche et dans le con
   for (const lignes of [lignesDe({ id: 'a', kind: 'class' }, ids), lignesDe({ id: 'b', kind: 'class' })]) assert.ok(!lignes.some(([libelle]) => libelle === 'Tests'));
 });
 
+test('la fiche dit combien de fois un fichier a été modifié en 12 mois, et se tait sans historique', () => {
+  assert.deepEqual(lignesDe({ kind: 'class', commits: 1 }).at(-1), ['Historique', 'Modifié 1 fois en 12 mois']);
+  assert.deepEqual(lignesDe({ kind: 'class', commits: 12 }).at(-1), ['Historique', 'Modifié 12 fois en 12 mois']);
+  for (const e of [{ kind: 'class' }, { kind: 'class', commits: 0 }]) assert.ok(!lignesDe(e).some(([libelle]) => libelle === 'Historique'));
+});
+
 test('un fichier modifié selon git le dit dans sa fiche et dans le contenu de son bâtiment', () => {
   const e = { kind: 'class', module: 'app', membres: ['a', 'b', 'c'].map((id) => ({ id, lines: 10, module: 'app' })) };
   const { liste, modifies } = membresDe(e, 2, null, new Set(['b']), new Set(['b', 'c']));
