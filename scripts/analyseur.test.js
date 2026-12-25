@@ -434,6 +434,25 @@ test('Composant : « src » d un <script>, d un <style> ou d un <template>', () 
   assert.equal(s.imports, undefined);
 });
 
+test('Composant : un <script> ou un <style> commenté est ignoré, « <!-- » dans un script ne commente rien', () => {
+  for (const langue of ['vue', 'svelte']) {
+    const c = extraire(langue, `<!-- <script>import fantome from "./fantome.js";</script>
+<style>@import "./fantome.css";</style> -->
+<script>
+import vrai from "./vrai.js";
+const ouvre = '<!--';
+function suite() {}
+</script>
+<p>texte</p>
+<!-- fin -->
+<style>@import "./vrai.css";</style>`);
+    assert.deepEqual(c.imports, ['./vrai.js'], langue);
+    assert.deepEqual(c.feuilles, ['./vrai.css'], langue);
+    assert.equal(c.fonctions, 1, langue);
+  }
+  assert.equal(extraire('vue', '<!-- <script>import a from "./a.js";</script> -->\n<template><p/></template>').imports, undefined);
+});
+
 test('Fichiers illisibles ou vides', () => {
   assert.equal(extraire('js', ''), null);
   assert.equal(extraire('js', 'a\0b'), null);

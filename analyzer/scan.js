@@ -814,7 +814,7 @@ function extraireJs(texte) {
   return e;
 }
 
-// Retire les blocs « <nom …>…</nom> » et, pour « !-- », les commentaires ; `corps` reçoit leur contenu.
+// Retire les blocs « <nom …>…</nom> » et, pour « !-- », les commentaires ; `corps` reçoit le contenu des blocs, jamais celui des commentaires.
 // Une forme dont la fermeture manque n'est plus cherchée : rien de ce qui suit ne la fermerait.
 // `balises` reçoit [nom, balise ouvrante], fermée ou non (« <style src="…" /> »).
 function retirerBlocs(t, noms, corps, balises) {
@@ -830,7 +830,7 @@ function retirerBlocs(t, noms, corps, balises) {
     fermant.lastIndex = ouvrant + 1;
     const f = ouvrant < 0 ? null : fermant.exec(t);
     if (!f) { restants.delete(nom); continue; }
-    if (corps) corps.push(t.slice(ouvrant + 1, f.index));
+    if (corps && !commentaire) corps.push(t.slice(ouvrant + 1, f.index));
     morceaux.push(t.slice(debut, r.index));
     debut = ouvrants.lastIndex = fermant.lastIndex;
   }
@@ -901,11 +901,11 @@ function compterEvenementsSvelte(t) {
 // ses liaisons d'événement et ses directives.
 function extraireComposant(texte, langue) {
   const scripts = [];
-  const reste = retirerBlocs(texte, ['script'], scripts);
+  // En une passe : un <script> commenté est sauté, un « <!-- » écrit dans un script ne commente rien.
+  const reste = retirerBlocs(texte, ['!--', 'script'], scripts);
   const e = scripts.length ? extraireJs(scripts.join('\n;\n')) : { lang: 'js' };
-  const gabarit = retirerBlocs(reste, ['style', '!--']);
   const styles = [];
-  retirerBlocs(retirerBlocs(reste, ['!--']), ['style'], styles);
+  const gabarit = retirerBlocs(reste, ['style'], styles);
   const sources = sourcesDeComposant(texte);
   const feuilles = [...new Set([...styles.flatMap((s) => importsDeStyle(s, masquerCss(s))), ...sources.style])];
   if (feuilles.length) e.feuilles = feuilles;
