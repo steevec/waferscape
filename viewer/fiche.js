@@ -7,7 +7,7 @@ import { langue, texte, pourcentage } from './langue.js';
 // chemin viennent du projet analysé, qui n'est pas de confiance, et ne sont jamais lus comme du HTML.
 
 // Le genre, par la lumière qu'il porte. Libellés communs à toutes les langues de l'analyseur (PHP,
-// JS/TS, Python, C#, Razor, Dart, Shell, SQL, HTML, CSS) : le genre dit le rôle du fichier, jamais sa langue.
+// JS/TS, Python, C#, Razor, Dart, Shell, PowerShell, SQL, HTML, CSS) : le genre dit le rôle du fichier, jamais sa langue.
 export const NOMS = { entry: texte('Interface (core)', 'Interface (cœur)'), page: texte('Page / view', 'Page / vue'), component: texte('Component', 'Composant'), style: texte('Stylesheet', 'Feuille de style'), class: texte('Class', 'Classe'), functions: texte('Functions', 'Fonctions'), routes: 'Routes / API', test: 'Tests', model: texte('Data access', 'Accès aux données'), table: texte('Database table', 'Table de base') };
 export const COUCHES = { interface: 'Interface', front: texte('Front end', 'Front'), server: texte('Server', 'Serveur'), data: texte('Data', 'Données'), database: texte('Database', 'Base de données') };
 

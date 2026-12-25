@@ -41,13 +41,14 @@ Un fichier modifié, ajouté ou retiré apparaît dès que tu recharges ; au ret
 | C# et Razor | `.cs`, `.razor`, `.cshtml` |
 | Dart | `.dart` |
 | Shell | `.sh`, `.bash`, `.zsh`, `.bats` |
+| PowerShell | `.ps1`, `.psm1` |
 | SQL | `.sql` |
 | Prisma | `schema.prisma` |
 | HTML | `.html`, `.htm` |
 | CSS | `.css`, `.scss`, `.less`, `.sass`, `.styl`, `.pcss` |
 
 Tout autre fichier n’est pas ouvert.
-Le code écrit dans un autre langage connu (Go, Java, Rust, Swift, C/C++, PowerShell…) est compté, et
+Le code écrit dans un autre langage connu (Go, Java, Rust, Swift, C/C++…) est compté, et
 le bilan le dit en premier : « 150 fichiers Go non dessinés : Waferscape ne lit pas ce langage. »
 Trois langages sont nommés au plus, les suivants sont additionnés. Ce compte suit les mêmes règles que les
 fichiers lus : dossiers tiers, `exclude` et `.gitignore` en sont retirés.
@@ -177,7 +178,8 @@ derniers (`tests`, `test`, `__tests__`, `spec`, `e2e`, `phpunit`, `cypress`…),
 - `data` / `model` : un dossier `models`, `data`, `repositories`…, une table Drift, ou au moins deux requêtes ;
 - `server` / `class` avec un type déclaré, `functions` sinon.
 
-**Shell** : `server` / `test` pour un fichier `.bats`, un nom comme `test-envoi.sh` ou un dossier de tests ;
+**Shell et PowerShell** : `server` / `test` pour un fichier `.bats` ou `.Tests.ps1`, un nom comme `test-envoi.sh`, un
+dossier de tests, ou des blocs `Describe` et `It` de Pester ;
 `server` / `functions` sinon. Un script ne compte pas dans la majorité qui place un JavaScript sans indice
 (ci-dessous) : un outil de construction peut se trouver à côté du code du navigateur.
 
@@ -291,10 +293,10 @@ Sept natures :
 
 | Nature | Ce qui le crée |
 |---|---|
-| `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP ; un `source` ou « `.` » de Shell, un `load` de Bats ; une vue partielle, une mise en page, un script ou une feuille de style qu’un écran Razor nomme |
-| `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un type C# employé, un morceau de classe `partial`, un composant Blazor posé dans une balise ; un `import`, `export` ou `part` de Dart ; un `@import`, `@use` ou `@forward` d’une feuille de style |
+| `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP ; un `source` ou « `.` » de Shell, un `load` de Bats ; un « `.` » de PowerShell ; une vue partielle, une mise en page, un script ou une feuille de style qu’un écran Razor nomme |
+| `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un type C# employé, un morceau de classe `partial`, un composant Blazor posé dans une balise ; un `import`, `export` ou `part` de Dart ; un `Import-Module` ou `using module` de PowerShell ; un `@import`, `@use` ou `@forward` d’une feuille de style |
 | `http` | une adresse demandée par un écran (un lien, un `fetch`, une adresse en clair) qui mène à une route déclarée ou à un fichier servi |
-| `call` | une fonction PHP définie dans le projet et appelée ailleurs ; un fichier du projet lancé par un script Shell |
+| `call` | une fonction PHP définie dans le projet et appelée ailleurs ; un fichier du projet lancé par un script Shell ou PowerShell |
 | `path` | un fichier du projet désigné en JS/TS ou en Python par un chemin écrit en clair, depuis le dossier du script ou, en JS/TS, depuis la racine du projet : page servie, script lancé, fichier relu par un test |
 | `sql` | un fichier qui cite une table dessinée |
 | `fk` | une clé étrangère entre deux tables dessinées |
@@ -374,6 +376,14 @@ du dossier du script (`$(dirname "$0")`, `${BASH_SOURCE[0]%/*}`, `$(cd … && pw
 que cette valeur). Les `cd` sont suivis. Un chemin relatif est cherché dans le dossier du script et dans chaque
 dossier au-dessus, jusqu’à la racine ; deux fichiers possibles : pas de lien. Un chemin cité dans un message, un
 commentaire ou un heredoc n’est pas un appel.
+
+**PowerShell** : mêmes règles, avec ou sans majuscules. Un script mène à ceux qu’il inclut (`. .\x.ps1`), aux
+modules qu’il charge par leur chemin (`Import-Module .\x.psm1`, `using module`) et aux fichiers qu’il lance :
+`& "$PSScriptRoot\x.ps1"`, `.\x.ps1`, `python x.py`, `powershell -File x.ps1`, `Start-Process`, `Start-Job -FilePath`,
+`New-ScheduledTaskAction`. Le dossier du script se lit dans `$PSScriptRoot`, `$PSCommandPath` ou
+`$MyInvocation.MyCommand.Path`, à travers `Split-Path`, `Join-Path`, `Resolve-Path`, `[IO.Path]::Combine`, `+` et une
+variable qui n’a reçu qu’une valeur. `Set-Location` et `Push-Location` sont suivis. Un chemin absolu compte s’il
+tombe dans le projet. Un test Pester mène au script dont il tire le nom du sien (`x.Tests.ps1` → `x.ps1`).
 
 **Composants** : dans un `.vue` ou un `.svelte`, le `src` d’un `<script>`, d’un `<style>` ou d’un
 `<template>` hors commentaire relie le composant au fichier à part. Une adresse distante reste sans lien.
@@ -551,6 +561,9 @@ Sans carte graphique (rendu logiciel), kanboard mettait 108 secondes avant ce re
 - **Shell, ce qui n’est pas suivi** : un chemin absolu ou bâti avec une autre variable, `bash -c "…"`, le texte
   envoyé par `ssh`, `python -m module`, une commande passée en argument à une fonction du projet, les scripts
   sans extension. Le SQL n’est lu que dans une variable, ou donné à `mysql`, `mariadb`, `psql`, `sqlite3`, `sqlcmd`.
+- **PowerShell, ce qui n’est pas suivi** : un paramètre, même avec une valeur par défaut, une variable de boucle ou
+  d’environnement, `-Command "…"`, `Invoke-Expression`, une boucle qui inclut tout un dossier (`Get-ChildItem *.ps1`),
+  un module cité par son seul nom, les manifestes `.psd1`.
 - **Les tables, par leur nom.** Vues, procédures stockées et déclencheurs ne sont pas suivis. Une
   requête écrite en clair dans une chaîne du programme n’est une table que si deux fichiers la nomment.
 - **Un gros projet n’a pas un bâtiment par fichier.** Au-delà de 400 éléments, les fichiers voisins
@@ -595,7 +608,7 @@ Le pipeline tient dans `analyzer/` :
 |---|---|
 | `scan.js` | parcourt le dossier, masque chaînes et commentaires, relève par motifs |
 | `texte.js` | outils de lecture partagés : masque, accolades, comptages |
-| `langages/` | un module par langage ajouté (`csharp.js`, `dart.js`, `shell.js`) ; `razor.js` prépare les écrans que `csharp.js` lit ; `index.js` dit comment en écrire un |
+| `langages/` | un module par langage ajouté (`csharp.js`, `dart.js`, `shell.js`, `powershell.js`) ; `commandes.js` porte ce que les scripts ont en commun ; `razor.js` prépare les écrans que `csharp.js` lit ; `index.js` dit comment en écrire un |
 | `git.js` | ce que le `.gitignore` du projet laisse voir, et les fichiers changés depuis le dernier commit |
 | `sql.js` | tables créées, citées, clés étrangères |
 | `chemins-python.js` | les fichiers qu’un script Python désigne par leur chemin |

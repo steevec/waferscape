@@ -24,6 +24,7 @@
 
 import csharp from './csharp.js';
 import dart from './dart.js';
+import powershell from './powershell.js';
 import shell from './shell.js';
 
-export const LANGAGES = new Map([csharp, dart, shell].map((l) => [l.langue, l]));
+export const LANGAGES = new Map([csharp, dart, powershell, shell].map((l) => [l.langue, l]));

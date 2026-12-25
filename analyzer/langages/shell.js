@@ -12,17 +12,10 @@
 // Non suivis : toute autre variable, un chemin absolu, « python -m module », « bash -c "…" », le texte envoyé par ssh, les fichiers donnés par « < »,
 // une fonction du projet qui reçoit une commande en argument, les scripts sans extension.
 
-import path from 'node:path';
 import { compterLignes, finChaine, sqlDesChaines } from '../texte.js';
-
-const mots = (liste) => new Set(liste.split(' '));
+import { CLIENT_SQL, DEPART, ICI, INCONNU, LONG_MAX, RESEAU, classer, enTest, mots, relierAppels, scriptsLances } from './commandes.js';
 
 // ---- Valeur d'un mot --------------------------------------------------------------
-
-// Dans la valeur d'un mot, ICI tient lieu du dossier du script, DEPART de celui d'où il est lancé, et
-// INCONNU de ce qu'on ne sait pas lire.
-const INCONNU = '\0', ICI = '\x01', DEPART = '\x02';
-const LONG_MAX = 300;   // au-delà, ce n'est plus un chemin (et une suite de « cd a » ne grossit pas sans fin)
 
 const connu = (v) => v.length <= LONG_MAX && /^[\x01\x02](?:\/[^\0-\x02]*)?$/.test(v);
 // Le dossier qui contient ce chemin.
@@ -33,22 +26,12 @@ const parent = (v) => (!connu(v) ? INCONNU : v.length === 1 || v.endsWith('/..')
 const MOTS_CLES = mots('if then else elif fi do done while until ! time coproc');
 const DECISIONS = mots('if elif while until');
 const DECLARATIONS = mots('export local readonly declare typeset');
-const RESEAU = mots('curl wget ssh scp sftp rsync ftp lftp nc ncat');
-const CLIENT_SQL = /(?:^|\/)(?:mysql|mariadb|psql|sqlite3|sqlcmd)(?:\.exe)?$/;
 const AFFECTATION = /^([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=/;
 // Ce qui lance une autre commande : ses options à valeur.
 const LANCEURS = new Map(Object.entries({
   exec: /^-a$/, command: null, builtin: null, nohup: null, setsid: null, env: /^-[uC]$/, sudo: /^-[ugUhpCD]$/, nice: /^-n$/, timeout: /^-[ks]$/,
   npx: /^-p$/, uv: null, poetry: null, pipenv: null, run: /^(?:-p|--python|--with|--extra|--group)$/,
 }));
-// Interprètes : leur nom, la variable qui le porte d'habitude, l'option qui remplace le fichier, celles à valeur.
-const INTERPRETES = [
-  [/^(?:ba|z|da|k)?sh$/, /^(?:BASH|SHELL)(?:_BIN)?$/i, /^-[a-z]*[cs]$/, /^[-+][a-z]*[oO]$|^--(?:rcfile|init-file)$/],
-  [/^(?:python[\d.]*|pythonw|py|pypy\d?)$/, /^PY(?:THON)?\d*(?:_\w+)?$/i, /^-[A-Za-z]*[cm]$/, /^-[WX]$/],
-  [/^(?:node|nodejs|tsx|ts-node|bun|deno)$/, /^NODE(?:_BIN)?$/i, /^(?:-e|-p|-pe|--eval|--print)$/, /^(?:-r|--require|--import|--loader|-C|--conditions)$/],
-  [/^php[\d.]*$/, /^PHP\d*(?:_BIN)?$/i, /^-[rSBRE]$/, /^-[dczt]$/],
-];
-const PYTHON = INTERPRETES[1];
 
 // ---- Lecture ----------------------------------------------------------------------
 
@@ -57,8 +40,6 @@ const VARIABLE = /\$(?:\{(\w+)(?:\[0\])?(%\/\*|:[aA]:h|:?\?[^{}$"'`\\]*)?\}|([A-
 const COMMENTAIRE = /[^\n]*/y, COMMENTAIRE_COURT = /[^\n`]*/y;   // entre « ` », il s'arrête au suivant
 const PARENTHESES_VIDES = /\([ \t]*\)/y;
 const HEREDOC = /<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|<>()'"`\\]+))/y;
-
-const enTest = (nom) => /\.bats$/i.test(nom) || /(?:^tests?|[._-]tests?)(?:[._-].*)?\.\w+$/i.test(nom);
 
 function extraire(t, chemin = '') {
   const nomDuFichier = chemin.slice(chemin.lastIndexOf('/') + 1), bats = /\.bats$/i.test(nomDuFichier), test = enTest(nomDuFichier);
@@ -122,22 +103,9 @@ function extraire(t, chemin = '') {
     if (cmd[k] === '.' || cmd[k] === 'source') { citer(cmd[k + 1], c, 'include'); return; }
     if (bats && cmd[k] === 'load') { const v = cmd[k + 1] || ''; citer(v.startsWith(ICI) ? v : `${ICI}/${v}`, c, 'load'); return; }
     const variable = cmd[k] === INCONNU ? cmd.noms[k] || '' : '';
-    const interprete = INTERPRETES.find(([n, v]) => n.test(nom) || (variable && v.test(variable)));
-    if (nom === 'pytest' || (interprete === PYTHON && cmd[k + 1] === '-m' && cmd[k + 2] === 'pytest')) {
-      for (const v of cmd.slice(k + 1)) if (/^[^-].*\.py(?:::|$)/.test(v)) citer(v.split('::', 1)[0], c, 'call');
-      return;
-    }
-    if (!interprete) {
-      if (cmd[k].includes('/')) citer(cmd[k], c, 'call');
-      const p = cmd.indexOf('--python', k) + 1;   // un script donné à Blender
-      if (p && /\.py$/.test(cmd[p])) citer(cmd[p], c, 'call');
-      return;
-    }
-    for (k++; k < cmd.length; k++) {
-      if (interprete[2].test(cmd[k])) return;
-      if (interprete[3].test(cmd[k])) k++;
-      else if (!/^[-+]/.test(cmd[k]) && !(cmd[k] === 'run' && /^(?:bun|deno)$/.test(nom))) { citer(cmd[k], c, 'call'); return; }
-    }
+    const scripts = scriptsLances(cmd, k, nom, variable);
+    if (scripts) for (const v of scripts) citer(v, c, 'call');
+    else if (cmd[k].includes('/')) citer(cmd[k], c, 'call');
   };
 
   const fonction = (nom, c) => { fonctions++; if (test && /^test/i.test(nom)) tests++; c.fonction = true; };
@@ -190,7 +158,7 @@ function extraire(t, chemin = '') {
     if (l.length === 1) {
       const dernier = l[0][l[0].length - 1];
       if (l[0][0] === 'dirname') return parent(dernier);
-      if (/^g?(?:readlink|realpath)$/.test(l[0][0])) return connu(dernier) ? dernier : INCONNU;
+      if (/^(?:g?(?:readlink|realpath)|cygpath)$/.test(l[0][0])) return connu(dernier) ? dernier : INCONNU;
       if (l[0].join(' ') === 'git rev-parse --show-toplevel') return DEPART;
     }
     const sur = l.every(([n]) => n === 'cd' || n === 'pwd' || n === 'exit' || n === 'return') && l.some(([n]) => n === 'pwd');
@@ -322,39 +290,9 @@ function extraire(t, chemin = '') {
   return e;
 }
 
-// ---- Classement -------------------------------------------------------------------
-
-const DOSSIERS_TESTS = mots('test tests spec specs e2e bats');
-
-function classer({ nom, dossiers }, e) {
-  return { layer: 'server', kind: e.tests || enTest(nom) || dossiers.some((d) => DOSSIERS_TESTS.has(d)) ? 'test' : 'functions' };
-}
-
-// ---- Liens ------------------------------------------------------------------------
-
-function relier(recs, ajouter, { tous }) {
-  const parChemin = new Map(tous.map((r) => [r.chemin, r]));
-  const fichier = (dossier, reste) => parChemin.get(path.posix.normalize(dossier + reste)) || null;
-  for (const r of recs) {
-    const dossier = r.chemin.slice(0, r.chemin.lastIndexOf('/') + 1);
-    for (const [duScript, reste, nature, n] of r.e.appelle || []) {
-      let cible = null;
-      if (duScript) cible = fichier(dossier, reste) || (nature === 'load' ? fichier(dossier, reste + '.bash') : null);
-      else {
-        // D'où le script est lancé n'est pas écrit : la racine du projet, son dossier, ou un dossier entre
-        // les deux. Deux fichiers possibles : pas de lien.
-        const trouves = new Set();
-        for (let d = dossier; ; d = d.slice(0, d.lastIndexOf('/', d.length - 2) + 1)) {
-          const f = fichier(d, reste);
-          if (f) trouves.add(f);
-          if (!d) break;
-        }
-        if (trouves.size === 1) [cible] = trouves;
-      }
-      ajouter(r, cible, nature === 'call' ? 'call' : 'include', n);
-    }
-  }
-}
+// « load aide » de Bats sous-entend « .bash ».
+const essais = (c, nature) => (nature === 'load' ? [c, c + '.bash'] : [c]);
+const relier = (recs, ajouter, projet) => relierAppels(recs, ajouter, projet, { essais });
 
 export default {
   langue: 'shell',
