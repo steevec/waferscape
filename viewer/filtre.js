@@ -1,11 +1,12 @@
 // Ce qui reste allumé quand on isole une partie de la ville : une couche (un anneau), un genre, ce qui n'a aucun lien, ce qui
-// a changé selon git ou ce qui dépend en boucle (légende), un module (son nom au bord du wafer) ou les liens d'un bâtiment (sa fiche). Un seul filtre à la fois,
+// a changé selon git, ce qui dépend en boucle ou ce qu'aucun test n'importe (légende), un module (son nom au bord du wafer) ou les liens d'un bâtiment (sa fiche). Un seul filtre à la fois,
 // combiné aux genres masqués depuis la légende (les tests, pour lire le code), autant qu'on veut.
 // Sans DOM ni three.js : tout se calcule et se teste hors navigateur (scripts/filtre.test.js).
 import { boucles, lienDeBoucle } from './boucles.js';
+import { sansTest } from './sans-test.js';
 
-// filtre : null, ou { type: 'couche' | 'genre' | 'module' | 'liens' | 'sans-lien' | 'modifies' | 'boucles', valeur } (valeur : couche,
-// genre, module, id d'élément ; null pour les trois derniers).
+// filtre : null, ou { type: 'couche' | 'genre' | 'module' | 'liens' | 'sans-lien' | 'modifies' | 'boucles' | 'sans-test', valeur } (valeur : couche,
+// genre, module, id d'élément ; null pour les quatre derniers).
 export const memeFiltre = (a, b) => a?.type === b?.type && a?.valeur === b?.valeur;
 
 // Ids des fichiers et des tables sans aucun lien détecté, ni entrant ni sortant. Lu sur les liens d'avant le
@@ -24,7 +25,7 @@ export function modifies(model) {
   return new Set(((model.origine ?? model).elements || []).filter((e) => e?.modified).map((e) => e.id));
 }
 // Filtres sans valeur : une liste d'ids, relevée sur les fichiers.
-const LISTES = { 'sans-lien': sansLien, modifies, boucles };
+const LISTES = { 'sans-lien': sansLien, modifies, boucles, 'sans-test': sansTest };
 // Champ d'un élément que compare chaque filtre à valeur.
 const CHAMPS = { couche: 'layer', genre: 'kind', module: 'module' };
 
@@ -47,8 +48,9 @@ function busPortant(model, garde) {
 //   sans-lien : les bâtiments sans lien, ou qui regroupent au moins un fichier sans lien ; aucun bus.
 //   modifies  : de même, les bâtiments d'un fichier changé depuis le dernier commit.
 //   boucles   : de même, les bâtiments d'un fichier pris dans une boucle, et les seuls bus internes à une boucle.
-// Le cœur reste allumé comme repère, sauf pour ces trois derniers, où il dirait un lien, une absence de lien ou
-// un changement qui n'existe pas.
+//   sans-test : de même, les bâtiments d'un fichier qu'aucun test n'importe ; aucun bus.
+// Le cœur reste allumé comme repère, sauf pour ces quatre derniers, où il dirait un lien, une absence de lien ou
+// de test, ou un changement qui n'existe pas.
 function choisir(model, filtre) {
   if (!filtre) return null;
   const { type, valeur } = filtre;

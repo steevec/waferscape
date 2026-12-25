@@ -36,8 +36,8 @@ export const tailleDe = (n, kind) => `${nombre(n)} ${kind === 'table' ? NOMS_TRA
 export const genreDe = (e) => e.role ? (NOMS[e.role.kind] || e.role.kind) + texte(' (at the city core)', ' (au cœur de la ville)') : NOMS[e.kind] || e.kind;
 
 // Lignes de description de l'élément : [libellé, valeur]. Une valeur absente ne donne pas de ligne ;
-// une couche ou un genre inconnu s'affiche tel quel.
-export function lignesDe(e) {
+// une couche ou un genre inconnu s'affiche tel quel. `nonTestes` : ids de sans-test.js ; un bâtiment regroupé le dit dans son contenu.
+export function lignesDe(e, nonTestes = null) {
   const lignes = [];
   const couche = e.role?.layer || e.layer;
   if (couche) lignes.push([texte('Layer', 'Couche'), COUCHES[couche] || couche]);
@@ -51,6 +51,7 @@ export function lignesDe(e) {
   if (Number.isFinite(e.complexity)) lignes.push([Array.isArray(e.membres) ? texte('Peak complexity', 'Complexité (la plus forte)') : texte('Complexity', 'Complexité'), pourcentage(e.complexity)]);
   // Fichier changé depuis le dernier commit (analyzer/git.js) ; un bâtiment regroupé le dit dans son contenu.
   if (e.modified) lignes.push(['Git', texte('Uncommitted changes', 'Modifié depuis le dernier commit')]);
+  if (nonTestes?.has(e.id)) lignes.push(['Tests', texte('No test imports it, even indirectly', 'Aucun test ne l’importe, même indirectement')]);
   return lignes;
 }
 
@@ -61,8 +62,9 @@ export function lignesDe(e) {
 // s'il tombe au-delà des `max` listés, il prend la tête de la liste pour rester visible.
 // `isoles` (filtre.js, sansLien) : ids sans aucun lien détecté ; ces fichiers le disent dans leur détail, et
 // `sansLien` les compte tous, même au-delà des `max` listés. `modifies` : de même pour les fichiers changés selon git,
-// `enBoucle` (boucles.js) pour ceux qui dépendent les uns des autres en boucle.
-export function membresDe(e, max = 200, cherche = null, isoles = null, modifies = null, enBoucle = null) {
+// `enBoucle` (boucles.js) pour ceux qui dépendent les uns des autres en boucle, `nonTestes` (sans-test.js)
+// pour ceux qu'aucun test n'importe.
+export function membresDe(e, max = 200, cherche = null, isoles = null, modifies = null, enBoucle = null, nonTestes = null) {
   const membres = Array.isArray(e?.membres) ? e.membres : [];
   let choisis = membres.slice(0, max);
   const rang = cherche == null ? -1 : membres.findIndex((m) => m.id === cherche);
@@ -71,11 +73,11 @@ export function membresDe(e, max = 200, cherche = null, isoles = null, modifies 
     id: m.id,
     nom: m.name || m.id || '',
     chemin: m.path || '',
-    detail: [Number.isFinite(m.lines) ? tailleDe(m.lines, e.kind) : '', m.module && m.module !== e.module ? m.module : '', isoles?.has(m.id) ? texte('no link', 'sans lien') : '', modifies?.has(m.id) ? texte('modified', 'modifié') : '', enBoucle?.has(m.id) ? texte('in a loop', 'en boucle') : ''].filter(Boolean).join(' · '),
+    detail: [Number.isFinite(m.lines) ? tailleDe(m.lines, e.kind) : '', m.module && m.module !== e.module ? m.module : '', isoles?.has(m.id) ? texte('no link', 'sans lien') : '', modifies?.has(m.id) ? texte('modified', 'modifié') : '', enBoucle?.has(m.id) ? texte('in a loop', 'en boucle') : '', nonTestes?.has(m.id) ? texte('no test', 'sans test') : ''].filter(Boolean).join(' · '),
     cherche: rang >= 0 && m === membres[rang],
   }));
   const compter = (ids) => (ids ? membres.filter((m) => ids.has(m.id)).length : 0);
-  return { liste, reste: Math.max(0, membres.length - liste.length), sansLien: compter(isoles), modifies: compter(modifies), enBoucle: compter(enBoucle) };
+  return { liste, reste: Math.max(0, membres.length - liste.length), sansLien: compter(isoles), modifies: compter(modifies), enBoucle: compter(enBoucle), sansTest: compter(nonTestes) };
 }
 
 // La boucle d'un fichier (boucles.js) : { total, autres: [{ id, nom, chemin }], reste }, les autres par nom, `max` au

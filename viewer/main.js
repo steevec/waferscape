@@ -21,6 +21,7 @@ import { departs } from './departs.js';
 import { choisirDirection, coupe, partVue, pointsDuCadre, releverRelief } from './degagement.js';
 import { boucles } from './boucles.js';
 import { accorder, appliquer, memeFiltre, modifies, sansLien } from './filtre.js';
+import { sansTest } from './sans-test.js';
 import { prioritesDe } from './etiquettes.js';
 import { ecrireEtat, lireEtat, repereDe, titreOnglet, trouver } from './etat.js';
 import { buildCity, garderBus } from './city.js';
@@ -315,8 +316,8 @@ const toutRevoir = document.createElement('button');
 toutRevoir.type = 'button'; toutRevoir.className = 'reafficher'; toutRevoir.hidden = true;
 toutRevoir.textContent = texte('Show all', 'Tout réafficher');
 genres.append(toutRevoir);
-// Dernières entrées : ce qui a changé selon git, ce qui dépend en boucle, puis ce qui n'est relié à rien. Absentes quand leur liste est vide.
-const isoles = sansLien(model), changes = modifies(model), enBoucle = boucles(model), auChargement = boucles(model, true);
+// Dernières entrées : ce qui a changé selon git, ce qui dépend en boucle, ce qu'aucun test n'importe, puis ce qui n'est relié à rien. Absentes quand leur liste est vide.
+const isoles = sansLien(model), changes = modifies(model), enBoucle = boucles(model), auChargement = boucles(model, true), nonTestes = sansTest(model);
 function ajouterListe(type, ids, nom, aide) {
   if (!ids.size) return;
   const b = document.createElement('button'), trait = document.createElement('i'), libelle = document.createElement('span'), nombre = document.createElement('small');
@@ -333,6 +334,9 @@ const AIDE_BOUCLE = texte('Often harmless when an import is made only when neede
 ajouterListe('boucles', enBoucle, texte('In a loop', 'En boucle'),
   texte('Files that lead back to themselves through their imports: a imports b, which imports a. Lights them up with the links of their loop. ', 'Fichiers qui reviennent à eux-mêmes par leurs imports : a importe b, qui importe a. Les éclaire avec les liens de leur boucle. ') + AIDE_BOUCLE
   + (auChargement.size === enBoucle.size ? '' : texte(` Still in a loop without those: ${auChargement.size.toLocaleString(langue)}.`, ` Encore en boucle sans ceux-là : ${auChargement.size.toLocaleString(langue)}.`)));
+// Dire « importe », pas « couvert » : rien n'est exécuté (sans-test.js).
+ajouterListe('sans-test', nonTestes, texte('No test', 'Sans test'),
+  texte('Code files that no test imports, even through other files. Read from the links, not a coverage measure: a test that goes through the network, a browser or a dynamic load leaves no link. Stylesheets, the interface layer, SQL files and tables are left out.', 'Fichiers de code qu’aucun test n’importe, même en passant par d’autres fichiers. Lu dans les liens, ce n’est pas une mesure de couverture : un test qui passe par le réseau, un navigateur ou un chargement dynamique ne laisse pas de lien. Feuilles de style, couche interface, fichiers SQL et tables sont laissés de côté.'));
 ajouterListe('sans-lien', isoles, texte('No link detected', 'Sans lien détecté'),
   texte('Files and tables with no detected link to another one. They may still be in use: a script run by hand, an entry page or a dynamic load leaves no link.', 'Fichiers et tables sans aucun lien détecté avec un autre. Ils peuvent servir quand même : un script lancé à la main, une page d’entrée ou un chargement dynamique ne laisse pas de lien.'));
 // Les anneaux de la ville, dans leur ordre : le petit dessin de chaque ligne montre où est la sienne. Une seule couche
@@ -693,7 +697,7 @@ const noterFiche = () => fichesQuittees.set(ouvert, { haut: fiche.scrollTop, ouv
 // Contenu d'un bâtiment regroupé : ses fichiers. Ils n'ont pas de bâtiment à eux, chacun ouvre sa propre fiche.
 // `cherche` : fichier dont on revient, teinté (classe « cherche ») et ramené à l'écran.
 function listeMembres(e, cherche) {
-  const { liste, reste, sansLien: seuls, modifies: touches, enBoucle: pris } = membresDe(e, 200, cherche, isoles, changes, enBoucle);
+  const { liste, reste, sansLien: seuls, modifies: touches, enBoucle: pris, sansTest: oublies } = membresDe(e, 200, cherche, isoles, changes, enBoucle, nonTestes);
   if (!liste.length) return null;
   const ul = noeud('ul', {}, liste.map((m) => {
     const b = bouton('membre', noeud('b', m.nom), m.detail ? noeud('small', m.detail) : null);
@@ -703,6 +707,7 @@ function listeMembres(e, cherche) {
   return noeud('section', noeud('h3', texte('Contents', 'Contenu'), noeud('span', e.membres.length.toLocaleString(langue))),
     touches ? noeud('p', { className: 'aucun' }, texte(`${touches.toLocaleString(langue)} modified since the last commit`, `${touches.toLocaleString(langue)} ${touches > 1 ? 'modifiés' : 'modifié'} depuis le dernier commit`)) : null,
     pris ? noeud('p', { className: 'aucun' }, texte(`${pris.toLocaleString(langue)} in an import loop`, `${pris.toLocaleString(langue)} dans une boucle d’imports`)) : null,
+    oublies ? noeud('p', { className: 'aucun' }, texte(`${oublies.toLocaleString(langue)} that no test imports`, `${oublies.toLocaleString(langue)} qu’aucun test n’importe`)) : null,
     seuls ? noeud('p', { className: 'aucun' }, texte(`${seuls.toLocaleString(langue)} with no link detected`, `${seuls.toLocaleString(langue)} sans lien détecté`)) : null, ul,
     reste ? noeud('p', { className: 'aucun' }, texte(`… and ${reste.toLocaleString(langue)} more.`, `… et ${reste.toLocaleString(langue)} de plus.`)) : null);
 }
@@ -756,7 +761,7 @@ const boutonModule = (nom) => { const b = bouton('module', nom); b.title = texte
 function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
   const fermer = bouton('fermer', '×'); fermer.title = texte('Close (Esc)', 'Fermer (Échap)'); fermer.setAttribute('aria-label', texte('Close details', 'Fermer la fiche'));
   const dl = document.createElement('dl');
-  for (const [libelle, valeur] of lignesDe(e)) dl.append(noeud('dt', libelle), noeud('dd', libelle === 'Module' && valeur === batiment.module ? boutonModule(valeur) : valeur));
+  for (const [libelle, valeur] of lignesDe(e, nonTestes)) dl.append(noeud('dt', libelle), noeud('dd', libelle === 'Module' && valeur === batiment.module ? boutonModule(valeur) : valeur));
   const voir = bouton('voir', texte('View on wafer', 'Voir sur le wafer')); voir.title = texte('Center the building in view', 'Cadre le bâtiment dans la vue');
   // Rien à isoler dans la ville quand tous les liens d'un fichier restent dans son bâtiment.
   const isoler = [...liens.sortants, ...liens.entrants].some((g) => batimentDe(model, g.autre) !== batiment.id) ? bouton('isoler', texte('Isolate its links', 'Isoler ses liens')) : null;

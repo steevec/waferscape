@@ -110,6 +110,15 @@ test('boucle : la fiche liste les autres fichiers par nom, le contenu d’un bâ
   assert.equal(membresDe(e).enBoucle, 0);
 });
 
+test('un fichier qu’aucun test n’importe le dit dans sa fiche et dans le contenu de son bâtiment', () => {
+  const e = { kind: 'class', module: 'app', membres: ['a', 'b', 'c'].map((id) => ({ id, lines: 10, module: 'app' })) }, ids = new Set(['b', 'c']);
+  const { liste, sansTest } = membresDe(e, 2, null, null, null, null, ids);
+  assert.deepEqual(liste.map((m) => m.detail), ['10 lignes', '10 lignes · sans test']);
+  assert.deepEqual([sansTest, membresDe(e).sansTest], [2, 0]);
+  assert.deepEqual(lignesDe({ id: 'b', kind: 'class' }, ids).at(-1), ['Tests', 'Aucun test ne l’importe, même indirectement']);
+  for (const lignes of [lignesDe({ id: 'a', kind: 'class' }, ids), lignesDe({ id: 'b', kind: 'class' })]) assert.ok(!lignes.some(([libelle]) => libelle === 'Tests'));
+});
+
 test('un fichier modifié selon git le dit dans sa fiche et dans le contenu de son bâtiment', () => {
   const e = { kind: 'class', module: 'app', membres: ['a', 'b', 'c'].map((id) => ({ id, lines: 10, module: 'app' })) };
   const { liste, modifies } = membresDe(e, 2, null, new Set(['b']), new Set(['b', 'c']));
