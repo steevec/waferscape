@@ -10,6 +10,20 @@ import { texte } from './langue.js';
 // tourné de θ autour de y regarde vers l'extérieur (sa face +x pointe à l'opposé du centre).
 export const RING_LAYERS = ['front', 'server', 'data', 'database'];
 
+// Couches de la ville, du cœur vers le bord, pour la légende : [{ layer, Ra, Rb, nombre }], fichiers comptés
+// dans les bâtiments regroupés. Le cœur et l'anneau des autres pages, s'il existe, ne font qu'une couche. Un seul
+// fichier au cœur peut n'être qu'un point d'entrée d'une autre couche (`role`, analyzer/model.js) : `entree` le dit.
+export function couchesDe({ R0, core, rings }, elements) {
+  const nombres = new Map(), pages = elements.filter((e) => e?.layer === 'interface');
+  for (const e of elements) if (e) nombres.set(e.layer, (nombres.get(e.layer) || 0) + (e.membres?.length || 1));
+  const zones = rings.map(({ layer, Ra, Rb }) => ({ layer, Ra, Rb }));
+  if (core) {
+    if (zones[0]?.layer === 'interface') zones[0].Ra = 0;
+    else zones.unshift({ layer: 'interface', Ra: 0, Rb: R0, ...(pages.every((e) => e.role) && { entree: true }) });
+  }
+  return zones.filter((z) => nombres.has(z.layer)).map((z) => ({ ...z, nombre: nombres.get(z.layer) }));
+}
+
 // Un élément incomplet reste affichable : trait non numérique ou négatif retiré, `lines` absent -> 0,
 // `complexity` absente -> 0.5 (bâtiment à demi chargé), module et couche absents nommés. Rendu tel
 // quel s'il est déjà complet (même objet) ; rendu null si l'entrée n'est pas un élément.

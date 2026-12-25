@@ -16,6 +16,17 @@ test('genre : ses bâtiments et le cœur, tous les bus', () => {
   assert.deepEqual(vus({ type: 'genre', valeur: 'class' }), ['coeur,a,c', 'coeurb,ba,at,ct']);
 });
 
+test('couche : son anneau et le cœur, les bus qui la touchent ; les pages hors du cœur s’éteignent', () => {
+  assert.deepEqual(vus({ type: 'couche', valeur: 'database' }), ['coeur,t', 'at,ct']);
+  const m = { ...model, elements: [...model.elements, el('p', 'page', 'ventes', 'interface')] };
+  const allumes = (valeur) => m.elements.filter(appliquer(m, { type: 'couche', valeur }).allume).map((e) => e.id).join();
+  assert.equal(allumes('server'), 'coeur,a,b,c');
+  assert.equal(allumes('interface'), 'coeur,p');
+  // Les bâtiments portent une copie de l'élément (layout.js) : le cœur se reconnaît à son identifiant.
+  assert.equal(appliquer(m, { type: 'couche', valeur: 'server' }).allume({ ...m.elements[0] }), true);
+  assert.deepEqual([...accorder(m, { type: 'couche', valeur: 'database' }, new Set(['table', 'class']))], ['class']);
+});
+
 test('module : ses bâtiments et le cœur, les bus qui le touchent', () => {
   assert.deepEqual(vus({ type: 'module', valeur: 'ventes' }), ['coeur,a,b', 'coeurb,ba,at']);
 });

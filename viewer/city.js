@@ -356,7 +356,7 @@ function etiquettesModules(L) {
     items.push({ o, div, c, n, t0: s.t0, t1: s.t1, l: 28 + 11 * s.module.length, h: 26, mesure: false, place: undefined, poids: s.t1 - s.t0 });
   }
   // Tracés posés sous les noms par brancher() ; sans page (tests), il n'y en a pas.
-  let traces = null, actif = null, vue = null;
+  let traces = null, actif = null, anneau = null, vue = null;
   // Point du sol projeté à l'écran, en px ; null derrière la caméra.
   const projeter = (r, c, n) => {
     v.set(c * r, 1.2, n * r).project(vue);
@@ -375,7 +375,20 @@ function etiquettesModules(L) {
     traces.ombre.setAttribute('d', traits); traces.trait.setAttribute('d', traits); traces.point.setAttribute('d', points);
     tracerActif();
   }
-  // Nom survolé ou atteint au clavier : son secteur entier s'éclaire, son trait aussi.
+  // Cercle du sol projeté à l'écran, coupé devant l'œil : de près, une partie de l'anneau passe derrière la caméra.
+  const PAS_CERCLE = 96;
+  function cercle(r) {
+    const points = Array.from({ length: PAS_CERCLE }, (_, i) => { const t = i / PAS_CERCLE * 2 * Math.PI; return new THREE.Vector3(Math.cos(t) * r, 1.2, -Math.sin(t) * r).applyMatrix4(vue.matrixWorldInverse); });
+    const z = -Math.max(1, vue.near), contour = [];
+    points.forEach((p, i) => {
+      const q = points[(i + 1) % PAS_CERCLE];
+      if (p.z <= z) contour.push(p);
+      if ((p.z <= z) !== (q.z <= z)) contour.push(p.clone().lerp(q, (z - p.z) / (q.z - p.z)));
+    });
+    if (contour.length < 3) return '';
+    return 'M' + contour.map((p) => { p.applyMatrix4(vue.projectionMatrix); return px([(p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight]); }).join('L') + 'Z';
+  }
+  // Nom survolé ou atteint au clavier : son secteur entier s'éclaire, son trait aussi. Couche de la légende : son anneau.
   function tracerActif() {
     if (!traces || !vue) return;
     let contour = [];
@@ -385,7 +398,7 @@ function etiquettesModules(L) {
       contour = [...arc(L.R0), ...arc(r0).reverse()];
       if (contour.includes(null)) contour = [];
     }
-    traces.secteur.setAttribute('d', contour.length ? 'M' + contour.map(px).join('L') + 'Z' : '');
+    traces.secteur.setAttribute('d', anneau ? cercle(anneau.Rb) + (anneau.Ra ? cercle(anneau.Ra) : '') : contour.length ? 'M' + contour.map(px).join('L') + 'Z' : '');
     traces.vif.setAttribute('d', actif?.trait ? `M${px(actif.trait)}L${px(actif.trait.slice(2))}` : '');
   }
   let cle = '', priorites = new Map();
@@ -412,6 +425,8 @@ function etiquettesModules(L) {
     },
     // Éclaire le secteur de ce nom (son élément), ou plus aucun (null).
     eclairer(div) { actif = items.find((it) => it.div === div) || null; tracerActif(); },
+    // Éclaire un anneau { Ra, Rb } (couchesDe, layout.js ; Ra nul : le disque du cœur), ou plus aucun (null).
+    eclairerAnneau(zone) { anneau = zone; tracerActif(); },
     // Rectangles pris à l'écran par les noms des modules et les panneaux, après mettreAJour.
     get occupees() { return occupees; },
     // Modules à nommer d'abord quand la place manque (etiquettes.js, prioritesDe).

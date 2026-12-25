@@ -52,7 +52,7 @@ export function titreOnglet(projet, batiment = null) {
 export function lireEtat(fragment) {
   const p = new URLSearchParams(String(fragment ?? '').replace(/^#/, ''));
   const repere = (cle, cleNom) => (p.has(cle) ? { chemin: p.get(cle), nom: p.get(cleNom), groupe: cle.endsWith('groupe') } : null);
-  const type = ['genre', 'module', 'liens', 'liens-groupe', ...SANS_VALEUR].find((t) => p.has(t));
+  const type = ['couche', 'genre', 'module', 'liens', 'liens-groupe', ...SANS_VALEUR].find((t) => p.has(t));
   const nombres = (p.get('camera') || '').split(',').map((v) => (v.trim() ? Number(v) : NaN));
   return {
     choix: repere('fichier', 'nom') || repere('groupe', 'nom'),

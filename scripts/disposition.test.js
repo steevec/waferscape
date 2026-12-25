@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { cadrageDepart, cadrageProche, cadrageZone, dansZone, layoutRadial } from '../viewer/layout.js';
+import { cadrageDepart, cadrageProche, cadrageZone, couchesDe, dansZone, layoutRadial } from '../viewer/layout.js';
 import { generateDemo } from '../demo/generate-demo.js';
 
 function rng(seed) {
@@ -197,4 +197,21 @@ test('cadrage dans une zone libre : tout y tient, au plus près, et rien à refa
     assert.ok(dansZone(vus(recul + 50), zone), 'un recul plus long reste centré dans la zone');
   }
   assert.ok(!dansZone([[0, 0, 5]], zone), 'un point derrière la caméra n’est pas vu');
+});
+
+test('couches de la légende : du cœur vers le bord, celles du projet seulement, fichiers regroupés comptés', () => {
+  const el = (id, layer, plus = {}) => ({ id, name: id, layer, module: 'm', kind: 'class', lines: 100, complexity: 0.5, features: {}, ...plus });
+  const lire = (elements) => couchesDe(layoutRadial({ elements }), elements).map((c) => `${c.entree ? 'entrée' : c.layer} ${c.nombre}`);
+  const base = [el('t', 'database', { kind: 'table' }), el('a', 'server', { membres: [{}, {}, {}] }), el('b', 'server')];
+  assert.deepEqual(lire([...base, el('i', 'interface')]), ['interface 1', 'server 4', 'database 1']);
+  assert.deepEqual(lire(base), ['server 4', 'database 1']);
+  // Un fichier du serveur posé au cœur faute de page n'est pas une interface ; à côté d'une vraie page, si.
+  const entree = el('i', 'interface', { role: { layer: 'server', kind: 'class' } });
+  assert.deepEqual(lire([...base, entree]), ['entrée 1', 'server 4', 'database 1']);
+  const deux = [...base, entree, el('p', 'interface', { kind: 'page' })], L = layoutRadial({ elements: deux }), zones = couchesDe(L, deux);
+  assert.deepEqual(zones.map((c) => `${c.layer} ${c.nombre}`), ['interface 2', 'server 4', 'database 1']);
+  // Le disque du cœur et l'anneau des autres pages ne font qu'un ; chaque zone commence après la précédente.
+  assert.equal(zones[0].Ra, 0);
+  assert.equal(zones[0].Rb, L.rings[0].Rb);
+  zones.slice(1).forEach((z, i) => assert.ok(z.Ra >= zones[i].Rb && z.Rb > z.Ra));
 });

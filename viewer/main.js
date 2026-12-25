@@ -14,7 +14,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
-import { LIENS_A_PLAT, NOMS, NOMS_LIEN, batimentDe, boucleDe, fichierDe, genreDe, lignesDe, membresDe, rangerLiens, tailleDe, traitsDe, vueDe } from './fiche.js';
+import { COUCHES, LIENS_A_PLAT, NOMS, NOMS_LIEN, batimentDe, boucleDe, fichierDe, genreDe, lignesDe, membresDe, rangerLiens, tailleDe, traitsDe, vueDe } from './fiche.js';
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { choisirDirection, coupe, partVue, pointsDuCadre, releverRelief } from './degagement.js';
@@ -23,7 +23,7 @@ import { accorder, appliquer, memeFiltre, modifies, sansLien } from './filtre.js
 import { prioritesDe } from './etiquettes.js';
 import { ecrireEtat, lireEtat, repereDe, titreOnglet, trouver } from './etat.js';
 import { buildCity, garderBus } from './city.js';
-import { cadrageDepart, cadrageProche, cadrageZone, dansZone } from './layout.js';
+import { cadrageDepart, cadrageProche, cadrageZone, couchesDe, dansZone } from './layout.js';
 import { REPERES } from './silhouettes.js';
 import { loadParts } from './parts.js';
 import { profile } from './variants.js';
@@ -332,16 +332,39 @@ ajouterListe('boucles', enBoucle, texte('In a loop', 'En boucle'),
   + (auChargement.size === enBoucle.size ? '' : texte(` Still in a loop at load time: ${auChargement.size.toLocaleString(langue)}.`, ` Encore en boucle dès le chargement : ${auChargement.size.toLocaleString(langue)}.`)));
 ajouterListe('sans-lien', isoles, texte('No link detected', 'Sans lien détecté'),
   texte('Files and tables with no detected link to another one. They may still be in use: a script run by hand, an entry page or a dynamic load leaves no link.', 'Fichiers et tables sans aucun lien détecté avec un autre. Ils peuvent servir quand même : un script lancé à la main, une page d’entrée ou un chargement dynamique ne laisse pas de lien.'));
+// Les anneaux de la ville, dans leur ordre : le petit dessin de chaque ligne montre où est la sienne. Une seule couche
+// n'a rien à raconter.
+const couches = couchesDe(layout, model.elements), blocCouches = document.getElementById('couches');
+if (couches.length > 1) {
+  const cible = (n) => couches.map((_, i) => `<circle cx="9" cy="9" r="${(1.5 + i * 6.5 / (couches.length - 1)).toFixed(1)}"${i === n ? ' class="ici"' : ''}/>`).join('');
+  couches.forEach((c, n) => {
+    const b = document.createElement('button'), libelle = document.createElement('span'), nombre = document.createElement('small');
+    b.type = 'button'; b.className = 'genre'; b.dataset.couche = c.layer; b.setAttribute('aria-pressed', 'false');
+    b.title = c.entree ? texte('The file everything starts from, at the core', 'Le fichier d’où tout part, au cœur') : texte('Isolate this layer', 'Isoler cette couche');
+    b.innerHTML = `<svg viewBox="0 0 18 18" aria-hidden="true">${cible(n)}</svg>`;
+    libelle.textContent = c.entree ? texte('Entry point', 'Point d’entrée') : COUCHES[c.layer] || c.layer; nombre.textContent = c.nombre.toLocaleString(langue);
+    b.append(libelle, nombre); blocCouches.querySelector('section').append(b);
+    // Au survol ou au clavier, l'anneau s'éclaire dans la ville, comme le secteur d'un module sous son nom.
+    b.addEventListener('pointerenter', (ev) => { if (ev.pointerType !== 'touch') etiquettes.eclairerAnneau(c); });
+    b.addEventListener('pointerleave', () => etiquettes.eclairerAnneau(null));
+    b.addEventListener('focus', () => { if (b.matches(':focus-visible')) etiquettes.eclairerAnneau(c); });
+    b.addEventListener('blur', () => etiquettes.eclairerAnneau(null));
+  });
+  blocCouches.hidden = false;
+}
 // Le filtre que pose un bouton de la légende.
-const filtreDe = (b) => (b.dataset.genre ? { type: 'genre', valeur: b.dataset.genre } : { type: b.dataset.liste, valeur: null });
+const filtreDe = (b) => (b.dataset.couche ? { type: 'couche', valeur: b.dataset.couche } : b.dataset.genre ? { type: 'genre', valeur: b.dataset.genre } : { type: b.dataset.liste, valeur: null });
 const aideLegende = document.createElement('p'); aideLegende.className = 'aide';
 aideLegende.textContent = TACTILE
-  ? texte('Tap a kind or a module name to isolate it, the eye to hide a kind. Drag to rotate, drag with two fingers to pan, pinch to zoom, tap a building for details.', 'Touche un genre ou un nom de module pour l’isoler, l’œil pour masquer un genre. Glisser : tourner ; glisser à deux doigts : déplacer ; pincer : zoomer ; toucher un bâtiment : sa fiche.')
-  : texte('Click a kind or a module name to isolate it, the eye to hide a kind. Drag to rotate, right-drag to pan, scroll to zoom, click a building for details.', 'Clique sur un genre ou un nom de module pour l’isoler, sur l’œil pour masquer un genre. Glisser : tourner ; clic droit : déplacer ; molette : zoomer ; clic sur un bâtiment : sa fiche.');
+  ? texte('Tap a layer, a kind or a module name to isolate it, the eye to hide a kind. Drag to rotate, drag with two fingers to pan, pinch to zoom, tap a building for details.', 'Touche une couche, un genre ou un nom de module pour l’isoler, l’œil pour masquer un genre. Glisser : tourner ; glisser à deux doigts : déplacer ; pincer : zoomer ; toucher un bâtiment : sa fiche.')
+  : texte('Click a layer, a kind or a module name to isolate it, the eye to hide a kind. Drag to rotate, right-drag to pan, scroll to zoom, click a building for details.', 'Clique sur une couche, un genre ou un nom de module pour l’isoler, sur l’œil pour masquer un genre. Glisser : tourner ; clic droit : déplacer ; molette : zoomer ; clic sur un bâtiment : sa fiche.');
 genres.append(aideLegende);
 legende.open = innerWidth >= 1100 && innerHeight >= 640;
 document.getElementById('symboles').innerHTML = `<div style="margin-top:8px;font-weight:600">${texte('Links between modules (up to 8 bars)', 'Liens entre modules (8 barres max.)')}</div><div><i style="background:#39bcff"></i>${texte('Incoming', 'Entrants')}</div><div><i style="background:#ff9c34"></i>${texte('Outgoing', 'Sortants')}</div>`
   + `<div style="margin-top:8px;font-weight:600">${texte('Pulses', 'Impulsions')}</div><div style="opacity:.8;max-width:240px">${texte('Frequency reflects code references, not runtime activity. Color indicates a typical operation for this link type. Import links dim when they make up most of the project.', 'Cadence : nombre de références relevées dans le code, pas une mesure d’exécution. Couleur : opération typique de ce genre de lien. Les liens d’import baissent quand ils dominent le projet.')}</div>` + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
+// Couches dépliées si toute la légende tient dans l'écran avec elles ; sinon une ligne, à déplier.
+blocCouches.open = true;
+blocCouches.open = legende.open && legende.scrollHeight <= legende.clientHeight;
 
 // Survol : nom et genre de l'élément sous le curseur.
 // L'infobulle se place côté curseur + 14 px, passe de l'autre côté du curseur si elle sortirait
@@ -523,7 +546,7 @@ function surligner(id, oui) {
   redessiner();
   poserCadre(idSurligne);
 }
-// Isole un genre, un module, les liens d'un bâtiment ou une liste de la légende (filtre.js) ; le même filtre une seconde fois, ou null, rallume
+// Isole une couche, un genre, un module, les liens d'un bâtiment ou une liste de la légende (filtre.js) ; le même filtre une seconde fois, ou null, rallume
 // la ville. Les annexes, dessinées en instances pour tous les bâtiments à la fois, se retirent le temps du
 // filtre. Les bus de la ville cèdent la place aux seuls bus gardés, recopiés au geste.
 let busGardes = null;
@@ -558,7 +581,7 @@ function eclairer() {
   const pleins = !!filtre && !bus.groupe.visible;
   if (!bus.groupe.visible) scene.add(busGardes = garderBus(bus, (f) => !f.eteint, pleins));
   if (pleinEclat !== pleins) { pleinEclat = pleins; etat.forEach((_, n) => teindre(n)); impulsions.instanceColor.needsUpdate = true; }
-  genres.classList.toggle('filtre', !!filtre && !['module', 'liens'].includes(filtre.type));
+  legende.classList.toggle('filtre', !!filtre && !['module', 'liens'].includes(filtre.type));
   marquerFiltre();
   noterEtat();
 }
@@ -567,7 +590,7 @@ function prioriser() { etiquettes.prioriser(prioritesDe(model, filtre, selection
 // État des boutons qui filtrent : légende, noms des modules, fiche ouverte.
 const presser = (b, type, valeur) => b.setAttribute('aria-pressed', String(memeFiltre(filtre, { type, valeur })));
 function marquerFiltre() {
-  for (const b of genres.querySelectorAll('.genre')) { const f = filtreDe(b); presser(b, f.type, f.valeur); }
+  for (const b of legende.querySelectorAll('.genre')) { const f = filtreDe(b); presser(b, f.type, f.valeur); }
   for (const b of genres.querySelectorAll('.oeil')) {
     const masque = masques.has(b.dataset.genre);
     b.setAttribute('aria-pressed', String(masque)); b.title = masque ? texte('Show this kind again', 'Réafficher ce genre') : texte('Hide this kind', 'Masquer ce genre');
@@ -579,7 +602,7 @@ function marquerFiltre() {
   const module = fiche.querySelector('.module');
   if (module) presser(module, 'module', module.textContent);
 }
-genres.addEventListener('click', (ev) => {
+legende.addEventListener('click', (ev) => {
   const b = ev.target.closest('button');
   if (!b) return;
   if (b.classList.contains('oeil')) masquer(b.dataset.genre);
@@ -1159,7 +1182,7 @@ function appliquerAdresse() {
   if (voulu?.type === 'liens') {
     const f = { type: 'liens', valeur: designe(voulu.valeur) };
     if (f.valeur != null && model.links?.some(appliquer(model, f).garde)) filtrer(f);
-  } else if (voulu && (voulu.type !== 'module' ? [...genres.querySelectorAll('.genre')].some((b) => memeFiltre(filtreDe(b), voulu))
+  } else if (voulu && (voulu.type !== 'module' ? [...legende.querySelectorAll('.genre')].some((b) => memeFiltre(filtreDe(b), voulu))
     : etiquettes.items.some(({ div }) => div.textContent === voulu.valeur))) filtrer(voulu);
   // Une caméra hors de la scène (adresse retouchée, projet bien plus petit qu'avant) laisserait un écran vide.
   if (vue && Math.hypot(...vue.slice(3)) < radius * 2 && Math.hypot(...vue.slice(0, 3)) < controls.maxDistance + radius * 2) {

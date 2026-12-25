@@ -1,11 +1,11 @@
-// Ce qui reste allumé quand on isole une partie de la ville : un genre, ce qui n'a aucun lien, ce qui
+// Ce qui reste allumé quand on isole une partie de la ville : une couche (un anneau), un genre, ce qui n'a aucun lien, ce qui
 // a changé selon git ou ce qui dépend en boucle (légende), un module (son nom au bord du wafer) ou les liens d'un bâtiment (sa fiche). Un seul filtre à la fois,
 // combiné aux genres masqués depuis la légende (les tests, pour lire le code), autant qu'on veut.
 // Sans DOM ni three.js : tout se calcule et se teste hors navigateur (scripts/filtre.test.js).
 import { boucles, lienDeBoucle } from './boucles.js';
 
-// filtre : null, ou { type: 'genre' | 'module' | 'liens' | 'sans-lien' | 'modifies' | 'boucles', valeur } (valeur : genre,
-// module, id d'élément ; null pour les trois derniers).
+// filtre : null, ou { type: 'couche' | 'genre' | 'module' | 'liens' | 'sans-lien' | 'modifies' | 'boucles', valeur } (valeur : couche,
+// genre, module, id d'élément ; null pour les trois derniers).
 export const memeFiltre = (a, b) => a?.type === b?.type && a?.valeur === b?.valeur;
 
 // Ids des fichiers et des tables sans aucun lien détecté, ni entrant ni sortant. Lu sur les liens d'avant le
@@ -25,6 +25,8 @@ export function modifies(model) {
 }
 // Filtres sans valeur : une liste d'ids, relevée sur les fichiers.
 const LISTES = { 'sans-lien': sansLien, modifies, boucles };
+// Champ d'un élément que compare chaque filtre à valeur.
+const CHAMPS = { couche: 'layer', genre: 'kind', module: 'module' };
 
 // Les bus de la ville qui portent au moins un de ces liens, donnés de fichier à fichier. Sans regroupement, eux-mêmes.
 function busPortant(model, garde) {
@@ -37,6 +39,8 @@ function busPortant(model, garde) {
 
 // Ce que garde un filtre, sans compter les genres masqués : { allume(element), garde(lien) }, ou null sans filtre.
 //   genre  : ses bâtiments ; tous les bus restent.
+//   couche : les bâtiments de son anneau, et les bus qui les touchent. Une page hors du cœur est de la couche
+//            interface : isoler une autre couche l'éteint.
 //   module : ses bâtiments, et les bus qui y entrent, en sortent ou le parcourent.
 //   liens  : le bâtiment, ses voisins directs dans les deux sens, et les seuls bus qui le touchent. Pour un
 //            fichier d'un bâtiment regroupé : son bâtiment, et les seuls bus qui portent un lien de ce fichier.
@@ -59,10 +63,10 @@ function choisir(model, filtre) {
     const ids = LISTES[type](model);
     return { allume: (e) => (e.membres ? e.membres.some((m) => ids.has(m.id)) : ids.has(e.id)), garde: type === 'boucles' ? busPortant(model, lienDeBoucle(ids)) : () => false };
   }
-  const cle = type === 'module' ? 'module' : 'kind';
-  const allume = (e) => e[cle] === valeur || e.layer === 'interface';
+  const cle = CHAMPS[type], coeur = coeurDe(model);
+  const allume = (e) => e[cle] === valeur || (type === 'couche' ? e.id === coeur?.id : e.layer === 'interface');
   if (type === 'genre') return { allume, garde: () => true };
-  const dedans = new Set((model.elements || []).filter((e) => e.module === valeur).map((e) => e.id));
+  const dedans = new Set((model.elements || []).filter((e) => e[cle] === valeur).map((e) => e.id));
   return { allume, garde: (l) => dedans.has(l.from) || dedans.has(l.to) };
 }
 
@@ -90,7 +94,7 @@ export function accorder(model, filtre, masques) {
   const { type, valeur } = filtre, coeur = coeurDe(model);
   const vise = type === 'liens' ? ((id) => (e) => e.id === id)(model.origine?.vers.get(valeur) ?? valeur)
     : LISTES[type] ? choisir(model, filtre).allume
-      : (e) => e[type === 'module' ? 'module' : 'kind'] === valeur;
+      : (e) => e[CHAMPS[type]] === valeur;
   const voulus = (model.elements || []).filter((e) => e !== coeur && vise(e));
   if (!voulus.length || voulus.some((e) => !masques.has(e.kind))) return masques;
   const genres = new Set(voulus.map((e) => e.kind));

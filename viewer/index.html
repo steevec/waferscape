@@ -24,7 +24,7 @@
   #legende .genre small { color:#9aa4b0; }
   #legende .genre:hover, #legende .genre:focus-visible { background:rgba(120,170,220,.16); }
   #legende .genre[aria-pressed="true"] { background:rgba(120,170,220,.3); font-weight:600; }
-  #legende .filtre .genre[aria-pressed="false"] { opacity:.5; }
+  #legende.filtre .genre[aria-pressed="false"] { opacity:.5; }
   #legende .ligne { gap:2px; margin:1px 0; }
   #legende .ligne .genre { flex:1; width:auto; min-width:0; margin:0; }
   #legende .oeil { flex:none; display:flex; align-items:center; justify-content:center; width:26px; height:24px; padding:0; color:#9aa4b0; background:transparent; border:0; border-radius:6px; cursor:pointer; }
@@ -43,6 +43,12 @@
   #legende [data-liste="sans-lien"] i { box-sizing:border-box; height:8px; border:1px dashed #9aa4b0; box-shadow:none; }
   #legende .aide { margin:6px 0 0; color:#9aa4b0; line-height:1.45; }
   #legende details { margin-top:8px; }
+  /* Couches, du cœur vers le bord : une cible dont l'anneau de la couche est allumé. */
+  #couches { margin-bottom:8px; }
+  #couches section { margin-top:4px; }
+  #couches svg { flex:none; width:18px; height:18px; fill:none; stroke:rgba(154,164,176,.45); stroke-width:1; }
+  #couches .ici { stroke:#8fc9ff; stroke-width:2; }
+  #couches circle.ici:first-child { fill:#8fc9ff; }
   #legende i { flex:none; width:18px; height:4px; border-radius:2px; box-shadow:0 0 8px currentColor; }
   #info { position:fixed; pointer-events:none; padding:6px 10px; font-size:12px; background:rgba(255,255,255,.88); border-radius:6px; box-shadow:0 4px 16px rgba(40,50,70,.18); display:none; }
   #info b { display:block; }
@@ -131,7 +137,7 @@
   .rappels .trait { stroke:#e6edf5; stroke-width:1.3; }
   .rappels .point { stroke:#e6edf5; stroke-width:6; }
   .rappels .vif { stroke:#8fc9ff; stroke-width:2.6; }
-  .rappels .secteur { fill:rgba(143,201,255,.2); stroke:#8fc9ff; stroke-width:1.6; stroke-linejoin:round; }
+  .rappels .secteur { fill:rgba(143,201,255,.2); stroke:#8fc9ff; stroke-width:1.6; stroke-linejoin:round; fill-rule:evenodd; }
   .etiquette-module:hover, .etiquette-module:focus-visible { background:#ffffff; }
   .etiquette-module:focus-visible { outline:2px solid #8fc9ff; outline-offset:2px; }
   .etiquette-module[aria-pressed="true"] { color:#1c2229; background:#ffb347; border-color:#ffd9a0; }
@@ -303,8 +309,9 @@
 </div>
 <details id="legende">
   <summary>Legend</summary>
+  <details id="couches" hidden><summary>From core to edge</summary><section></section></details>
   <section id="genres"></section>
-  <details><summary>Links and pulses</summary><section id="symboles"></section></details>
+  <details id="liens-impulsions"><summary>Links and pulses</summary><section id="symboles"></section></details>
 </details>
 <div id="info"></div>
 <section id="vide" hidden><h1>The city is empty</h1></section>
@@ -317,7 +324,8 @@
 <script>
   if (document.documentElement.lang === 'fr') {
     document.querySelector('#legende summary').textContent = 'Légende';
-    document.querySelector('#legende details summary').textContent = 'Liens et impulsions';
+    document.querySelector('#couches summary').textContent = 'Du cœur vers le bord';
+    document.querySelector('#liens-impulsions summary').textContent = 'Liens et impulsions';
     document.getElementById('ensemble').textContent = 'Vue d’ensemble';
     document.querySelector('#image span').textContent = 'Enregistrer l’image';
     document.getElementById('image').title = 'Enregistre la vue actuelle en image PNG';
