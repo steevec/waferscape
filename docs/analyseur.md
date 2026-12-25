@@ -147,7 +147,7 @@ derniers (`tests`, `test`, `__tests__`, `spec`, `e2e`, `phpunit`, `cypress`…),
 - `server` / `routes` : un dossier `routes` ou `router`, ou au moins deux routes sans classe ;
 - `data` / `model` : une classe mère qui est un modèle (`Model`, `ModelBase`, `Eloquent`, `Entity`…), un
   dossier ou un fichier de modèles, ou au moins deux requêtes ;
-- `server` / `class` avec une classe, `server` / `functions` sinon.
+- `server` / `class` ou `functions`, avec la même règle qu’en Python.
 
 **C#** :
 
@@ -196,7 +196,8 @@ Il est alors marqué indécis et suit la **majorité de son module**.
 Côté navigateur : `component` (fichier `.vue`, `.svelte`, ou composant repéré), `page` (dossier `pages`,
 `views`, ou nom `index`, `app`, `main`, `page`, `home`), `functions` sinon.
 Côté serveur : `routes` (dossier `routes`, `router`, `api`, `controllers`, ou au moins trois routes),
-`model` (dossier de données, au moins deux requêtes, ou import d’un pilote de base), `class`, `functions`.
+`model` (dossier de données, au moins deux requêtes, ou import d’un pilote de base), puis `class` ou
+`functions`, avec la même règle qu’en Python : une classe d’erreur à côté de dix fonctions donne `functions`.
 
 ### La page d’entrée
 

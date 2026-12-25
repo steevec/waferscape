@@ -95,6 +95,13 @@ function coteJs(e, dossiers, nom, prior) {
   return serveur === front ? { cote: prior, hesite: true } : { cote: serveur > front ? 'server' : 'front', hesite: false };
 }
 
+// Une petite classe (de données, d'erreur) ne fait pas d'un fichier de fonctions une « Classe » : chaque
+// classe et chaque méthode pèse autant qu'une fonction. Ne comparer qu'aux méthodes ferait basculer cinq
+// classes de données suivies d'un main() (vu sur la bibliothèque standard de Python, le 24/12/2026).
+// Même règle en JavaScript et en PHP depuis le 25/12/2026 : une classe, une méthode et 87 fonctions
+// donnaient une « Classe » dans un projet réel.
+const classeOuFonctions = (e) => (e.classes && (e.fonctions || 0) <= e.classes + (e.methodes || 0) ? 'class' : 'functions');
+
 // Un JavaScript côté navigateur : composant, page ou fonctions ; côté serveur : route, modèle de
 // données, classe ou fonctions. Les genres ne se ressemblent pas d'un côté à l'autre.
 function classerJs(e, nom, base, ext, dossiers, test, prior) {
@@ -106,7 +113,7 @@ function classerJs(e, nom, base, ext, dossiers, test, prior) {
   else if (cote === 'front' && (canon(dernier) === 'page' || canon(dernier) === 'view' || PAGE_JS.test(base))) { g.layer = 'front'; g.kind = 'page'; }
   else if (cote === 'server' && e.routes && (['route', 'router', 'api', 'controller'].includes(canon(dernier)) || e.routes >= 3)) { g.layer = 'server'; g.kind = 'routes'; }
   else if (cote === 'server' && (data || e.sql >= 2 || (e.imports || []).some((s) => ACCES_DONNEES_JS.test(s.split('/')[0])))) { g.layer = 'data'; g.kind = 'model'; }
-  else if (cote === 'server' && e.classes) { g.layer = 'server'; g.kind = 'class'; }
+  else if (cote === 'server') { g.layer = 'server'; g.kind = classeOuFonctions(e); }
   else { g.layer = cote; g.kind = 'functions'; }
   if (hesite) g.hesite = true;
   return g;
@@ -116,10 +123,7 @@ function classerPy(e, base, dossiers, test) {
   if (test) return { layer: 'server', kind: 'test' };
   if (roleLePlusProfond(dossiers) === 'data' || /^(?:models?|entities|schema|database|db)$/.test(base) || (e.imports || []).some((s) => ORM_PY.test(s.split(':')[0])) || e.sql >= 2) return { layer: 'data', kind: 'model' };
   if (e.routes || /^(?:urls|routes|controllers?|views?|api)$/.test(base) || ['route', 'router', 'api', 'controller', 'view'].includes(canon(dossiers[dossiers.length - 1] || ''))) return { layer: 'server', kind: 'routes' };
-  // Une petite classe de données ne fait pas d'un fichier de fonctions une « Classe » : chaque classe et
-  // chaque méthode pèse autant qu'une fonction. Ne comparer qu'aux méthodes ferait basculer cinq classes
-  // de données suivies d'un main() (vu sur la bibliothèque standard de Python, le 24/12/2026).
-  return { layer: 'server', kind: e.classes && e.fonctions <= e.classes + e.methodes ? 'class' : 'functions' };
+  return { layer: 'server', kind: classeOuFonctions(e) };
 }
 
 function classerPhp(e, base, dossiers, test) {
@@ -131,9 +135,8 @@ function classerPhp(e, base, dossiers, test) {
   // Un modèle : par sa classe mère ou son propre nom (Model, ModeleBase, Entity…), derrière un alias d'importation au besoin.
   const modele = (n) => ORM_PHP.test(n) || ORM_PHP.test(e.alias?.[n.toLowerCase().replace(/\\+$/, '')] || '');
   const donnees = role === 'data' || /^(?:models?|entities|schemas?)$/.test(base) || (e.utilise || []).some(modele) || (e.types || []).some(modele) || (e.sql >= 2 && !e.routes);
-  if (e.classes) return donnees ? { layer: 'data', kind: 'model' } : { layer: 'server', kind: 'class' };
   if (donnees) return { layer: 'data', kind: 'model' };
-  return { layer: 'server', kind: 'functions' };
+  return { layer: 'server', kind: classeOuFonctions(e) };
 }
 
 // Couche et genre d'un fichier. Chemin relatif avec des « / », langue et relevé de scan.js ;

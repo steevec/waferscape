@@ -686,6 +686,19 @@ test('Python : « Classe » ou « Fonctions » selon ce qui domine dans le fichi
   assert.deepEqual(lire('class A:\n    def m(self):\n        def interne(): pass\ndef deco(f):\n    def enveloppe(): pass\n    def autre(): pass\nif X:\n    def g(): pass\n'), ['class', 1, 1, 2]);
 });
 
+test('JavaScript et PHP : « Classe » ou « Fonctions » selon ce qui domine dans le fichier', () => {
+  const lire = (langue, src) => { const e = extraire(langue, src), g = classer(`src/server/outil.${langue}`, langue, e); return [g.layer, g.kind, e.classes, e.methodes, e.fonctions]; };
+  const erreur = 'export class ErreurDossier extends Error {}\n', riche = 'export class Panier {\n  ajouter() { return 1; }\n  vider() { return 0; }\n}\n';
+  const fonctions = (n) => Array.from({ length: n }, (_, i) => (i % 2 ? `export const f${i} = () => ${i};\n` : `export function f${i}() { return ${i}; }\n`)).join('');
+  assert.deepEqual(lire('js', erreur + fonctions(8)), ['server', 'functions', 1, 0, 8]);
+  assert.deepEqual(lire('js', riche + fonctions(1)), ['server', 'class', 1, 2, 1]);
+  assert.deepEqual(lire('js', riche + fonctions(3)), ['server', 'class', 1, 2, 3], 'à égalité, la classe l’emporte');
+  assert.deepEqual(lire('js', erreur), ['server', 'class', 1, 0, 0]);
+  const php = (n) => '<?php\nclass Service {\n  public function lire() { return 1; }\n}\n' + Array.from({ length: n }, (_, i) => `function f${i}() { return ${i}; }\n`).join('');
+  assert.deepEqual(lire('php', php(6)), ['server', 'functions', 1, 1, 6]);
+  assert.deepEqual(lire('php', php(1)), ['server', 'class', 1, 1, 1]);
+});
+
 test('Python : tests comptés dans les classes et en « async def », pas les méthodes applicatives', () => {
   const tests = (src) => extraire('py', src).tests;
   assert.equal(tests(`class TestA(unittest.TestCase):
