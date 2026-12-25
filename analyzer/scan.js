@@ -43,7 +43,7 @@ const NON_LUS = new Map(Object.entries({
   Java: 'java', Kotlin: 'kt kts', Scala: 'scala', Groovy: 'groovy', Clojure: 'clj cljs cljc',
   Go: 'go', Rust: 'rs', Zig: 'zig', Nim: 'nim', Swift: 'swift', Ruby: 'rb', Perl: 'pl pm', Lua: 'lua', R: 'r', Julia: 'jl',
   Elixir: 'ex exs', Erlang: 'erl', Haskell: 'hs', OCaml: 'ml mli', Pascal: 'pas', Fortran: 'f90 f95', Solidity: 'sol', GDScript: 'gd',
-  CoffeeScript: 'coffee', Astro: 'astro', Batch: 'bat cmd',
+  CoffeeScript: 'coffee', Astro: 'astro',
 }).flatMap(([nom, extensions]) => extensions.split(' ').map((x) => [x, nom])));
 
 // Dépendances tierces, sorties d'outils, réglages d'éditeur : jamais parcourus.

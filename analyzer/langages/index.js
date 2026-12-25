@@ -22,9 +22,10 @@
 //                sans indice rangé dans le même module
 //   genere(chemin)   (facultatif) vrai pour un fichier écrit par un outil : compté, jamais ouvert
 
+import batch from './batch.js';
 import csharp from './csharp.js';
 import dart from './dart.js';
 import powershell from './powershell.js';
 import shell from './shell.js';
 
-export const LANGAGES = new Map([csharp, dart, powershell, shell].map((l) => [l.langue, l]));
+export const LANGAGES = new Map([batch, csharp, dart, powershell, shell].map((l) => [l.langue, l]));

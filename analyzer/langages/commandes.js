@@ -26,6 +26,7 @@ const PYTHON = INTERPRETES[1];
 // Les fichiers que lance la commande placée en `k` : `nom`, son nom sans dossier ni « .exe » ; `variable`, celle
 // qui le porte quand il n'est pas écrit. Rend null si ce n'est pas un interprète connu.
 export function scriptsLances(cmd, k, nom, variable) {
+  if (/^cmd$/i.test(nom) || /^comspec$/i.test(variable || '')) return parCmd(cmd, k + 1);
   const interprete = INTERPRETES.find(([n, v]) => n.test(nom) || (variable && v.test(variable)));
   if (nom === 'pytest' || (interprete === PYTHON && cmd[k + 1] === '-m' && cmd[k + 2] === 'pytest')) {
     return cmd.slice(k + 1).filter((v) => /^[^-].*\.py(?:::|$)/.test(v)).map((v) => v.split('::', 1)[0]);
@@ -40,6 +41,34 @@ export function scriptsLances(cmd, k, nom, variable) {
     else if (!/^[-+]/.test(cmd[k]) && !(cmd[k] === 'run' && /^(?:bun|deno)$/.test(nom))) return [cmd[k]];
   }
   return [];
+}
+
+// « cmd /c x.bat », « cmd //c "call x.bat 1" », « cmd /c python x.py ».
+function parCmd(cmd, k) {
+  let execute = false;
+  while (/^\/{1,2}[a-z]/i.test(cmd[k] || '')) execute = /^\/+[ck]$/i.test(cmd[k++]) || execute;
+  if (/^call$/i.test(cmd[k] || '')) k++;
+  if (!execute || k >= cmd.length) return [];
+  const v = cmd[k].replaceAll('\\', '/').replace(/^call\s+/i, '');
+  const script = v.length <= LONG_MAX && /^.*?\.(?:bat|cmd)(?=\s|$)/i.exec(v);
+  if (script) return [script[0]];
+  const nom = v.slice(v.lastIndexOf('/') + 1).replace(/\.exe$/i, '').toLowerCase();
+  return (nom !== 'cmd' && scriptsLances(cmd, k, nom, '')) || [];
+}
+
+const LANCEURS = mots('npx uv poetry pipenv run conhost');
+
+// Une commande de Windows, barres obliques déjà posées : `nom`, celui du programme ; `commande`, tel qu'il est écrit ;
+// `scripts`, les fichiers qu'il lance, ou null. `variable` porte le programme quand sa valeur est inconnue.
+export function fichiersLances(l, variable = '') {
+  let k = 0;
+  const nomDe = () => (l[k] || '').slice((l[k] || '').lastIndexOf('/') + 1).replace(/\.exe$/i, '');
+  while (LANCEURS.has(nomDe().toLowerCase())) { k++; while (/^-/.test(l[k] || '')) k++; }
+  if (k >= l.length) return { nom: '', commande: '', scripts: null };
+  // « $GitBash », « $pythonExe », « %NODE_PATH% » : le nom de la variable dit le programme.
+  const porteur = k || !l[0].includes(INCONNU) ? '' : variable.replace(/^git(?=.)/i, '').replace(/(?<=.)_?(?:exe|path|bin|cmd)$/i, '');
+  const nom = nomDe();
+  return { nom, commande: l[k], scripts: scriptsLances(l, k, nom.toLowerCase(), porteur) };
 }
 
 // ---- Classement -------------------------------------------------------------------

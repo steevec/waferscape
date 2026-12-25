@@ -13,7 +13,7 @@
 // « powershell -Command "…" », Invoke-Expression, un module cité par son seul nom.
 
 import { compterLignes, sqlDesChaines } from '../texte.js';
-import { ABSOLU, CLIENT_SQL, DEPART, DU_DEPART, DU_SCRIPT, ICI, INCONNU, LONG_MAX, RESEAU, classer, enTest, mots, relierAppels, scriptsLances } from './commandes.js';
+import { ABSOLU, CLIENT_SQL, DEPART, DU_DEPART, DU_SCRIPT, ICI, INCONNU, LONG_MAX, RESEAU, classer, enTest, fichiersLances, mots, relierAppels } from './commandes.js';
 
 // ---- Valeur d'un mot --------------------------------------------------------------
 
@@ -38,7 +38,6 @@ const MOTS_CLES = mots('if elseif else while until do foreach for switch try cat
 const DECISIONS = mots('if elseif while until foreach for catch');
 const RESEAU_PS = mots('invoke-webrequest invoke-restmethod iwr irm start-bitstransfer');
 const ALLER = mots('set-location cd chdir sl push-location pushd');
-const LANCEURS = mots('npx uv poetry pipenv run conhost');
 // Commandes qui prennent un script en paramètre, et celles qui en lancent un avec ses arguments.
 const PRENEURS = mots('invoke-pester start-job start-threadjob invoke-command icm');
 const DEMARREURS = mots('start-process saps start new-scheduledtaskaction');
@@ -105,18 +104,10 @@ function extraire(t, chemin = '') {
 
   // Un programme et ses arguments, écrits en clair ou donnés à Start-Process.
   const lancer = (args, variable, depuis) => {
-    const l = args.map(barres);
-    let k = 0;
-    const nomDe = () => (l[k] || '').slice((l[k] || '').lastIndexOf('/') + 1).replace(/\.exe$/i, '');
-    while (LANCEURS.has(nomDe().toLowerCase())) { k++; while (/^-/.test(l[k] || '')) k++; }
-    if (k >= l.length) return;
-    const nom = nomDe();
+    const { nom, commande, scripts } = fichiersLances(args.map(barres), variable);
     if (RESEAU.has(nom.toLowerCase())) externes++;
-    // « $GitBash », « $pythonExe », « $NodePath » : le nom de la variable dit le programme.
-    const porteur = k || sure(l[0]) ? '' : variable.replace(/^git(?=.)/, '').replace(/(?<=.)_?(?:exe|path|bin|cmd)$/, '');
-    const scripts = scriptsLances(l, k, nom, porteur);
     if (scripts) for (const v of scripts) citer(v, 'call', depuis);
-    else if (l[k].includes('/')) citer(l[k], 'call', depuis);
+    else if (commande.includes('/')) citer(commande, 'call', depuis);
   };
 
   // « Start-Process x -ArgumentList a, b » et ses pareils.
