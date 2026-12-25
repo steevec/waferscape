@@ -348,6 +348,56 @@ const COMPOSANT_JS = /\bdefineComponent\s*\(|\bVue\.(?:component|extend)\s*\(|\b
 // Un client HTTP (axios, une encapsulation nommée api…) appelle les mêmes méthodes pour appeler une adresse : ce n'est pas une route déclarée.
 const ROUTES_JS = /(?:\b[\w$]+\.|@[\w$.]*\.)(?<!\b(?:axios|api|http|https|fetch|request|req|superagent|ky|got|ajax|client|resource)\.)(?:get|post|put|patch|delete|all|any|head|options)\s*\(\s*(['"`])(\/[^'"`\n]*)\1|\bpath\s*:\s*(['"`])(\/[^'"`\n]*)\3/g;
 const ROUTES_DECORATEUR = /@(?:[\w$]+\.)*(?:Get|Post|Put|Patch|Delete|Route)\s*\(\s*(['"`])(\/[^'"`\n]*)\1/g;
+// Verbe en premier (« routeur.ajouter('GET', '/x', … ) ») : routeurs maison et plusieurs bibliothèques. Le nom de la méthode est
+// libre ; ce qui la distingue d'un appel sortant (« xhr.open('GET', '/x') ») est ce qui suit l'adresse, et les noms des clients.
+const ROUTES_VERBE = /\.([\w$]{1,60})\s*\(\s*(?:(['"`])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|\*)\2|null)\s*,\s*(['"`])(\/[^'"`\n]*)\4\s*,(?!\s*(?:(?:true|false|null|undefined)\b|[)\d]))/g;
+const METHODE_CLIENTE = /open|request|fetch|send|ajax|call|query|intercept|expect|when|invoke|inject|mock|stub/i;
+const OBJET_CLIENT = /(?:^|[^\w$])(?:axios|api|https?|fetch|request|req|superagent|ky|got|ajax|resource|xhr|cy|nock|history|[\w$]*client)\s*$/i;
+// Un appel dont on attend ou garde la réponse (« const r = await boucle('GET', '/x', null) ») part vers un serveur.
+const REPONSE_ATTENDUE = /(?:\bawait\b|=(?!>))[^;{}\n]*$/;
+const CLE_ROUTE = /(?<![\w$.])(?:(method)|url)\s*:\s*(?:(['"`])(\/[^'"`\n]*)\2)?/g;
+// « path: '/x' » à côté d'un hôte ou d'un port, ou dans http.request(…) : l'adresse d'un appel sortant de Node, pas une route.
+const SORTANT_AVANT = /\bhttps?\.(?:get|request)\s*\([^()]*$|(?<![\w$.])(?:host|hostname|port|socketPath)\s*[:,][^{}]*$/;
+const SORTANT_APRES = /^[^{}]*?[\s,](?:host|hostname|port|socketPath)\s*[:,}]/;
+// Serveur sans routeur : « pathname === '/x' », ou une variable tirée de l'adresse de la requête (« p = new URL(req.url).pathname »).
+const CREE_SERVEUR = /\bcreateServer\s*\(/;
+const ADRESSE_RECUE = /(?<![\w$.])([A-Za-z_$][\w$]{0,60})\s*=(?![=>])[^;\n]{0,200}?(?:\.pathname\b|\b(?:req|request)\.url\b)/g;
+const COMPARAISON = /(?<![\w$.])(?:([A-Za-z_$][\w$]{0,60})|[\w$]{1,60}\.pathname|(?:req|request)\.url)\s*={2,3}\s*(['"`])(\/[^'"`\n]*)\2/g;
+// Adresse demandée par un fetch, même courte (« /etat ») ou relative à la page (« ./api/model ») : l'appel dit que c'en est une.
+const ADRESSE_FETCH = /(?<![\w$])(?<!(?<!\bwindow|\bself|\bglobalThis)\.)fetch\s*\(\s*(['"`])(?:\.?\/)([\w\-./:@]*)(?=\1|[?#]|(?<=\/)\$)/g;
+
+function releverRoutesVerbe(code, m, prof, fermeture, chemins) {
+  // Un appel cité dans une chaîne est visible dans `code`, masqué dans `m`.
+  const trouvees = [], avecVerbe = new Set();
+  for (const r of code.matchAll(ROUTES_VERBE)) {
+    if (m[r.index] !== '.' || METHODE_CLIENTE.test(r[1]) || OBJET_CLIENT.test(m.slice(Math.max(0, r.index - 60), r.index)) || REPONSE_ATTENDUE.test(m.slice(Math.max(0, r.index - 120), r.index))) continue;
+    const verbe = r[3] && r[3] !== '*';
+    if (verbe) avecVerbe.add(r[1]);
+    trouvees.push([r[1], verbe, r[5]]);
+  }
+  // null et « * » (tous les verbes) ne disent rien seuls (« f.call(null, '/x', y) ») : la même méthode doit aussi recevoir un verbe.
+  for (const [methode, verbe, chemin] of trouvees) if (verbe || avecVerbe.has(methode)) chemins.add(chemin);
+  if (CREE_SERVEUR.test(m)) {
+    const noms = new Set(['pathname']);
+    for (const r of m.matchAll(ADRESSE_RECUE)) noms.add(r[1]);
+    for (const r of code.matchAll(COMPARAISON)) if (m[r.index] === code[r.index] && (!r[1] || noms.has(r[1]))) chemins.add(r[3]);
+  }
+  // Fastify : « .route({ method: 'GET', url: '/x' }) ». Hors de « route », les mêmes clés décrivent un appel sortant ($.ajax, axios).
+  for (const r of m.matchAll(/\.route\s*\(\s*\{/g)) {
+    if (OBJET_CLIENT.test(m.slice(Math.max(0, r.index - 60), r.index))) continue;
+    const o = r.index + r[0].length - 1, f = fermeture(o);
+    if (f < 0) continue;
+    let methode = false, url = null;
+    // Borné : une route dont l'adresse vient après 4 000 caractères de code n'est pas relevée.
+    for (const c of code.slice(o + 1, Math.min(f, o + 4000)).matchAll(CLE_ROUTE)) {
+      const i = o + 1 + c.index;
+      if (m[i] !== code[i] || prof[i] !== prof[o + 1]) continue;
+      if (c[1]) methode = true; else url ??= c[3];
+    }
+    if (methode && url) chemins.add(url);
+  }
+}
+
 const STATIQUE = new Set(['jpg', 'jpeg', 'png', 'gif', 'svg', 'webp', 'ico', 'css', 'js', 'map', 'woff', 'woff2', 'ttf', 'eot', 'json', 'txt', 'xml', 'pdf', 'mp3', 'mp4', 'webm', 'ogg', 'wav', 'zip', 'gz', 'csv', 'wasm']);
 
 function compterTestsJs(code, m, parentheseFermante) {
@@ -809,12 +859,22 @@ function extraireJs(texte) {
   const designes = releverDesignes(code, m);
   if (designes.size) e.designes = [...designes];
   const chemins = new Set();
-  for (const r of code.matchAll(ROUTES_JS)) chemins.add(r[2] ?? r[4]);
+  for (const r of code.matchAll(ROUTES_JS)) {
+    const fin = r.index + r[0].length;
+    if (r[4] && (SORTANT_AVANT.test(code.slice(Math.max(0, r.index - 200), r.index)) || SORTANT_APRES.test(code.slice(fin, fin + 200)))) continue;
+    chemins.add(r[2] ?? r[4]);
+  }
   for (const r of code.matchAll(ROUTES_DECORATEUR)) chemins.add(r[2]);
+  releverRoutesVerbe(code, m, prof, fermeture, chemins);
+  const demandes = new Set();
+  // Dans le texte brut : `code` vide les gabarits (« fetch(`/notes?x=${y}`) »).
+  for (const r of texte.matchAll(ADRESSE_FETCH)) if (r[2] && m[r.index] === texte[r.index] && !STATIQUE.has(r[2].split('.').pop().toLowerCase())) demandes.add('/' + r[2]);
   const urls = urlsDesChaines(a.chaines);
   e.classes = classes.length; e.methodes = methodes; e.fonctions = fonctions;
   if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
   if (urls.size) e.urls = [...urls];
+  for (const u of urls) demandes.delete(u);
+  if (demandes.size) e.demandes = [...demandes];
   e.tests = compterTestsJs(code, m, parentheseFermante);
   e.branchements = compter(BRANCHEMENTS, m);
   e.dom = compter(DOM, m);
@@ -1021,7 +1081,7 @@ function extraireHtml(texte) {
   if (enLigne.join('').trim()) {
     const x = extraireJs(enLigne.join('\n;\n'));
     for (const k of ['fonctions', 'dom', 'fetch', 'evenements', 'branchements', 'sql', 'tests']) if (x[k]) e[k] = (e[k] || 0) + x[k];
-    for (const k of ['imports', 'differes', 'urls', 'tables', 'fks', 'citations']) if (x[k] && x[k].length) e[k] = x[k];
+    for (const k of ['imports', 'differes', 'urls', 'demandes', 'tables', 'fks', 'citations']) if (x[k] && x[k].length) e[k] = x[k];
     if (x.noms) e.noms = x.noms;
     if (x.chemins) { e.routes = x.routes; e.chemins = x.chemins; }
   }

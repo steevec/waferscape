@@ -12,6 +12,8 @@
 - Scoped npm packages (`@angular/core`, `@nestjs/common`, `@mui/material`…) now tell whether a JS/TS file belongs to the browser or the server.
 - A page is linked to the scripts and stylesheets it loads from a custom served folder (`/ui/x.js` served from `src/server/ui/`), instead of leaving them as “no detected link”. Several equally close files draw no link.
 - An allow-list `.gitignore` (`*`, then `!src/`) is now respected at the root of a repository, instead of being skipped entirely.
+- Routes declared verb first (`router.add('GET', '/x', …)`, whatever the method is called), Fastify's `.route({ method, url })` and hand-written servers (`pathname === '/x'` next to `createServer`) are recognized, so the pages that call them are linked to them. `fetch('/status')` and `fetch('./api/x')` now find their route too.
+- An outgoing Node call (`http.get({ host, path: '/x' })`) is no longer taken for a route, and a page is no longer linked to a test that mocks its server.
 - A `<script>` commented out in a `.vue` or `.svelte` file is no longer read as live code.
 
 ### Viewer

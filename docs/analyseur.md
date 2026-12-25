@@ -318,6 +318,14 @@ Une page peut charger un script ou une feuille de style depuis un dossier maison
 chemin **finit par elle en entier**. Plusieurs fichiers possibles : celui qui partage le plus de dossiers avec
 la page ; à égalité, pas de lien. Les autres adresses (`fetch`, liens, chaînes) n’ont pas ce repli.
 
+Côté serveur JS/TS, une **route** est lue sous ces formes : `app.get('/x', …)`, `@Get('/x')`, `path: '/x'`, le verbe en
+premier quel que soit le nom de la méthode (`routeur.ajouter('GET', '/x', …)` ; `null` ou `'*'` pour tous les verbes, si la
+même méthode reçoit ailleurs un verbe), `.route({ method: 'GET', url: '/x' })`, et la comparaison à la main
+(`pathname === '/x'`, ou une variable tirée de l’adresse de la requête) dans un fichier qui appelle `createServer`.
+Un appel sortant n’est pas une route : `xhr.open('GET', '/x')`, `client.request(…)`, `http.get({ host, path: '/x' })`,
+un appel dont la réponse est attendue ou gardée. Un fichier de test ne répond à aucune page.
+Un `fetch` écrit en clair peut viser une route courte (`/etat`) ou relative (`./api/model`, lue depuis la racine du site).
+
 En Python, `from pkg import a, b` ajoute une référence par nom résolu. Chaque nom pointe vers son
 sous-module (`pkg/a.py`) ou son sous-paquet (`pkg/a/__init__.py`). Les autres noms comptent pour
 `pkg.py` ou `pkg/__init__.py`. Un `__init__.py` vide est absent de la ville et ne reçoit aucun lien.
@@ -506,6 +514,8 @@ Sans carte graphique (rendu logiciel), kanboard mettait 108 secondes avant ce re
   projet : écarte-le avec `exclude`.
 - **Des secteurs trop fins sur les gros projets** (voir l’exemple plus haut) : les dossiers de langues
   sont regroupés d’office, le reste (les gabarits surtout) se regroupe avec `rules`.
+- **Des routes JS/TS déclarées autrement** : un préfixe testé à la main (`p.startsWith('/api/')`), un `switch` sur
+  l’adresse, une adresse bâtie avec une variable.
 - **Une fonction PHP déclarée dans plusieurs fichiers** : les appels mènent au premier trouvé, par ordre
   de chemin.
 - **Razor, ce qui n’est pas suivi** : `asp-page`, `asp-controller` et `asp-action`, la navigation d’une page à

@@ -267,10 +267,11 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
 
   // Un serveur placé au cœur de la ville est rangé dans « interface » : son rôle dit sa vraie couche.
   const coucheDe = (r) => r.role?.layer ?? r.layer;
-  // Routes déclarées par les fichiers serveur et données, indexées par leur premier tronçon.
+  // Routes déclarées par les fichiers serveur et données, indexées par leur premier tronçon. Un test qui monte un faux
+  // serveur ne répond à aucune page.
   const indexRoutes = new Map();
   for (const r of recs) {
-    if (coucheDe(r) !== 'server' && coucheDe(r) !== 'data') continue;
+    if ((coucheDe(r) !== 'server' && coucheDe(r) !== 'data') || r.kind === 'test') continue;
     for (const c of r.e.chemins || []) {
       const segs = segments(c);
       if (!segs.length) continue;
@@ -357,6 +358,8 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
         const cible = routePour(u) || resoudreWeb(u, dossier);
         if (cible && cible.layer !== 'front') ajouter(r, cible, 'http');
       }
+      // Une adresse courte ou relative ne mène qu'à une route : « /etat » ne doit pas désigner un fichier etat.js.
+      for (const u of e.demandes || []) ajouter(r, routePour(u), 'http');
     }
     for (const c of e.citations || []) ajouter(r, table(c[0]), 'sql');
   }
