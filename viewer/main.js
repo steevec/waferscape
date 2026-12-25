@@ -149,7 +149,7 @@ if (empty || limits.length) {
   }
   bloc.hidden = false;
 }
-const { city, pickables, radius, flux, bus, layout, etiquettes, annexes, decor } = buildCity(model, M);
+const { city, pickables, radius, rempart, flux, bus, layout, etiquettes, annexes, decor } = buildCity(model, M);
 // Ce que la disposition n'a pas pu placer ne disparaît pas en silence.
 if (layout.ignores.length) console.warn(`Waferscape : ${layout.ignores.length} ${texte('unplaced item(s)', 'élément(s) non placé(s)')} — ${layout.ignores.join(' ; ')}`);
 scene.add(city);
@@ -233,8 +233,10 @@ for (const m of pickables) {
   for (const x of [min.x, max.x]) for (const z of [min.z, max.z]) sommets.push([x, max.y, z]);
 }
 sommets.sort((p, q) => q[1] - p[1]); // les plus hauts d'abord : un cadrage trop serré est écarté tout de suite
-const vueDepart = () => cadrageDepart({ points: sommets, rayon: radius, aspect: camera.aspect, fov: camera.fov,
-  haut: (document.getElementById('champ').getBoundingClientRect().bottom + 16) / innerHeight });
+// Bord droit de la légende ouverte, en pixels ; 0 repliée, ou sur téléphone, où elle s'ouvre par-dessus la ville.
+const bordLegende = () => { const l = document.getElementById('legende'); return l.open && !ETROIT.matches ? l.getBoundingClientRect().right : 0; };
+const vueDepart = () => cadrageDepart({ points: sommets, rayon: radius, rempart, aspect: camera.aspect, fov: camera.fov,
+  haut: (document.getElementById('champ').getBoundingClientRect().bottom + 16) / innerHeight, gauche: bordLegende() / innerWidth });
 const { position, cible, recul } = vueDepart();
 camera.position.set(...position);
 camera.far = Math.max(camera.far, recul + radius * 2);
@@ -989,12 +991,13 @@ function cadrerLiens(id) {
     return [min.x, max.x].flatMap((x) => [min.y, max.y].flatMap((y) => [min.z, max.z].map((z) => new THREE.Vector3(x, y, z))));
   });
   const AIR = 24, bas = ETROIT.matches && !fiche.hidden;
-  const x0 = legende.open && !ETROIT.matches ? legende.getBoundingClientRect().right + AIR : AIR;
+  const x0 = bordLegende() + AIR;
   const x1 = innerWidth - AIR - (bas || fiche.hidden ? 0 : fiche.offsetWidth + AIR);
   const y0 = ETROIT.matches ? BARRE : document.getElementById('champ').getBoundingClientRect().bottom + 16, y1 = (bas ? fiche.offsetTop : innerHeight) - AIR;
   if (!coins.length || x1 - x0 < 80 || y1 - y0 < 80) return cadrer();
   const pente = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / (innerHeight / 2);
-  const zone = { gauche: (x0 - innerWidth / 2) * pente, droite: (x1 - innerWidth / 2) * pente, bas: (innerHeight / 2 - y1) * pente, haut: (innerHeight / 2 - y0) * pente };
+  const axe = innerWidth / 2 - (camera.view?.offsetX ?? 0); // l'image peut être décalée à côté de la légende
+  const zone = { gauche: (x0 - axe) * pente, droite: (x1 - axe) * pente, bas: (innerHeight / 2 - y1) * pente, haut: (innerHeight / 2 - y0) * pente };
   camera.updateMatrixWorld();
   const points = coins.map((p) => p.applyMatrix4(camera.matrixWorldInverse).toArray());
   if (dansZone(points, zone)) return;
@@ -1018,9 +1021,25 @@ function cadrerBoite(recul, max = controls.maxDistance, vers = null) {
 }
 
 // Retour à la vue du départ : le bouton « Vue d'ensemble », ou la touche Origine.
-const depart = { position: camera.position.clone(), cible: controls.target.clone() };
-function vueEnsemble() { camera.position.copy(depart.position); controls.target.copy(depart.cible); controls.update(); }
+const depart = { position: camera.position.clone(), cible: controls.target.clone(), decalage: 0 };
+function vueEnsemble() { decaler(depart.decalage); camera.position.copy(depart.position); controls.target.copy(depart.cible); controls.update(); }
 document.getElementById('ensemble').addEventListener('click', vueEnsemble);
+// La vue du départ suit la place libre : au chargement, à chaque taille de fenêtre, et quand la légende s'ouvre ou
+// se replie. La caméra ne suit que si elle y était encore. L'image glisse (setViewOffset) au lieu de la cible : la
+// ville tourne toujours autour de son cœur. Le décalage vaut pour toutes les vues, il ne change qu'ici.
+let decalage = 0;
+function decaler(part) { decalage = part; camera.setViewOffset(innerWidth, innerHeight, -Math.round(part * innerWidth), 0, innerWidth, innerHeight); }
+function suivreDepart() {
+  if (params.get('vue') === 'proche') return;
+  const { position, cible, recul, decalage: part } = vueDepart(), auDepart = camera.position.distanceTo(depart.position) < radius * 0.01;
+  depart.position.set(...position); depart.cible.set(...cible); depart.decalage = part;
+  controls.maxDistance = Math.max(radius * 5, recul); reculEnsemble = recul;
+  camera.far = Math.max(camera.far, recul + radius * 2);
+  scene.fog.near = Math.max(scene.fog.near, recul + radius * 0.85);
+  scene.fog.far = scene.fog.near + radius * 3;
+  if (auDepart) vueEnsemble(); else decaler(decalage);
+  redessiner();
+}
 
 // « Enregistrer l'image » (image.js) : la boucle dessine une image plus fine que l'écran, la copie avec les noms et
 // la signature, puis redessine la vue ordinaire à l'image suivante. Jamais les deux dans la même : l'occlusion et la
@@ -1287,19 +1306,12 @@ addEventListener('resize', () => {
   redessiner(); dernierGeste = performance.now();
   camera.aspect = innerWidth / innerHeight;
   renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
-  // Téléphone tourné, fenêtre rétrécie : la vue du départ se recalcule pour que le wafer tienne toujours en
-  // entier. La caméra ne suit que si elle y était encore.
-  if (params.get('vue') !== 'proche') {
-    const { position, cible, recul } = vueDepart(), auDepart = camera.position.distanceTo(depart.position) < radius * 0.01;
-    depart.position.set(...position); depart.cible.set(...cible);
-    controls.maxDistance = Math.max(radius * 5, recul); reculEnsemble = recul;
-    camera.far = Math.max(camera.far, recul + radius * 2);
-    scene.fog.near = Math.max(scene.fog.near, recul + radius * 0.85);
-    scene.fog.far = scene.fog.near + radius * 3;
-    if (auDepart) vueEnsemble();
-  }
+  suivreDepart(); // téléphone tourné, fenêtre rétrécie : le wafer tient toujours en entier
   camera.updateProjectionMatrix();
 });
+
+legende.addEventListener('toggle', () => suivreDepart());
+suivreDepart(); // la légende est remplie : sa largeur est connue
 
 // Ville statique : la carte d'ombre du soleil est calculée une seule fois, au premier rendu.
 // needsUpdate se pose ici, scène construite : plus tôt, un rendu intermédiaire (PMREM) le consommerait.

@@ -214,6 +214,26 @@ test('vue du départ : plus plongeante sur écran vertical, inchangée sur écra
   }
 });
 
+// Avant le 25/12/2026, la vue était centrée sur l'écran entier : la légende ouverte cachait le bord gauche de la ville.
+test('vue du départ : la ville glisse à côté de la légende sans rapetisser ni sortir à droite', () => {
+  const rayon = 40, rempart = 43.1, haut = 0.08, fov = 30, points = [[0, 8, 0], [-30, 3, 0], [30, 3, 0], [60, 9, 60]];
+  for (const [l, h] of [[1100, 700], [1440, 900], [1920, 1080], [2560, 1080]]) {
+    const aspect = l / h, gauche = 292 / l, commun = { points, rayon, rempart, aspect, fov, haut }, sans = cadrageDepart(commun), vue = cadrageDepart({ ...commun, gauche });
+    const bords = ({ position, cible, decalage }) => {
+      const camera = new PerspectiveCamera(fov, aspect, 0.5, rayon * 100);
+      camera.position.set(...position); camera.lookAt(...cible); camera.setViewOffset(l, h, -decalage * l, 0, l, h); camera.updateMatrixWorld();
+      const x = Array.from({ length: 72 }, (_, i) => (new Vector3(rempart * Math.cos((i * Math.PI) / 36), 0, rempart * Math.sin((i * Math.PI) / 36)).project(camera).x + 1) / 2);
+      return [Math.min(...x), Math.max(...x)];
+    };
+    const cas = `${l}×${h}`, [g0] = bords(sans), [g, d] = bords(vue);
+    assert.equal(sans.decalage, 0);
+    assert.ok(vue.recul <= sans.recul * 1.08 + 1e-9, `${cas} : ville rapetissée`);
+    assert.ok(d <= 1, `${cas} : bord droit coupé`);
+    assert.ok(g > g0, `${cas} : la ville n’a pas glissé`);
+    if (l >= 2560) assert.ok(g >= gauche && Math.abs(g - gauche - (1 - d)) < 0.01, `${cas} : pas centrée dans la place libre`);
+  }
+});
+
 test('cadrage dans une zone libre : tout y tient, au plus près, et rien à refaire ensuite', () => {
   const zone = { gauche: -0.4, droite: 0.2, bas: -0.25, haut: 0.2 }; // fiche à droite : zone décentrée
   const nuages = [[[0, 0, 0]], [[-10, 0, 3], [30, 4, -20], [5, 9, 12]], [[0, -40, 0], [1, 25, 6]]];

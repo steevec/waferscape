@@ -317,7 +317,9 @@ export const dansZone = (points, zone) => points.every(([x, y, z]) => z < 0
 // Jusqu'au 23/12/2026 le recul ne suivait que le rayon : sur trois vrais projets sur trois, le haut du
 // processeur central sortait de l'écran. La vue garde le recul et la cible d'origine quand tout y tient
 // (la démo) ; sinon la cible monte tant que le bord avant du wafer reste visible, puis la caméra recule.
-// `points` : coins hauts des bâtiments ; `haut` : part de l'écran prise en tête (0 à 1).
+// `points` : coins hauts des bâtiments ; `haut` et `gauche` : parts de l'écran prises en tête et par la légende
+// (0 à 1) ; `rempart` : rayon du mur, qui déborde du wafer.
+// `decalage` rendu : part de la largeur dont l'image glisse à droite, pour centrer la ville à côté de la légende.
 const VERS = [0.12, 0.45, 0.89], BAS_MAX = 0.93;
 // Sur un écran vertical, la largeur impose le recul : sous la plongée d'origine (27°) la ville n'y était
 // qu'une galette au milieu du vide. La caméra monte donc à mesure que l'écran se resserre, en continu,
@@ -329,11 +331,40 @@ export function directionDepart(aspect) {
   const origine = Math.atan2(VERS[1], plan), plongee = origine + (PLONGEE_MAX - origine) * t;
   return [(VERS[0] / plan) * Math.cos(plongee), Math.sin(plongee), (VERS[2] / plan) * Math.cos(plongee)];
 }
-export function cadrageDepart({ points, rayon, aspect, fov, haut }) {
+// La ville reste grande : la caméra ne recule que de RECUL_LEGENDE au plus pour faire place à la légende, et l'image
+// glisse sans que la ville passe à moins de MARGE du bord droit. Ce qui dépasse encore reste sous la légende.
+const RECUL_LEGENDE = 1.08, MARGE = 0.015;
+export function cadrageDepart({ points, rayon, aspect, fov, haut, gauche = 0, rempart = rayon }) {
+  const base = rayon * Math.max(2.62, 4.25 / aspect), vue = cadrageEntier({ points, rayon, aspect, fov, haut, base });
+  if (!gauche) return { ...vue, decalage: 0 };
+  // Un coin de boîte hors du disque n'est pas un bâtiment : la boîte commune des annexes est un
+  // carré autour de la ville.
+  const contour = [...bordDe(rempart), ...points.filter(([x, , z]) => Math.hypot(x, z) <= rempart)];
+  let v = vue, [g, d] = largeurVue(v, contour, aspect, fov);
+  for (let k = 1.01; d - g > 1 - gauche - 2 * MARGE && k <= RECUL_LEGENDE + 1e-9; k += 0.01) {
+    v = cadrageEntier({ points, rayon, aspect, fov, haut, base: vue.recul * k });
+    [g, d] = largeurVue(v, contour, aspect, fov);
+  }
+  return { ...v, decalage: Math.max(0, Math.min((gauche + 1 - g - d) / 2, 1 - MARGE - d)) };
+}
+const bordDe = (rayon) => Array.from({ length: 48 }, (_, i) => [rayon * Math.cos((i / 48) * Math.PI * 2), 0, rayon * Math.sin((i / 48) * Math.PI * 2)]);
+// Bords gauche et droit de la ville à l'écran, 0 à gauche et 1 à droite.
+function largeurVue({ position, cible }, contour, aspect, fov) {
+  const f = cible.map((c, k) => c - position[k]), n = Math.hypot(...f), [fx, fy, fz] = f.map((v) => v / n), plan = Math.hypot(fx, fz);
+  const large = 2 * aspect * Math.tan((fov * Math.PI) / 360);
+  let g = Infinity, d = -Infinity;
+  for (const p of contour) {
+    const x = p[0] - position[0], h = p[1] - position[1], z = p[2] - position[2];
+    const e = 0.5 + (z * fx - x * fz) / plan / ((x * fx + h * fy + z * fz) * large);
+    g = Math.min(g, e); d = Math.max(d, e);
+  }
+  return [g, d];
+}
+function cadrageEntier({ points, rayon, aspect, fov, haut, base }) {
   const vers = directionDepart(aspect), norme = Math.hypot(...vers), tan = Math.tan((fov * Math.PI) / 360);
-  const bord = Array.from({ length: 48 }, (_, i) => [rayon * Math.cos((i / 48) * Math.PI * 2), 0, rayon * Math.sin((i / 48) * Math.PI * 2)]);
+  const bord = bordDe(rayon);
   let vue;
-  for (let recul = rayon * Math.max(2.62, 4.25 / aspect), i = 0; i < 80; i++, recul *= 1.03) {
+  for (let recul = base, i = 0; i < 80; i++, recul *= 1.03) {
     const position = vers.map((v) => (v / norme) * recul);
     for (let y = -0.15; y <= 0.4; y += 0.025) {
       vue = { position, cible: [0, y * rayon, 0], recul };

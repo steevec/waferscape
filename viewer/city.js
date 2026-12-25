@@ -269,7 +269,7 @@ export function buildCity(model, M) {
   // Noms des modules au bord du wafer (voir etiquettesModules).
   const etiquettes = etiquettesModules(L);
   city.add(etiquettes.groupe);
-  return { city, pickables, layout: L, radius: Rw, flux, bus, etiquettes, annexes, decor };
+  return { city, pickables, layout: L, radius: Rw, rempart: bord + 0.3, flux, bus, etiquettes, annexes, decor };
 }
 
 // Hauteur du filet lumineux d'un bus, où courent les paquets, au-dessus de son rail.
