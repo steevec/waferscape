@@ -14,10 +14,11 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
-import { NOMS, NOMS_LIEN, batimentDe, fichierDe, genreDe, lignesDe, membresDe, rangerLiens, tailleDe, traitsDe, vueDe } from './fiche.js';
+import { LIENS_A_PLAT, NOMS, NOMS_LIEN, batimentDe, boucleDe, fichierDe, genreDe, lignesDe, membresDe, rangerLiens, tailleDe, traitsDe, vueDe } from './fiche.js';
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { choisirDirection, coupe, partVue, pointsDuCadre, releverRelief } from './degagement.js';
+import { boucles } from './boucles.js';
 import { accorder, appliquer, memeFiltre, modifies, sansLien } from './filtre.js';
 import { prioritesDe } from './etiquettes.js';
 import { ecrireEtat, lireEtat, repereDe, titreOnglet, trouver } from './etat.js';
@@ -312,8 +313,8 @@ const toutRevoir = document.createElement('button');
 toutRevoir.type = 'button'; toutRevoir.className = 'reafficher'; toutRevoir.hidden = true;
 toutRevoir.textContent = texte('Show all', 'Tout réafficher');
 genres.append(toutRevoir);
-// Dernières entrées : ce qui a changé selon git, puis ce qui n'est relié à rien. Absentes quand leur liste est vide.
-const isoles = sansLien(model), changes = modifies(model);
+// Dernières entrées : ce qui a changé selon git, ce qui dépend en boucle, puis ce qui n'est relié à rien. Absentes quand leur liste est vide.
+const isoles = sansLien(model), changes = modifies(model), enBoucle = boucles(model);
 function ajouterListe(type, ids, nom, aide) {
   if (!ids.size) return;
   const b = document.createElement('button'), trait = document.createElement('i'), libelle = document.createElement('span'), nombre = document.createElement('small');
@@ -324,6 +325,10 @@ function ajouterListe(type, ids, nom, aide) {
 }
 ajouterListe('modifies', changes, texte('Modified', 'Modifiés'),
   texte('Files modified or added since the last commit, according to git when the page was loaded.', 'Fichiers modifiés ou ajoutés depuis le dernier commit, selon git au chargement de la page.'));
+// Le ton reste neutre : un import différé coupe souvent la boucle à l'exécution, et le modèle ne le voit pas (boucles.js).
+const AIDE_BOUCLE = texte('Often harmless: an import made only when needed, or of types alone, is counted like any other.', 'Souvent sans conséquence : un import fait seulement au besoin, ou de simples types, compte comme les autres.');
+ajouterListe('boucles', enBoucle, texte('In a loop', 'En boucle'),
+  texte('Files that lead back to themselves through their imports: a imports b, which imports a. Lights them up with the links of their loop. ', 'Fichiers qui reviennent à eux-mêmes par leurs imports : a importe b, qui importe a. Les éclaire avec les liens de leur boucle. ') + AIDE_BOUCLE);
 ajouterListe('sans-lien', isoles, texte('No link detected', 'Sans lien détecté'),
   texte('Files and tables with no detected link to another one. They may still be in use: a script run by hand, an entry page or a dynamic load leaves no link.', 'Fichiers et tables sans aucun lien détecté avec un autre. Ils peuvent servir quand même : un script lancé à la main, une page d’entrée ou un chargement dynamique ne laisse pas de lien.'));
 // Le filtre que pose un bouton de la légende.
@@ -517,7 +522,7 @@ function surligner(id, oui) {
   redessiner();
   poserCadre(idSurligne);
 }
-// Isole un genre, un module, les liens d'un bâtiment ou ce qui n'en a aucun ; le même filtre une seconde fois, ou null, rallume
+// Isole un genre, un module, les liens d'un bâtiment ou une liste de la légende (filtre.js) ; le même filtre une seconde fois, ou null, rallume
 // la ville. Les annexes, dessinées en instances pour tous les bâtiments à la fois, se retirent le temps du
 // filtre. Les bus de la ville cèdent la place aux seuls bus gardés, recopiés au geste.
 let busGardes = null;
@@ -552,7 +557,7 @@ function eclairer() {
   const pleins = !!filtre && !bus.groupe.visible;
   if (!bus.groupe.visible) scene.add(busGardes = garderBus(bus, (f) => !f.eteint, pleins));
   if (pleinEclat !== pleins) { pleinEclat = pleins; etat.forEach((_, n) => teindre(n)); impulsions.instanceColor.needsUpdate = true; }
-  genres.classList.toggle('filtre', ['genre', 'sans-lien', 'modifies'].includes(filtre?.type));
+  genres.classList.toggle('filtre', !!filtre && !['module', 'liens'].includes(filtre.type));
   marquerFiltre();
   noterEtat();
 }
@@ -661,7 +666,7 @@ const noterFiche = () => fichesQuittees.set(ouvert, { haut: fiche.scrollTop, ouv
 // Contenu d'un bâtiment regroupé : ses fichiers. Ils n'ont pas de bâtiment à eux, chacun ouvre sa propre fiche.
 // `cherche` : fichier dont on revient, teinté (classe « cherche ») et ramené à l'écran.
 function listeMembres(e, cherche) {
-  const { liste, reste, sansLien: seuls, modifies: touches } = membresDe(e, 200, cherche, isoles, changes);
+  const { liste, reste, sansLien: seuls, modifies: touches, enBoucle: pris } = membresDe(e, 200, cherche, isoles, changes, enBoucle);
   if (!liste.length) return null;
   const ul = noeud('ul', {}, liste.map((m) => {
     const b = bouton('membre', noeud('b', m.nom), m.detail ? noeud('small', m.detail) : null);
@@ -670,8 +675,29 @@ function listeMembres(e, cherche) {
   }));
   return noeud('section', noeud('h3', texte('Contents', 'Contenu'), noeud('span', e.membres.length.toLocaleString(langue))),
     touches ? noeud('p', { className: 'aucun' }, texte(`${touches.toLocaleString(langue)} modified since the last commit`, `${touches.toLocaleString(langue)} ${touches > 1 ? 'modifiés' : 'modifié'} depuis le dernier commit`)) : null,
+    pris ? noeud('p', { className: 'aucun' }, texte(`${pris.toLocaleString(langue)} in an import loop`, `${pris.toLocaleString(langue)} dans une boucle d’imports`)) : null,
     seuls ? noeud('p', { className: 'aucun' }, texte(`${seuls.toLocaleString(langue)} with no link detected`, `${seuls.toLocaleString(langue)} sans lien détecté`)) : null, ul,
     reste ? noeud('p', { className: 'aucun' }, texte(`… and ${reste.toLocaleString(langue)} more.`, `… et ${reste.toLocaleString(langue)} de plus.`)) : null);
+}
+// La boucle d'imports dont ce fichier fait partie : les autres, chacun ouvre sa fiche. Repliée quand elle est longue.
+function listeBoucle(e, parId, ouverts) {
+  const boucle = boucleDe(enBoucle, e.id, parId);
+  if (!boucle) return null;
+  const { total, autres, reste } = boucle, n = (total - 1).toLocaleString(langue);
+  const ul = noeud('ul', {}, autres.map((a) => {
+    const b = bouton('membre', noeud('b', a.nom)); b.dataset.id = a.id; b.title = a.chemin;
+    return noeud('li', b);
+  }));
+  const suite = reste ? noeud('p', { className: 'aucun' }, texte(`… and ${reste.toLocaleString(langue)} more.`, `… et ${reste.toLocaleString(langue)} de plus.`)) : null;
+  const dire = noeud('p', { className: 'aucun' }, total === 2 ? texte('This file and another one lead to each other through their imports.', 'Ce fichier et un autre mènent l’un à l’autre par leurs imports.')
+    : texte(`This file and ${n} others all lead to one another through their imports.`, `Ce fichier et ${n} autres mènent tous les uns aux autres par leurs imports.`));
+  dire.title = AIDE_BOUCLE;
+  let liste = [ul, suite];
+  if (total - 1 > LIENS_A_PLAT) {
+    const d = noeud('details', { className: 'groupe', open: !!ouverts?.has('boucle') }, noeud('summary', noeud('b', texte('The others', 'Les autres')), noeud('span', n)), ul, suite);
+    d.dataset.cle = 'boucle'; liste = [d];
+  }
+  return noeud('section', noeud('h3', texte('In a loop', 'En boucle'), noeud('span', total.toLocaleString(langue))), dire, ...liste);
 }
 // Du bâtiment à son code : copier le chemin, ouvrir le fichier dans VS Code. Rien sans fichier réel (fichierDe).
 const COPIER = texte('Copy path', 'Copier le chemin');
@@ -723,6 +749,7 @@ function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
     voir,
     isoler,
     listeMembres(e, cherche),
+    listeBoucle(e, model.origine ? parIdOrigine : parId, fichesQuittees.get(e.id)?.ouverts),
     ...SENS.map((s) => listeLiens(s, liens, noms, vide, fichesQuittees.get(e.id)?.ouverts)),
   ].filter(Boolean));
 }

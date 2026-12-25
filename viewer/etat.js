@@ -23,7 +23,7 @@ export function trouver(entrees, repere) {
 }
 
 // Filtres qui n'ont pas de valeur : leur seule présence les pose.
-const SANS_VALEUR = ['sans-lien', 'modifies'];
+const SANS_VALEUR = ['sans-lien', 'modifies', 'boucles'];
 
 // etat : { choix: repère, filtre: { type, valeur } (valeur : un repère pour « liens »), camera: [x, y, z, cx, cy, cz] },
 // chaque partie pouvant être null ; masques : genres masqués. Rend le fragment sans « # », vide quand il n'y a rien à dire.

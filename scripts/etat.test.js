@@ -14,7 +14,7 @@ const vide = { choix: null, filtre: null, masques: [], camera: null };
 
 test('aller-retour : accents, espaces et caractères réservés', () => {
   for (const chemin of ['src/été à la mer/#1 & co=50%+.js', 'a?b.js', '<b>x</b>.js', '日本/語.py']) {
-    for (const filtre of [null, { type: 'genre', valeur: 'class' }, { type: 'module', valeur: chemin }, { type: 'sans-lien', valeur: null }, { type: 'modifies', valeur: null }, { type: 'liens', valeur: { chemin, nom: 'é&#', groupe: false } }]) {
+    for (const filtre of [null, { type: 'genre', valeur: 'class' }, { type: 'module', valeur: chemin }, { type: 'sans-lien', valeur: null }, { type: 'modifies', valeur: null }, { type: 'boucles', valeur: null }, { type: 'liens', valeur: { chemin, nom: 'é&#', groupe: false } }]) {
       const etat = { choix: { chemin, nom: null, groupe: false }, filtre, masques: ['test', 'table'], camera: [1.25, -2, 0, 3, 4.5, -6.01] };
       const fragment = ecrireEtat(etat);
       assert.deepEqual(lireEtat('#' + fragment), etat);

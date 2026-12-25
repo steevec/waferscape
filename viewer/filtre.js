@@ -1,10 +1,11 @@
-// Ce qui reste allumé quand on isole une partie de la ville : un genre, ce qui n'a aucun lien ou
-// ce qui a changé selon git (légende), un module (son nom au bord du wafer) ou les liens d'un bâtiment (sa fiche). Un seul filtre à la fois,
+// Ce qui reste allumé quand on isole une partie de la ville : un genre, ce qui n'a aucun lien, ce qui
+// a changé selon git ou ce qui dépend en boucle (légende), un module (son nom au bord du wafer) ou les liens d'un bâtiment (sa fiche). Un seul filtre à la fois,
 // combiné aux genres masqués depuis la légende (les tests, pour lire le code), autant qu'on veut.
 // Sans DOM ni three.js : tout se calcule et se teste hors navigateur (scripts/filtre.test.js).
+import { boucles, lienDeBoucle } from './boucles.js';
 
-// filtre : null, ou { type: 'genre' | 'module' | 'liens' | 'sans-lien' | 'modifies', valeur } (valeur : genre,
-// module, id d'élément ; null pour « sans-lien » et « modifies »).
+// filtre : null, ou { type: 'genre' | 'module' | 'liens' | 'sans-lien' | 'modifies' | 'boucles', valeur } (valeur : genre,
+// module, id d'élément ; null pour les trois derniers).
 export const memeFiltre = (a, b) => a?.type === b?.type && a?.valeur === b?.valeur;
 
 // Ids des fichiers et des tables sans aucun lien détecté, ni entrant ni sortant. Lu sur les liens d'avant le
@@ -23,7 +24,16 @@ export function modifies(model) {
   return new Set(((model.origine ?? model).elements || []).filter((e) => e?.modified).map((e) => e.id));
 }
 // Filtres sans valeur : une liste d'ids, relevée sur les fichiers.
-const LISTES = { 'sans-lien': sansLien, modifies };
+const LISTES = { 'sans-lien': sansLien, modifies, boucles };
+
+// Les bus de la ville qui portent au moins un de ces liens, donnés de fichier à fichier. Sans regroupement, eux-mêmes.
+function busPortant(model, garde) {
+  const { origine } = model;
+  if (!origine) return garde;
+  const cle = (from, to, kind) => from + '\u0000' + to + '\u0000' + kind;
+  const bus = new Set(origine.links.filter(garde).map((l) => cle(origine.vers.get(l.from), origine.vers.get(l.to), l.kind)));
+  return (l) => bus.has(cle(l.from, l.to, l.kind));
+}
 
 // Ce que garde un filtre, sans compter les genres masqués : { allume(element), garde(lien) }, ou null sans filtre.
 //   genre  : ses bâtiments ; tous les bus restent.
@@ -32,6 +42,7 @@ const LISTES = { 'sans-lien': sansLien, modifies };
 //            fichier d'un bâtiment regroupé : son bâtiment, et les seuls bus qui portent un lien de ce fichier.
 //   sans-lien : les bâtiments sans lien, ou qui regroupent au moins un fichier sans lien ; aucun bus.
 //   modifies  : de même, les bâtiments d'un fichier changé depuis le dernier commit.
+//   boucles   : de même, les bâtiments d'un fichier pris dans une boucle, et les seuls bus internes à une boucle.
 // Le cœur reste allumé comme repère, sauf pour ces trois derniers, où il dirait un lien, une absence de lien ou
 // un changement qui n'existe pas.
 function choisir(model, filtre) {
@@ -39,19 +50,14 @@ function choisir(model, filtre) {
   const { type, valeur } = filtre;
   if (type === 'liens') {
     const { origine } = model, batiment = origine?.vers.get(valeur) ?? valeur;
-    let garde = (l) => l.from === valeur || l.to === valeur;
-    if (batiment !== valeur) {
-      const cle = (from, to, kind) => from + '\u0000' + to + '\u0000' + kind;
-      const bus = new Set(origine.links.filter(garde).map((l) => cle(origine.vers.get(l.from), origine.vers.get(l.to), l.kind)));
-      garde = (l) => bus.has(cle(l.from, l.to, l.kind));
-    }
+    const touche = (l) => l.from === valeur || l.to === valeur, garde = batiment === valeur ? touche : busPortant(model, touche);
     const ids = new Set([batiment]);
     for (const l of model.links || []) if (garde(l)) ids.add(l.from).add(l.to);
     return { allume: (e) => ids.has(e.id), garde };
   }
   if (LISTES[type]) {
     const ids = LISTES[type](model);
-    return { allume: (e) => (e.membres ? e.membres.some((m) => ids.has(m.id)) : ids.has(e.id)), garde: () => false };
+    return { allume: (e) => (e.membres ? e.membres.some((m) => ids.has(m.id)) : ids.has(e.id)), garde: type === 'boucles' ? busPortant(model, lienDeBoucle(ids)) : () => false };
   }
   const cle = type === 'module' ? 'module' : 'kind';
   const allume = (e) => e[cle] === valeur || e.layer === 'interface';

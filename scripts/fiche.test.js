@@ -2,7 +2,7 @@ import './francais.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateDemo } from '../demo/generate-demo.js';
-import { COUCHES, NOMS, NOMS_LIEN, adresseEditeur, batimentDe, fichierDe, lignesDe, liensDe, membresDe, rangerLiens, traitsDe, vueDe } from '../viewer/fiche.js';
+import { COUCHES, NOMS, NOMS_LIEN, adresseEditeur, batimentDe, boucleDe, fichierDe, lignesDe, liensDe, membresDe, rangerLiens, traitsDe, vueDe } from '../viewer/fiche.js';
 import { regrouper } from '../viewer/regroupement.js';
 
 const element = (m, nom) => m.elements.find((e) => e.name === nom);
@@ -95,6 +95,19 @@ test('le contenu dit quels fichiers sont sans lien, et combien au-delà des fich
   assert.deepEqual(liste.map((m) => m.detail), ['10 lignes', '10 lignes · sans lien']);
   assert.equal(sansLien, 2);
   assert.equal(membresDe(e).sansLien, 0);
+});
+
+test('boucle : la fiche liste les autres fichiers par nom, le contenu d’un bâtiment les marque', () => {
+  const groupe = ['a', 'b', 'c'], groupes = new Map(groupe.map((id) => [id, groupe]));
+  const parId = new Map([['a', { id: 'a', name: 'z.js', path: 'x/z.js' }], ['b', { id: 'b', name: 'm.js', path: 'x/m.js' }], ['c', { id: 'c', name: 'c.js', path: 'x/c.js' }]]);
+  assert.deepEqual(boucleDe(groupes, 'b', parId), { total: 3, autres: [{ id: 'c', nom: 'c.js', chemin: 'x/c.js' }, { id: 'a', nom: 'z.js', chemin: 'x/z.js' }], reste: 0 });
+  assert.deepEqual([boucleDe(groupes, 'b', parId, 1).autres.length, boucleDe(groupes, 'b', parId, 1).reste], [1, 1]);
+  assert.equal(boucleDe(groupes, 'd', parId), null);
+  const e = { kind: 'class', module: 'app', membres: ['a', 'd', 'b'].map((id) => ({ id, lines: 10, module: 'app' })) };
+  const { liste, enBoucle } = membresDe(e, 2, null, null, null, groupes);
+  assert.deepEqual(liste.map((m) => m.detail), ['10 lignes · en boucle', '10 lignes']);
+  assert.equal(enBoucle, 2);
+  assert.equal(membresDe(e).enBoucle, 0);
 });
 
 test('un fichier modifié selon git le dit dans sa fiche et dans le contenu de son bâtiment', () => {

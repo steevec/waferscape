@@ -59,8 +59,9 @@ export function lignesDe(e) {
 // `cherche` (id d'un membre, dont on vient de quitter la fiche) marque ce fichier (`cherche: true`) ;
 // s'il tombe au-delà des `max` listés, il prend la tête de la liste pour rester visible.
 // `isoles` (filtre.js, sansLien) : ids sans aucun lien détecté ; ces fichiers le disent dans leur détail, et
-// `sansLien` les compte tous, même au-delà des `max` listés. `modifies` : de même pour les fichiers changés selon git.
-export function membresDe(e, max = 200, cherche = null, isoles = null, modifies = null) {
+// `sansLien` les compte tous, même au-delà des `max` listés. `modifies` : de même pour les fichiers changés selon git,
+// `enBoucle` (boucles.js) pour ceux qui dépendent les uns des autres en boucle.
+export function membresDe(e, max = 200, cherche = null, isoles = null, modifies = null, enBoucle = null) {
   const membres = Array.isArray(e?.membres) ? e.membres : [];
   let choisis = membres.slice(0, max);
   const rang = cherche == null ? -1 : membres.findIndex((m) => m.id === cherche);
@@ -69,11 +70,21 @@ export function membresDe(e, max = 200, cherche = null, isoles = null, modifies 
     id: m.id,
     nom: m.name || m.id || '',
     chemin: m.path || '',
-    detail: [Number.isFinite(m.lines) ? tailleDe(m.lines, e.kind) : '', m.module && m.module !== e.module ? m.module : '', isoles?.has(m.id) ? texte('no link', 'sans lien') : '', modifies?.has(m.id) ? texte('modified', 'modifié') : ''].filter(Boolean).join(' · '),
+    detail: [Number.isFinite(m.lines) ? tailleDe(m.lines, e.kind) : '', m.module && m.module !== e.module ? m.module : '', isoles?.has(m.id) ? texte('no link', 'sans lien') : '', modifies?.has(m.id) ? texte('modified', 'modifié') : '', enBoucle?.has(m.id) ? texte('in a loop', 'en boucle') : ''].filter(Boolean).join(' · '),
     cherche: rang >= 0 && m === membres[rang],
   }));
   const compter = (ids) => (ids ? membres.filter((m) => ids.has(m.id)).length : 0);
-  return { liste, reste: Math.max(0, membres.length - liste.length), sansLien: compter(isoles), modifies: compter(modifies) };
+  return { liste, reste: Math.max(0, membres.length - liste.length), sansLien: compter(isoles), modifies: compter(modifies), enBoucle: compter(enBoucle) };
+}
+
+// La boucle d'un fichier (boucles.js) : { total, autres: [{ id, nom, chemin }], reste }, les autres par nom, `max` au
+// plus ; null s'il n'est dans aucune. parId : les fichiers d'avant le regroupement.
+export function boucleDe(groupes, id, parId, max = 200) {
+  const groupe = groupes.get(id);
+  if (!groupe) return null;
+  const autres = groupe.filter((x) => x !== id).map((x) => ({ id: x, nom: nomDe(parId.get(x)) || x, chemin: parId.get(x)?.path || '' }))
+    .sort((a, b) => a.nom.localeCompare(b.nom, langue) || (a.chemin < b.chemin ? -1 : 1));
+  return { total: groupe.length, autres: autres.slice(0, max), reste: Math.max(0, autres.length - max) };
 }
 
 // Traits de l'élément, une mention chacun (« 12 méthodes »). Un trait nul dit « aucun » : la fiche n'encombre pas.
