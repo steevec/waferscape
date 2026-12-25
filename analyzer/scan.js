@@ -24,6 +24,7 @@ import { cle, dossiersDe, gardesParGit } from './git.js';
 import {
   Masque, finChaine, profondeurs, apparier, fermetures, parentheses, entetes, dansPlages, compter, compterLignes, pleins, sqlDesChaines,
 } from './texte.js';
+import { releverDesignesPython } from './chemins-python.js';
 import { LANGAGES } from './langages/index.js';
 
 // Extension -> langue. Tout autre fichier n'est pas ouvert.
@@ -248,7 +249,7 @@ function masquerJs(t, chaines) {
 
 // Python : « # » en commentaire, chaînes simples ou triples.
 function masquerPython(t, chaines) {
-  const M = new Masque(t), valeurs = chaines ? [] : null;
+  const M = new Masque(t), valeurs = chaines ? [] : null, positions = [];
   let i = 0;
   while (i < t.length) {
     const c = t[i];
@@ -262,12 +263,13 @@ function masquerPython(t, chaines) {
         M.blanc(i, f);
         const fermee = triple ? f > i + 3 : t[f - 1] === c;
         valeurs.push(t.slice(i + (triple ? 3 : 1), triple ? (fermee ? f - 3 : f) : fermee ? f - 1 : f));
+        positions.push(i);
       }
       i = f; continue;
     }
     i++;
   }
-  return { m: M.texte(), chaines: valeurs };
+  return { m: M.texte(), chaines: valeurs, positions };
 }
 
 function masquerSql(t) {
@@ -1062,6 +1064,8 @@ function extrairePython(texte, chemin) {
   if (imports.size) e.imports = [...imports];
   if (imports.size > statiques.size) e.differes = [...imports].filter((spec) => !statiques.has(spec));
   if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
+  const designes = releverDesignesPython(code, m, a.positions, chemin);
+  if (designes.size) e.designes = [...designes];
   e.tests = cas || compter(/^class\s+Test\w*/gm, m);
   e.branchements = compter(BRANCHEMENTS_PY, m);
   e.externes = compter(/\brequests\.(?:get|post|put|delete|request|head)\b|\burllib\.request\.urlopen\b|\bhttpx\.|\bhttp\.client\.|\baiohttp\.|\bsmtplib\.|\bsocket\.socket\b|\bboto3\./g, code);

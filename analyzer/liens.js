@@ -83,6 +83,15 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
     return r;
   };
 
+  // Un fichier désigné par son chemin, relatif au dossier du script ; en Python, il peut aussi être absolu : sous la
+  // racine du projet, ou rien. En JS, join(__dirname, '/a.js') reste sous le dossier.
+  const prefixeRacine = racine.replace(/\\/g, '/').replace(/\/*$/, '/').toLowerCase();
+  const designe = (s, dossier, absolu = false) => {
+    if (absolu && /^(?:[a-z]:)?\//i.test(s)) return prefixeRacine !== '/' && s.toLowerCase().startsWith(prefixeRacine) ? exact(s.slice(prefixeRacine.length)) : null;
+    const c = normaliser(dossier + s);
+    return c ? exact(c) : null;
+  };
+
   // Un import de code : le fichier nommé s'il existe, sinon la source TypeScript qui le produit.
   const chercherImport = (cible) => {
     if (!cible) return null;
@@ -342,13 +351,14 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
       for (const s of e.imports || []) {
         for (const [cible, poids] of resoudrePy(s, dossier)) ajouter(r, cible, 'import', poids, differes.has(s));
       }
+      for (const s of e.designes || []) ajouter(r, designe(s, dossier, true), 'path');
     } else if (r.langue === 'css') {
       for (const s of e.imports || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');
     } else if (r.langue !== 'html' && r.langue !== 'sql' && !LANGAGES.has(r.langue)) {
       for (const s of e.imports || []) ajouter(r, resoudreJs(s, dossier), 'import', e.noms?.[s] || 1, differes.has(s));
       // Un fichier désigné par son chemin (page servie, script lancé, code relu par un test) : le chemin exact, sans
       // extension devinée. Ce n'est pas un import : ces liens restent hors des boucles (viewer/boucles.js).
-      for (const s of e.designes || []) { const c = normaliser(dossier + s); if (c) ajouter(r, exact(c), 'path'); }
+      for (const s of e.designes || []) ajouter(r, designe(s, dossier), 'path');
     }
     // Les blocs <style> d'un composant .vue ou .svelte.
     for (const s of e.feuilles || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');

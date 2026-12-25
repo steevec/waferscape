@@ -294,7 +294,7 @@ Sept natures :
 | `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un type C# employé, un composant Blazor posé dans une balise ; un `import`, `export` ou `part` de Dart ; un `@import`, `@use` ou `@forward` d’une feuille de style |
 | `http` | une adresse demandée par un écran (un lien, un `fetch`, une adresse en clair) qui mène à une route déclarée ou à un fichier servi |
 | `call` | une fonction PHP définie dans le projet et appelée ailleurs ; un fichier du projet lancé par un script Shell |
-| `path` | un fichier du projet désigné en JS/TS par un chemin écrit en clair depuis le dossier du script : page servie, script lancé, fichier relu par un test |
+| `path` | un fichier du projet désigné en JS/TS ou en Python par un chemin écrit en clair depuis le dossier du script : page servie, script lancé, fichier relu par un test |
 | `sql` | un fichier qui cite une table dessinée |
 | `fk` | une clé étrangère entre deux tables dessinées |
 
@@ -312,6 +312,13 @@ Le lien `path` suit `path.join(__dirname, 'a', 'b.html')` (ou `path.resolve`, ou
 `__dirname + '/a.py'` et `new URL('./a.js', import.meta.url)`. Le chemin doit nommer le fichier entier, extension
 comprise : un dossier, un morceau variable ou une constante intermédiaire (`path.join(RACINE, 'a.js')`) ne donnent
 aucun lien. Ce n’est pas un import : il n’entre jamais dans une boucle, même écrit dans un `require(…)`.
+
+En Python, il suit `os.path.join(os.path.dirname(__file__), 'a', 'b.sh')`, `Path(__file__).parent / 'a/b.html'`,
+`.parents[1]`, `.joinpath(…)`, `.with_name('x.py')` et `.with_suffix('.sql')`, où qu’ils soient écrits
+(`open`, `subprocess`, `spec_from_file_location`…). Une variable affectée dans le fichier (`ICI = Path(__file__).parent`)
+est suivie, sauf si elle peut valoir autre chose : deux valeurs différentes, un paramètre ou une variable de boucle du
+même nom. Un chemin absolu écrit en dur ne donne un lien que s’il est sous la racine du projet analysé. Un morceau
+inconnu, une chaîne `f'{ICI}/x.py'` : aucun lien.
 
 Une page peut charger un script ou une feuille de style depuis un dossier maison (`/ui/x.js`, servi depuis
 `src/server/ui/`). Quand aucune racine web ne répond, l’adresse absolue de la balise mène au fichier dont le
@@ -473,7 +480,7 @@ Jamais le code.
   changé.
 - Le cache n’est jamais une raison d’échouer : absent, illisible, périmé ou non inscriptible, on analyse
   sans lui. Si le dossier n’est pas inscriptible, le bilan le dit.
-- Un changement dans le code qui relève les fichiers (`scan.js`, `texte.js`, `sql.js`, `orm.js`, `langages/`)
+- Un changement dans le code qui relève les fichiers (`scan.js`, `texte.js`, `sql.js`, `orm.js`, `chemins-python.js`, `langages/`)
   le vide de lui-même.
 - Les fichiers vides ou binaires restent hors du cache, donc relus à chaque analyse.
 
@@ -578,6 +585,7 @@ Le pipeline tient dans `analyzer/` :
 | `langages/` | un module par langage ajouté (`csharp.js`, `dart.js`, `shell.js`) ; `razor.js` prépare les écrans que `csharp.js` lit ; `index.js` dit comment en écrire un |
 | `git.js` | ce que le `.gitignore` du projet laisse voir, et les fichiers changés depuis le dernier commit |
 | `sql.js` | tables créées, citées, clés étrangères |
+| `chemins-python.js` | les fichiers qu’un script Python désigne par leur chemin |
 | `orm.js` | déclarations de tables et relations Laravel, Django et Prisma |
 | `config.js` | lit et contrôle `.waferscape.json` |
 | `classer.js` | couche, genre et module de chaque fichier |

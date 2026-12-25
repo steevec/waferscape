@@ -6,7 +6,7 @@
 // racine du projet analysé (reconnu par sa taille et sa date de modification) : une relance ne relit
 // que ce qui a changé. Le cache n'est jamais une raison d'échouer : absent, illisible, périmé ou non
 // inscriptible, on analyse sans lui. Un changement dans le code qui relève les fichiers (scan.js, texte.js,
-// sql.js, orm.js, langages/) le vide de lui-même : son numéro de version est l'empreinte de ce code.
+// sql.js, orm.js, chemins-python.js, langages/) le vide de lui-même : son numéro de version est l'empreinte de ce code.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -22,7 +22,7 @@ const REGLAGE = '.waferscape.json';
 const DOSSIER_CACHE = '.waferscape-cache';
 const FICHIER_CACHE = 'extraits.json';
 const LANGAGES = 'langages/';
-const VERSION_DE = ['scan.js', 'texte.js', 'sql.js', 'orm.js'];
+const VERSION_DE = ['scan.js', 'texte.js', 'sql.js', 'orm.js', 'chemins-python.js'];
 
 let version;
 // Numéro de version du format de cache : empreinte du code qui relève les fichiers.
