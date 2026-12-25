@@ -8,10 +8,11 @@
 <style>
   html, body { margin:0; height:100%; overflow:hidden; background:#2b3037; font-family:"Segoe UI", system-ui, sans-serif; color:#2b3138; }
   #scene { position:fixed; inset:0; }
-  #titre { position:fixed; left:22px; top:18px; letter-spacing:.42em; font-size:13px; font-weight:600; color:#f2f6fa; text-shadow:0 0 3px #1c2229, 0 0 10px #1c2229, 0 0 18px #1c2229; pointer-events:none; }
-  #titre { max-width:calc(50% - 222px); }
+  /* Même fond que les autres panneaux : de près, la ville passe dessous. Moins de marge à droite, où l'espacement
+     des lettres laisse déjà un vide. La souris le traverse. */
+  #titre { position:fixed; left:22px; top:16px; box-sizing:border-box; max-width:calc(50% - 222px); padding:5px 7px 5px 12px; letter-spacing:.42em; font-size:13px; font-weight:600; color:#f2f6fa; background:rgba(30,36,44,.72); backdrop-filter:blur(8px); border:1px solid rgba(120,170,220,.25); border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.25); pointer-events:none; }
   #titre span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px; letter-spacing:.12em; font-size:11px; font-weight:400; color:#c3ccd6; }
-  #ensemble { position:fixed; left:22px; top:62px; padding:6px 12px; font:inherit; font-size:12px; color:#dfe6ee; background:rgba(30,36,44,.72); backdrop-filter:blur(8px); border:1px solid rgba(120,170,220,.25); border-radius:999px; cursor:pointer; }
+  #ensemble { position:fixed; left:22px; top:72px; padding:6px 12px; font:inherit; font-size:12px; color:#dfe6ee; background:rgba(30,36,44,.72); backdrop-filter:blur(8px); border:1px solid rgba(120,170,220,.25); border-radius:999px; cursor:pointer; }
   #ensemble:hover, #ensemble:focus-visible { background:rgba(70,90,115,.85); }
   #legende { position:fixed; left:22px; bottom:20px; max-width:270px; max-height:calc(100% - 150px); box-sizing:border-box; overflow:auto; padding:12px 14px; font-size:12px; color:#dfe6ee; background:rgba(30,36,44,.72); backdrop-filter:blur(8px); border:1px solid rgba(120,170,220,.25); border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.35); }
   #legende div { display:flex; align-items:center; gap:8px; margin:3px 0; }
@@ -149,8 +150,8 @@
   @media (max-width:760px) {
     #recherche { left:12px; right:12px; top:12px; width:auto; transform:none; }
     #resultats { max-height:45vh; }
-    #ensemble { left:12px; }
-    #titre { left:auto; right:12px; top:64px; max-width:calc(100% - 170px); text-align:right; letter-spacing:.24em; }
+    #ensemble { left:12px; top:62px; }
+    #titre { left:auto; right:12px; top:62px; max-width:calc(100% - 170px); padding-block:3px; text-align:right; letter-spacing:.24em; }
     #legende { left:12px; bottom:12px; max-height:55%; }
     #limites { right:12px; bottom:12px; max-height:55%; }
     #limites[open] { max-width:calc(100% - 54px); }
