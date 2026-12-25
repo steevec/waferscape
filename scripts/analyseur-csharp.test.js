@@ -12,6 +12,7 @@ import { analysePour } from '../analyzer/model.js';
 import { classer, moduleDe } from '../analyzer/classer.js';
 import { LANGAGES } from '../analyzer/langages/index.js';
 import { EXTENSIONS, extraire } from '../analyzer/scan.js';
+import { boucles } from '../viewer/boucles.js';
 
 function modele(t, arbre) {
   const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'waferscape-langages-'));
@@ -111,7 +112,37 @@ test('C# : deux fichiers pour un type, pas de lien ; une classe partielle mène 
     'Carte.cs': 'partial class Carte { }', 'Carte.Rendu.cs': 'partial class Carte { }',
     'Un.cs': 'partial class Morceaux { }', 'Deux.cs': 'partial class Morceaux { }',
     'Emploi.cs': 'class Emploi { Double1 a; Carte b; Morceaux c; }',
-  })), ['Emploi > Carte']);
+  })), ['Carte.Rendu > Carte', 'Emploi > Carte']);
+});
+
+test('C# : un morceau de classe partielle mène au fichier de son nom, sans lien en retour ni boucle', (t) => {
+  const m = modele(t, {
+    'Carte.cs': 'namespace Jeu { public partial class Carte { int largeur; public void Ouvrir() { Dessiner(); } } }',
+    'Carte.Rendu.cs': 'namespace Jeu { public partial class Carte { void Dessiner() { largeur = 3; } } }',
+    'Jeu1.cs': 'namespace Jeu { public class Jeu1 { Carte c = new Carte(); } }',
+  });
+  assert.deepEqual(liens(m), ['Carte.Rendu > Carte', 'Jeu1 > Carte']);
+  assert.ok(m.links.every((l) => l.kind === 'import' && !l.back));
+  assert.equal(boucles(m).size, 0);
+});
+
+test('C# : le morceau d’une classe partielle ne rejoint pas son homonyme d’un autre espace de noms', (t) => {
+  assert.deepEqual(liens(modele(t, {
+    'a/Carte.cs': 'namespace A; partial class Carte { }', 'a/Carte.Rendu.cs': 'namespace A; partial class Carte { }',
+    'b/Carte.Un.cs': 'namespace B; partial class Carte { }', 'b/Carte.Deux.cs': 'namespace B; partial class Carte { }',
+  })), ['Carte.Rendu > Carte']);
+});
+
+test('Razor : le code associé garde son seul lien, un autre morceau mène à l’écran', (t) => {
+  const m = modele(t, {
+    'App.csproj': '<Project><PropertyGroup><RootNamespace>App</RootNamespace></PropertyGroup></Project>',
+    'Bouton.razor': '<button>@Texte</button>\n@code { string Texte = "x"; }',
+    'Bouton.razor.cs': 'namespace App;\npublic partial class Bouton { }',
+    'Bouton.Style.cs': 'namespace App;\npublic partial class Bouton { }',
+  });
+  assert.deepEqual(liens(m), ['Bouton.Style > Bouton.razor', 'Bouton.razor > Bouton.razor']);
+  assert.ok(m.links.every((l) => !l.back));
+  assert.equal(boucles(m).size, 0);
 });
 
 test('C# : using globaux, statiques et alias', (t) => {

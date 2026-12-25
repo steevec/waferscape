@@ -437,6 +437,12 @@ function relier(recs, ajouter, { racine, tous }) {
     };
     const vus = new Set();
     const lier = (cle) => { if (cle && !vus.has(cle)) { vus.add(cle); ajouter(r, cibles.get(cle), 'import'); } };
+    // Un morceau de classe partielle mène au fichier qui porte le nom de la classe, jamais l'inverse. Le code associé
+    // d'un écran (X.razor.cs) est déjà relié par lui (relierEcrans) : un second lien, en retour, ferait une boucle.
+    for (const [espace, nom] of e.declare || []) {
+      const cle = espace ? espace + '.' + nom : nom, porteur = cibles.get(cle);
+      if (porteur && porteur !== r && r.chemin.toLowerCase() !== (porteur.chemin + '.cs').toLowerCase()) lier(cle);
+    }
     for (const n of e.emploie || []) lier(designe(n));
     // [Exemple] désigne ExempleAttribute, à défaut Exemple.
     for (const n of e.attributs || []) lier(designe(n + 'Attribute') || designe(n));

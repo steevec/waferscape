@@ -4,7 +4,7 @@
 
 ### Analysis
 
-- C# is read: classes, tests, routes, data and screens are placed, and files are linked by the types they use. A type that could come from two files draws no link.
+- C# is read: classes, tests, routes, data and screens are placed, and files are linked by the types they use. A type that could come from two files draws no link. The pieces of a `partial` class are linked to the file named after it (`Card.Render.cs` to `Card.cs`).
 - Razor screens are read with C# (`.razor`, `.cshtml`): pages and components are placed, and linked to the types, components, partial views, layouts, scripts and stylesheets they use. `_Imports.razor` and `_ViewImports.cshtml` apply to their folder.
 - Dart and Flutter are read: widgets, screens, tests and data are placed, and files are linked by `import`, `export` and `part`, including `package:` addresses of the project's own packages. Tool-generated files (`*.g.dart`, `*.freezed.dart`…) are counted, not drawn.
 - Shell scripts are read (`.sh`, `.bash`, `.zsh`, `.bats`), and linked to the files they source or run, in any language Waferscape reads: `./x.sh`, `python x.py`, `node x.js`… A path that depends on a variable draws no link, unless it starts from the script's own folder.
