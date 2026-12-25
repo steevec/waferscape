@@ -180,7 +180,7 @@ const OPERATIONS = {
   appel: { coul: '#8fb4ff', nom: texte('Method call', 'Appel de méthode'), v: 6, t: 0.17 },
   rendu: { coul: '#a2e2ff', nom: texte('Loading / rendering', 'Chargement / rendu'), v: 8, t: 0.15 },
 };
-const PROFIL = { sql: [['lecture', 0.62], ['ecriture', 0.3], ['suppression', 0.08]], http: [['lecture', 0.55], ['ecriture', 0.38], ['suppression', 0.07]], call: [['appel', 0.85], ['lecture', 0.15]], import: [['rendu', 1]], include: [['rendu', 1]], fk: [['lecture', 0.8], ['suppression', 0.2]] };
+const PROFIL = { sql: [['lecture', 0.62], ['ecriture', 0.3], ['suppression', 0.08]], http: [['lecture', 0.55], ['ecriture', 0.38], ['suppression', 0.07]], call: [['appel', 0.85], ['lecture', 0.15]], import: [['rendu', 1]], include: [['rendu', 1]], path: [['rendu', 1]], fk: [['lecture', 0.8], ['suppression', 0.2]] };
 const PAR_BUS = 4, _alea = (() => { let s = 99; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 const tirer = (kind) => { const p = PROFIL[kind] || PROFIL.call; let x = _alea(); for (const [op, w] of p) { if ((x -= w) <= 0) return op; } return p[0][0]; };
 const impulsions = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshBasicNodeMaterial({ color: '#ffffff' }), flux.length * PAR_BUS);

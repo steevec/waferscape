@@ -1,6 +1,6 @@
 // Waferscape — les dépendances entre fichiers, devenues des liens.
 //
-// Un lien est une paire d'éléments et une nature : include, import, http, call, sql, fk. Il en va au
+// Un lien est une paire d'éléments et une nature : include, import, http, call, path, sql, fk. Il en va au
 // plus un par paire (la visionneuse dessine un tube par paire) : quand deux natures se rencontrent,
 // la plus structurante gagne, dans l'ordre ci-dessus. Les adresses sont résolues sans toucher au
 // disque : extensions et index compris, puis sans tenir compte de la casse, jamais au-delà.
@@ -336,6 +336,9 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
       for (const s of e.imports || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');
     } else if (r.langue !== 'html' && r.langue !== 'sql' && !LANGAGES.has(r.langue)) {
       for (const s of e.imports || []) ajouter(r, resoudreJs(s, dossier), 'import', e.noms?.[s] || 1, differes.has(s));
+      // Un fichier désigné par son chemin (page servie, script lancé, code relu par un test) : le chemin exact, sans
+      // extension devinée. Ce n'est pas un import : ces liens restent hors des boucles (viewer/boucles.js).
+      for (const s of e.designes || []) { const c = normaliser(dossier + s); if (c) ajouter(r, exact(c), 'path'); }
     }
     // Les blocs <style> d'un composant .vue ou .svelte.
     for (const s of e.feuilles || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');

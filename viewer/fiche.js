@@ -22,7 +22,7 @@ export const NOMS_TRAIT = {
 // Genre d'un lien, dit par l'élément sélectionné : ce qu'il fait (lien sortant), ce qu'on lui fait (entrant).
 export const NOMS_LIEN = {
   include: [texte('Includes', 'Inclut'), texte('Included in', 'Inclus dans')], import: [texte('Imports', 'Importe'), texte('Imported by', 'Importé par')], http: [texte('Calls (HTTP)', 'Appelle (HTTP)'), texte('Called by (HTTP)', 'Appelé par (HTTP)')],
-  call: [texte('Calls', 'Appelle'), texte('Called by', 'Appelé par')], sql: [texte('Queries (SQL)', 'Interroge (SQL)'), texte('Queried by (SQL)', 'Interrogé par (SQL)')], fk: [texte('References (foreign key)', 'Référence (clé étrangère)'), texte('Referenced by (foreign key)', 'Référencé par (clé étrangère)')],
+  call: [texte('Calls', 'Appelle'), texte('Called by', 'Appelé par')], path: [texte('Points to', 'Désigne'), texte('Pointed to by', 'Désigné par')], sql: [texte('Queries (SQL)', 'Interroge (SQL)'), texte('Queried by (SQL)', 'Interrogé par (SQL)')], fk: [texte('References (foreign key)', 'Référence (clé étrangère)'), texte('Referenced by (foreign key)', 'Référencé par (clé étrangère)')],
 };
 
 const nomDe = (e) => e?.name || e?.id || e?.kind || '';

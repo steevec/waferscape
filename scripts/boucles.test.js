@@ -24,7 +24,7 @@ test('pas de boucle : chaîne, losange, lien vers soi, bout inconnu, modèle vid
 
 test('seuls les imports et les inclusions comptent', () => {
   assert.deepEqual(groupes(ville('ab', [...liens('ab'), ...liens('ba', 'include')])), ['ab']);
-  for (const kind of ['http', 'call', 'sql', 'fk']) assert.equal(boucles(ville('ab', [...liens('ab'), ...liens('ba', kind)])).size, 0, kind);
+  for (const kind of ['http', 'call', 'path', 'sql', 'fk']) assert.equal(boucles(ville('ab', [...liens('ab'), ...liens('ba', kind)])).size, 0, kind);
 });
 
 test('imports différés : la boucle reste, mais pas au chargement ; un seul lien suffit pour deux fichiers', () => {

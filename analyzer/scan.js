@@ -713,6 +713,31 @@ function releverImportsJs(code, m, e) {
   if (differes.length) e.differes = differes;
 }
 
+// Fichiers désignés depuis le dossier du script par un chemin écrit en clair : « path.join(__dirname, 'a', 'b.html') »
+// (join ou resolve, import.meta.dirname compris), « __dirname + '/a.py' », « new URL('./a.js', import.meta.url) ».
+// Un morceau variable, et rien n'est relevé. Les constantes intermédiaires (« path.join(RACINE, … ) ») ne sont pas suivies.
+const ICI_JS = String.raw`(?<![\w$.])(?:__dirname|import\.meta\.dirname)`, LITTERAL_JS = String.raw`(?:'[^'\\\n]*'|"[^"\\\n]*")`;
+const CHEMIN_JOINT = new RegExp(String.raw`(?<![\w$])(join|resolve)\s*\(\s*${ICI_JS}\s*((?:,\s*${LITTERAL_JS}\s*)+)(?:,\s*)?\)`, 'g');
+const CHEMIN_AJOUTE = new RegExp(String.raw`${ICI_JS}\s*\+\s*(${LITTERAL_JS})(?!\s*(?:\+|\.\s*\w))`, 'g');
+const CHEMIN_URL = new RegExp(String.raw`(?<![\w$.])new\s+URL\s*\(\s*(${LITTERAL_JS})\s*,\s*import\.meta\.url\s*(?:,\s*)?\)`, 'g');
+
+function releverDesignes(code, m) {
+  const designes = new Set();
+  // Un appel cité dans une chaîne est visible dans `code`, masqué dans `m`.
+  const reel = (r) => m[r.index] === code[r.index];
+  for (const r of code.matchAll(CHEMIN_JOINT)) {
+    const morceaux = r[2].match(new RegExp(LITTERAL_JS, 'g')).map((s) => s.slice(1, -1));
+    // resolve('/x') repart de la racine du disque ; join('/x') reste sous le dossier.
+    if (reel(r) && !(r[1] === 'resolve' && morceaux.some((s) => s.startsWith('/')))) designes.add(morceaux.join('/'));
+  }
+  for (const r of code.matchAll(CHEMIN_AJOUTE)) if (reel(r) && r[1][1] === '/') designes.add(r[1].slice(2, -1));
+  for (const r of code.matchAll(CHEMIN_URL)) {
+    const u = r[1].slice(1, -1).split(/[?#]/)[0];
+    if (reel(r) && u && !/^(?:[a-z][\w+.-]*:|\/)/i.test(u)) designes.add(u);
+  }
+  return designes;
+}
+
 function extraireJs(texte) {
   const a = masquerJs(texte, true), b = masquerJs(texte, false);
   const m = a.m, code = b.m;
@@ -761,6 +786,8 @@ function extraireJs(texte) {
     if (c.fin >= 0) ouvertes.push(c.fin);
   }
   releverImportsJs(code, m, e);
+  const designes = releverDesignes(code, m);
+  if (designes.size) e.designes = [...designes];
   const chemins = new Set();
   for (const r of code.matchAll(ROUTES_JS)) chemins.add(r[2] ?? r[4]);
   for (const r of code.matchAll(ROUTES_DECORATEUR)) chemins.add(r[2]);

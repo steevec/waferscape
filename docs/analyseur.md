@@ -286,7 +286,7 @@ ou implicites de Django et ne suit pas les appels de l’application aux modèle
 ## Les liens
 
 Un lien est un tube entre deux bâtiments.
-Six natures :
+Sept natures :
 
 | Nature | Ce qui le crée |
 |---|---|
@@ -294,6 +294,7 @@ Six natures :
 | `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un type C# employé, un composant Blazor posé dans une balise ; un `import`, `export` ou `part` de Dart ; un `@import`, `@use` ou `@forward` d’une feuille de style |
 | `http` | une adresse demandée par un écran (un lien, un `fetch`, une adresse en clair) qui mène à une route déclarée ou à un fichier servi |
 | `call` | une fonction PHP définie dans le projet et appelée ailleurs ; un fichier du projet lancé par un script Shell |
+| `path` | un fichier du projet désigné en JS/TS par un chemin écrit en clair depuis le dossier du script : page servie, script lancé, fichier relu par un test |
 | `sql` | un fichier qui cite une table dessinée |
 | `fk` | une clé étrangère entre deux tables dessinées |
 
@@ -306,6 +307,11 @@ Sont compris : `./x` et `../x`, les alias de `tsconfig.json` ou `jsconfig.json` 
 configurations étendues ou désignées par `references` ; un paquet référencé garde les siens), `@/` et `~/`
 pour `src/` quand rien ne les déclare, `$lib` pour le `src/lib/` d’une application SvelteKit, les
 racines web (`public/`, `static/`, `www/`, `web/`, `webroot/`, `htdocs/`, `assets/`, `resources/`).
+
+Le lien `path` suit `path.join(__dirname, 'a', 'b.html')` (ou `path.resolve`, ou `import.meta.dirname`),
+`__dirname + '/a.py'` et `new URL('./a.js', import.meta.url)`. Le chemin doit nommer le fichier entier, extension
+comprise : un dossier, un morceau variable ou une constante intermédiaire (`path.join(RACINE, 'a.js')`) ne donnent
+aucun lien. Ce n’est pas un import : il n’entre jamais dans une boucle, même écrit dans un `require(…)`.
 
 Une page peut charger un script ou une feuille de style depuis un dossier maison (`/ui/x.js`, servi depuis
 `src/server/ui/`). Quand aucune racine web ne répond, l’adresse absolue de la balise mène au fichier dont le

@@ -4,9 +4,9 @@
 // 23/12/2026 : kanboard 759 au lieu de 1 287). La fiche, le filtre et le rempart lisent la liste entière.
 // Sans DOM ni three.js : l'analyseur s'en sert aussi, pour annoncer le nombre exact de liens non dessinés.
 
-export const NATURES = ['include', 'import', 'http', 'call', 'sql', 'fk'];
+export const NATURES = ['include', 'import', 'http', 'call', 'path', 'sql', 'fk'];
 // Poids d'une nature quand le plafond oblige à choisir.
-const POIDS = { include: 6, import: 5, http: 4, call: 3, sql: 2, fk: 1 };
+const POIDS = { include: 6, import: 5, http: 4, call: 3, path: 2, sql: 2, fk: 1 };
 
 // Rend les liens à dessiner, dans l'ordre du modèle : la liste d'origine quand elle tient sous le plafond
 // (ou que le modèle n'en porte pas : la démo).
