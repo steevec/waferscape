@@ -218,6 +218,13 @@ ses sous-dossiers, une langue chacun, ne font pas un secteur par langue.
 
 Sans aucun dossier parlant, le fichier appartient au module `racine`.
 
+Quand `racine` tient **plus de 40 % des fichiers** (projet rangé par type), ses fichiers se répartissent
+d’après un dossier sauté : le premier qui range par type (`src/server/a.js` → `server`,
+`lib/screens/a.dart` → `screens`), sinon le dossier de tests (`tests`), sinon le dernier conteneur qui
+dit quelque chose (`scripts`, `common`, `docs`). Restent dans `racine` les fichiers sans dossier ou
+directement sous `src`, `lib`…, et les noms qui ne réuniraient pas 3 fichiers. Un module imposé par
+`.waferscape.json` ne bouge pas.
+
 Deux noms égaux à la casse près (`Analytic` et `analytic`) forment **un seul module** : l’étiquette du
 secteur est en capitales, ils s’y liraient pareil. Le nom gardé est celui d’une règle de
 `.waferscape.json`, sinon celui qui compte le plus de fichiers.

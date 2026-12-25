@@ -16,7 +16,7 @@ import { langue } from '../viewer/langue.js';
 import { liensDessines } from '../viewer/plafond.js';
 import { regrouper } from '../viewer/regroupement.js';
 import { COUCHES, correspond, nombre } from './config.js';
-import { classer, moduleDe, MODULE_RACINE, coteBibliotheque } from './classer.js';
+import { classer, moduleDe, repartirRacine, MODULE_RACINE, coteBibliotheque } from './classer.js';
 import { construireLiens } from './liens.js';
 import { lirePaquets } from './paquets.js';
 import { EXTENSIONS } from './scan.js';
@@ -265,6 +265,7 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
     recs.push(r);
   }
   recs.sort((a, b) => (a.chemin < b.chemin ? -1 : 1));
+  repartirRacine(recs);
   unirModules(recs);
   // Un JavaScript sans indice (ni dossier parlant, ni import qui tranche) suit la majorité de son module.
   const voix = new Map();

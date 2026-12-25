@@ -164,3 +164,36 @@ export function moduleDe(chemin, langue = '') {
   }
   return MODULE_RACINE;
 }
+
+// Un projet rangé par type (src/server, lib/screens, tests…) n'a presque aucun dossier parlant : « racine »
+// y avalait la ville (mesuré le 25/12/2026 : 83 % de Nexa, 78 % d'une application Flutter). Au-delà de
+// PART_RACINE des fichiers, chacun prend le nom d'un dossier que moduleDe a sauté. Le seuil laisse tels
+// quels les projets découpés par métier, où « racine » n'est que le code partagé (39 % d'un projet
+// Next.js, 14 % d'un gros projet Unity).
+const PART_RACINE = 0.4;
+// En dessous, un nom ne vaut pas un secteur : ses fichiers restent dans « racine ».
+const FICHIERS_MIN = 3;
+// Conteneurs qui ne disent rien, même faute de mieux.
+const NEUTRES = ensemble('src source app lib includes inc packages packages-private pkg modules dist build out output release target');
+
+// Le premier dossier qui range par type, sinon le dossier de tests, sinon le dernier conteneur qui dit
+// quelque chose (scripts, common, docs). Vide pour un fichier posé à la racine ou sous src/.
+export function moduleDeRepli(chemin, langue = '') {
+  const l = LANGAGES.get(langue), dossiers = chemin.split('/').slice(0, -1);
+  const nommes = dossiers.filter((d) => !l?.contenants?.includes(d.toLowerCase()) || l.parType?.includes(d.toLowerCase()));
+  const type = nommes.find((d) => dans(PAR_TYPE, d.toLowerCase()) || l?.parType?.includes(d.toLowerCase()));
+  return type || nommes.find((d) => dans(DOSSIERS_TESTS, d.toLowerCase())) || nommes.findLast((d) => !dans(NEUTRES, d.toLowerCase())) || '';
+}
+
+// recs : { chemin, langue, module, moduleImpose }. Répartit « racine » sur place quand il pèse trop ; un
+// module imposé par .waferscape.json ne bouge pas.
+export function repartirRacine(recs) {
+  const enRacine = recs.filter((r) => r.module === MODULE_RACINE && !r.moduleImpose);
+  if (enRacine.length <= recs.length * PART_RACINE) return;
+  const parNom = new Map(), connus = new Set(recs.map((r) => r.module.toLowerCase()));
+  for (const r of enRacine) {
+    const nom = moduleDeRepli(r.chemin, r.langue), cle = nom.toLowerCase();
+    if (nom) { if (!parNom.has(cle)) parNom.set(cle, []); parNom.get(cle).push([r, nom]); }
+  }
+  for (const [cle, groupe] of parNom) if (groupe.length >= FICHIERS_MIN || connus.has(cle)) for (const [r, nom] of groupe) r.module = nom;
+}

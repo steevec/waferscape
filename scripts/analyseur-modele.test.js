@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { analyser, ErreurDossier } from '../analyzer/analyze.js';
-import { classer, moduleDe, MODULE_RACINE } from '../analyzer/classer.js';
+import { classer, moduleDe, moduleDeRepli, MODULE_RACINE } from '../analyzer/classer.js';
 import { ErreurConfig } from '../analyzer/config.js';
 import { analysePour } from '../analyzer/model.js';
 import { extraire } from '../analyzer/scan.js';
@@ -771,4 +771,40 @@ test('dossier sans fichier lisible : le modèle le dit et nomme les extensions l
   assert.match(m.analysis.empty, /1 fichier Go non dessiné : Waferscape ne lit pas ce langage\./);
   assert.match(analysePour(m.analysis, 'en').empty, /1 Go file not drawn/);
   assert.equal(m.analysis.limits, undefined, 'dit une seule fois');
+});
+
+test('« racine » trop lourde se répartit selon les dossiers sautés ; légère, elle ne bouge pas', (t) => {
+  const js = (chemins) => Object.fromEntries(chemins.map((c) => [c, 'export const a = 1;\n']));
+  const serie = (dossier, n) => Array.from({ length: n }, (_, i) => `${dossier}/f${i}.js`);
+  const modules = (arbre) => Object.fromEntries(analyser(projet(t, arbre), { cache: false }).elements.map((e) => [e.path, e.module]));
+  const parType = js([...serie('src/server', 4), ...serie('src/common', 3), ...serie('tests', 3), ...serie('scripts', 2), 'a.js', 'src/b.js']);
+
+  const m = modules(parType);
+  assert.equal(m['src/server/f0.js'], 'server');
+  assert.equal(m['src/common/f0.js'], 'common');
+  assert.equal(m['tests/f0.js'], 'tests');
+  assert.equal(m['scripts/f0.js'], MODULE_RACINE, 'deux fichiers ne font pas un secteur');
+  assert.equal(m['a.js'], MODULE_RACINE);
+  assert.equal(m['src/b.js'], MODULE_RACINE, 'src ne dit rien');
+
+  // Le même code à côté de vrais modules : 14 fichiers sur 44, sous le seuil.
+  const metier = modules({ ...parType, ...js([...serie('src/orders', 15), ...serie('src/billing', 15)]) });
+  assert.equal(metier['src/server/f0.js'], MODULE_RACINE);
+  assert.equal(metier['src/orders/f0.js'], 'orders');
+
+  const regle = modules({ ...parType, '.waferscape.json': '{"rules":[{"path":"src/server/f0.js","module":"noyau"},{"path":"src/server/f1.js","module":"racine"}]}' });
+  assert.deepEqual([0, 1, 2].map((i) => regle[`src/server/f${i}.js`]), ['noyau', MODULE_RACINE, MODULE_RACINE], 'la règle garde la main ; il reste deux fichiers à server');
+});
+
+test('moduleDeRepli : le type, puis les tests, puis le conteneur parlant', () => {
+  for (const [chemin, langue, attendu] of [
+    ['lib/screens/a.dart', 'dart', 'screens'],
+    ['test/widgets/a.dart', 'dart', 'widgets'],
+    ['Assets/_Project/Scripts/a.cs', 'cs', 'Scripts'],
+    ['Assets/a.cs', 'cs', ''],
+    ['src/server/routes/a.js', 'js', 'server'],
+    ['tests/fixtures/a.js', 'js', 'tests'],
+    ['src/lib/a.js', 'js', ''],
+    ['a.js', 'js', ''],
+  ]) assert.equal(moduleDeRepli(chemin, langue), attendu, chemin);
 });

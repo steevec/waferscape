@@ -292,6 +292,7 @@ export default {
   classer,
   relier,
   contenants: ['feature', 'features', 'screen', 'screens', 'widget', 'widgets', 'presentation', 'domain', 'data', 'integration_test', 'test_driver'],
+  parType: ['screen', 'screens', 'widget', 'widgets', 'presentation', 'domain', 'data'],
   entrees: ['main.dart'],
   // Sorties de build_runner, protoc, FlutterFire et des outils de traduction ; copies de travail de Dart.
   genere: (chemin) => /(?:^|\/)(?:\.dart_tool|\.pub-cache|lib\/(?:.*\/)?generated|(?:lib|l10n)\/gen)\/|\.(?:g|freezed|gr|config|mocks|mapper|chopper|gen|pb|pbenum|pbjson|pbserver|pbgrpc)\.dart$|(?:^|\/)(?:generated_plugin_registrant|firebase_options)\.dart$/i.test(chemin),
