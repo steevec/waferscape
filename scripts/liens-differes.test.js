@@ -34,8 +34,9 @@ test('JS : ce qui s’exécute au chargement ne l’est pas', () => {
 });
 
 test('TS : un import de types seuls est différé, sauf si le même fichier est aussi importé pour de bon', () => {
-  for (const code of ["import type { A } from 'a';", "import type A from 'a';", "import type{ A } from 'a';", "import type * as A from 'a';", "export type { A } from 'a';"]) assert.equal(differes(code, 'ts'), 'a', code);
-  for (const code of ["import type from 'a';", "import type, { b } from 'a';", "import { type A, b } from 'a';", "import type { A } from 'a'; import { b } from 'a';"]) assert.equal(differes(code, 'ts'), '', code);
+  for (const code of ["import type { A } from 'a';", "import type A from 'a';", "import type{ A } from 'a';", "import type * as A from 'a';", "export type { A } from 'a';",
+    "import { type A } from 'a';", "import{type A, type B as C,} from 'a';", "import {\n  type A,\n  type B,\n} from 'a';", "export { type A } from 'a';", "import { type as as b } from 'a';"]) assert.equal(differes(code, 'ts'), 'a', code);
+  for (const code of ["import type from 'a';", "import type, { b } from 'a';", "import { type A, b } from 'a';", "import b, { type A } from 'a';", "import { type } from 'a';", "import { type as b } from 'a';", "import { typeA } from 'a';", "import {} from 'a';", "import { type A } from 'a'; import 'a';", "import type { A } from 'a'; import { b } from 'a';"]) assert.equal(differes(code, 'ts'), '', code);
 });
 
 test('Python : dans une fonction ou sous TYPE_CHECKING', () => {
@@ -61,7 +62,10 @@ test('composants, pages : le script y est lu de même', () => {
 function liens(t, arbre) {
   const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'waferscape-test-'));
   t.after(() => fs.rmSync(racine, { recursive: true, force: true }));
-  for (const [nom, contenu] of Object.entries(arbre)) fs.writeFileSync(path.join(racine, nom), contenu);
+  for (const [nom, contenu] of Object.entries(arbre)) {
+    fs.mkdirSync(path.dirname(path.join(racine, nom)), { recursive: true });
+    fs.writeFileSync(path.join(racine, nom), contenu);
+  }
   const m = analyser(racine, { cache: false }), noms = new Map(m.elements.map((e) => [e.id, e.path]));
   return m.links.map((l) => [noms.get(l.from) + '>' + noms.get(l.to), l.kind, l.deferred ?? '-', l.back ?? '-'].join(' '));
 }
@@ -73,6 +77,20 @@ test('liens : un seul par paire, qui dit ce que vaut chaque sens', (t) => {
   assert.deepEqual(liens(t, { 'a.js': "import './b.js';", 'b.js': "import('./a.js');" }), ['a.js>b.js import - deferred']);
   assert.deepEqual(liens(t, { 'a.js': "import('./b.js');", 'b.js': "import './a.js';" }), ['a.js>b.js import true load']);
   assert.deepEqual(liens(t, { 'a.py': 'import b\n', 'b.py': 'def f():\n    import a\n' }), ['a.py>b.py import - deferred']);
+});
+
+test('liens : « import { type A } » charge le fichier sous verbatimModuleSyntax, réglé par le tsconfig le plus proche', (t) => {
+  const a = "import { type B } from './b';", b = "import { a } from './a';", types = "import type { B } from './b';";
+  const actif = '{"compilerOptions":{"verbatimModuleSyntax":true}}';
+  assert.deepEqual(liens(t, { 'a.ts': a, 'b.ts': 'f();' }), ['a.ts>b.ts import true -']);
+  assert.deepEqual(liens(t, { 'a.ts': a, 'b.ts': b }), ['a.ts>b.ts import true load']);
+  assert.deepEqual(liens(t, { 'tsconfig.json': actif, 'a.ts': a, 'b.ts': b }), ['a.ts>b.ts import - load']);
+  assert.deepEqual(liens(t, { 'tsconfig.json': actif, 'a.ts': types, 'b.ts': b }), ['a.ts>b.ts import true load']);
+  // Gabarit de Vite : l'option est dans un tsconfig référencé ; un tsconfig qui en étend un autre peut la couper.
+  assert.deepEqual(liens(t, { 'tsconfig.json': '{"files":[],"references":[{"path":"./tsconfig.app.json"}]}', 'tsconfig.app.json': actif, 'a.ts': a, 'b.ts': b }), ['a.ts>b.ts import - load']);
+  assert.deepEqual(liens(t, { 'tsconfig.json': '{"extends":"./base.json","compilerOptions":{"verbatimModuleSyntax":false}}', 'base.json': actif, 'a.ts': a, 'b.ts': b }), ['a.ts>b.ts import true load']);
+  // Un paquet référencé ne suit que son propre tsconfig.
+  assert.deepEqual(liens(t, { 'tsconfig.json': '{"references":[{"path":"./p"}],"compilerOptions":{"verbatimModuleSyntax":true}}', 'p/tsconfig.json': '{}', 'p/a.ts': a, 'p/b.ts': b }), ['p/a.ts>p/b.ts import true load']);
 });
 
 test('liens : deux écritures du même fichier, une seule exécutée au chargement suffit', (t) => {

@@ -45,7 +45,7 @@ const dernier = (s) => s.slice(s.lastIndexOf('\\') + 1);
 // recs : fichiers classés, portant n (numéro d'élément), chemin, langue, couche (layer), module et relevé (e).
 // initsPy : chemins de tous les « __init__.py », vides compris (ceux-là ne sont pas dans recs).
 // tables : tables gardées, portant n, nom, fks. Rend { liens: [{ from, to, kind, refs, deferred?, back?, backKind? }] }.
-export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier: new Map(), parNom: new Map() }, initsPy = [], racine = '' }) {
+export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), paquets = { parDossier: new Map(), parNom: new Map() }, initsPy = [], racine = '' }) {
   const parChemin = new Map(), insensibles = new Map(), parBase = new Map(), parNom = new Map(), parFqn = new Map(), parDef = new Map(), parTable = new Map();
   for (const r of recs) {
     parChemin.set(r.chemin, r);
@@ -307,10 +307,17 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
     // Par sens : un seul import exécuté au chargement suffit pour que la dépendance le soit.
     if ((kind === 'import' || kind === 'include') && l.deps.get(a) !== 'load') l.deps.set(a, differe ? 'deferred' : 'load');
   };
+  // « import { type A } » charge le fichier sous « verbatimModuleSyntax » : le tsconfig le plus proche décide.
+  const estVerbatim = (dossier) => {
+    let proche = null;
+    for (const d of verbatim.keys()) if (dossier.startsWith(d) && (proche === null || d.length > proche.length)) proche = d;
+    return proche !== null && verbatim.get(proche);
+  };
   const table = (nom) => parTable.get(nom.toLowerCase());
 
   for (const r of recs) {
     const e = r.e, dossier = dossierDe(r.chemin), differes = new Set((r.langue === 'php' ? e.jsEnLigne : e)?.differes);
+    if (e.typesUnParUn && estVerbatim(dossier)) for (const s of e.typesUnParUn) differes.delete(s);
     // Une page charge ses scripts et ses feuilles de style, en PHP comme en HTML statique.
     if (r.langue === 'php' || r.langue === 'html') {
       for (const s of [...(e.scripts || []), ...(e.styles || [])]) ajouter(r, resoudreBalise(s, dossier), 'include');

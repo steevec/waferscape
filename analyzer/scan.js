@@ -696,8 +696,16 @@ function dansFonctionJs(m, code, positions) {
 }
 
 // « import type … from » et « export type … from » (TypeScript, Flow) : effacés à l'exécution. « import type from 'x' »
-// importe un nom qui s'appelle « type ». Les « type » écrits nom par nom entre accolades ne sont pas regardés.
+// importe un nom qui s'appelle « type ».
 const IMPORT_DE_TYPES = /^(?:import|export)\s+type(?:\s*[{*]|\s+(?!from\s*['"])[\w$])/;
+
+// « import { type A, type B as C } from », « export { type A } from » : rien que des types, marqués un par un.
+// « { type as x } » importe une valeur qui s'appelle « type » ; « import {} from » charge le fichier.
+const ACCOLADES_SEULES = /^(?:import|export)\s*\{([^}]*)\}\s*from\b/;
+function typesUnParUn(instruction) {
+  const noms = (ACCOLADES_SEULES.exec(instruction)?.[1] || '').split(',').map((s) => s.trim()).filter(Boolean);
+  return noms.length > 0 && noms.every((s) => /^type\s+(?!as\s+[\w$]+$)[\w$]/.test(s));
+}
 
 function releverImportsJs(code, m, e) {
   // `noms` : combien de noms chaque fichier importé fournit (« import { a, b } » en vaut 2, deux
@@ -705,9 +713,12 @@ function releverImportsJs(code, m, e) {
   // Seuls les comptes supérieurs à 1 sont gardés : le reste vaut 1.
   // `differes` : les fichiers dont aucun import n'est exécuté au chargement — import(), sauf attendu par un « await »
   // hors de toute fonction ; require() dans une fonction ; import de types.
-  const imports = new Set(), noms = {}, statiques = new Set(), appels = [];
+  // `typesUnParUn` : ceux d'entre eux que TypeScript charge quand même sous « verbatimModuleSyntax », où
+  // « import { type A } from 'a' » devient « import {} from 'a' » (vérifié avec TypeScript 5.9) ; liens.js tranche.
+  const imports = new Set(), noms = {}, statiques = new Set(), appels = [], marques = new Set();
   for (const [instruction, spec, position] of instructionsImport(code)) {
     if (/^(?:import|require)\s*\(/.test(instruction)) appels.push([position, spec, instruction[0] === 'i' && !/\bawait\s*$/.test(code.slice(Math.max(0, position - 20), position))]);
+    else if (typesUnParUn(instruction)) marques.add(spec);
     else if (!IMPORT_DE_TYPES.test(instruction)) statiques.add(spec);
     if (imports.has(spec)) noms[spec] = (noms[spec] || 1) + nomsImportes(instruction); else { imports.add(spec); const n = nomsImportes(instruction); if (n > 1) noms[spec] = n; }
   }
@@ -718,6 +729,8 @@ function releverImportsJs(code, m, e) {
   if (Object.keys(noms).length) e.noms = noms;
   if (imports.size) e.imports = [...imports];
   if (differes.length) e.differes = differes;
+  const aTrancher = differes.filter((spec) => marques.has(spec));
+  if (aTrancher.length) e.typesUnParUn = aTrancher;
 }
 
 // Fichiers désignés depuis le dossier du script par un chemin écrit en clair : « path.join(__dirname, 'a', 'b.html') »

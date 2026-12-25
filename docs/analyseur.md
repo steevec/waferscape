@@ -57,7 +57,7 @@ déplier « Ce que la ville ne montre pas ».
 Quelques fichiers de réglage sont lus à part, pour un seul renseignement chacun :
 `.waferscape.json` (réglages de l’analyse), `package.json`, `composer.json` et `pyproject.toml`
 (nom du projet), les `package.json` des dossiers de code (paquets du dépôt), `tsconfig.json` et
-`jsconfig.json` (alias d’importation).
+`jsconfig.json` (alias d’importation ; `verbatimModuleSyntax` pour le premier).
 
 Ne sont jamais parcourus :
 
@@ -556,7 +556,7 @@ Elle rend le modèle au format `waferscape/0`, celui que la visionneuse consomme
 | `layers` | les couches présentes, de `interface` à `database` |
 | `modules` | les secteurs, du plus fourni au moins fourni |
 | `elements` | un bâtiment par fichier et par table : `id`, `name`, `path`, `layer`, `module`, `kind`, `lines`, `complexity`, `features`, `modified` (facultatif, vrai pour un fichier changé depuis le dernier commit) |
-| `links` | un lien par paire : `from`, `to`, `kind`, `refs` (références relevées dans le code pour la paire, dans les deux sens — une fonction appelée, une table citée, chaque nom qu’un import fait entrer : elles règlent la cadence des impulsions). Facultatifs, pour les imports et les inclusions : `deferred`, vrai quand aucun import de `from` vers `to` n’est exécuté au chargement (`import()`, `require` dans une fonction, `import type`, import Python dans une fonction ou sous `TYPE_CHECKING` ; les autres langages ne sont pas distingués) ; `back`, présent quand `to` dépend aussi de `from`, `load` au chargement ou `deferred` ; `backKind`, la nature de ce retour quand ce n’est pas `kind` (`a` inclut `b`, qui importe une classe de `a`) |
+| `links` | un lien par paire : `from`, `to`, `kind`, `refs` (références relevées dans le code pour la paire, dans les deux sens — une fonction appelée, une table citée, chaque nom qu’un import fait entrer : elles règlent la cadence des impulsions). Facultatifs, pour les imports et les inclusions : `deferred`, vrai quand aucun import de `from` vers `to` n’est exécuté au chargement (`import()`, `require` dans une fonction, `import type`, `import { type A }` sauf si le `tsconfig.json` le plus proche active `verbatimModuleSyntax`, qui charge alors le fichier ; une option héritée d’un paquet npm n’est pas vue ; import Python dans une fonction ou sous `TYPE_CHECKING` ; les autres langages ne sont pas distingués) ; `back`, présent quand `to` dépend aussi de `from`, `load` au chargement ou `deferred` ; `backKind`, la nature de ce retour quand ce n’est pas `kind` (`a` inclut `b`, qui importe une classe de `a`) |
 | `analysis` | `files`, `tables`, `links`, `limits` (facultatif : ce que la ville ne montre pas), `mostlyUnread` (facultatif, vrai quand le code d’un langage non lu dépasse le code lu : `limits` commence alors par lui), `empty` (facultatif : pourquoi la ville est vide), `cache` (`reused`, `read`), `fingerprint` (facultatif : empreinte du projet, voir plus bas), `ms` |
 
 Le pipeline tient dans `analyzer/` :

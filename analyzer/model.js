@@ -58,7 +58,7 @@ function lireJsonc(chemin) {
   return JSON.parse(texte);
 }
 
-// « paths » et « baseUrl » d'un tsconfig et de ceux qu'il étend (chemins relatifs seulement, sans
+// « paths », « baseUrl » et « verbatimModuleSyntax » d'un tsconfig et de ceux qu'il étend (chemins relatifs seulement, sans
 // sortir du projet ; le fichier qui étend l'emporte). Chaque valeur garde le dossier, relatif à la
 // racine, du fichier qui la déclare : c'est de là qu'elle se lit.
 function optionsChemins(racine, fichier, profondeur = 0) {
@@ -72,7 +72,8 @@ function optionsChemins(racine, fichier, profondeur = 0) {
     if (!cible.endsWith('.json')) cible += '.json';
     Object.assign(trouve, optionsChemins(racine, cible, profondeur + 1));
   }
-  const { baseUrl, paths } = doc?.compilerOptions || {};
+  const { baseUrl, paths, verbatimModuleSyntax } = doc?.compilerOptions || {};
+  if (typeof verbatimModuleSyntax === 'boolean') trouve.verbatim = verbatimModuleSyntax;
   if (typeof baseUrl === 'string') trouve.base = path.posix.join(dossier, baseUrl.replace(/\\/g, '/'));
   if (paths && typeof paths === 'object') Object.assign(trouve, { paths, dossier });
   return trouve;
@@ -129,6 +130,17 @@ function aliasTypescript(racine) {
   }
   // Le préfixe le plus long l’emporte, comme chez TypeScript (« * » ne doit pas masquer « @/* »).
   return alias.sort((a, b) => b[0].length - a[0].length);
+}
+
+// Où « verbatimModuleSyntax » est actif : dossier de chaque tsconfig lu → vrai ou faux. Plusieurs tsconfig d'un même
+// dossier (Vite : tsconfig.json, tsconfig.app.json, tsconfig.node.json) : un seul qui l'active suffit.
+function importsVerbatim(racine) {
+  const parDossier = new Map();
+  for (const fichier of avecReferences(racine, 'tsconfig.json')) {
+    const portee = fichier.slice(0, fichier.lastIndexOf('/') + 1);
+    parDossier.set(portee, !!parDossier.get(portee) || !!optionsChemins(racine, fichier).verbatim);
+  }
+  return parDossier;
 }
 
 // Complexité de 0 à 1 : décisions d'un fichier (branchements ; balises d'une page, règles d'une
@@ -353,7 +365,7 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   const nomDe = (c) => c.slice(c.lastIndexOf('/') + 1);
   const elements = recs.map((r) => ({ id: 'e' + r.n, name: nomDe(r.chemin), path: r.chemin, layer: r.layer, module: r.module, kind: r.kind, ...(r.role && { role: r.role }), lines: r.e.lignes || 0, complexity: arrondi(complexite(r)), features: traits(r) }));
   for (const t of gardees) elements.push({ id: 'e' + t.n, name: t.nom, path: t.fichier, layer: 'database', module: t.module, kind: 'table', lines: t.colonnes, complexity: Math.max(0.05, arrondi(Math.min(1, t.colonnes / 32))), features: { columns: t.colonnes, foreignKeys: new Set(t.fks.map((p) => p.join('>'))).size, rows: 0 } });
-  const { liens } = construireLiens({ racine, recs, tables: gardees, aliasTs: aliasTypescript(racine), paquets: lirePaquets(racine, recs.map((r) => r.chemin)), initsPy: fichiers.map((f) => f.chemin).filter((c) => /(^|\/)__init__\.py$/.test(c)) });
+  const { liens } = construireLiens({ racine, recs, tables: gardees, aliasTs: aliasTypescript(racine), verbatim: importsVerbatim(racine), paquets: lirePaquets(racine, recs.map((r) => r.chemin)), initsPy: fichiers.map((f) => f.chemin).filter((c) => /(^|\/)__init__\.py$/.test(c)) });
 
   // 5. Ce que la ville ne montre pas.
   const comptes = new Map();
