@@ -44,8 +44,10 @@ export function gardesParGit(dossier) {
   if (!trouverGit()) return null;
   const liste = git(dossier, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']);
   if (liste.status !== 0 || !liste.stdout) return null;
-  // Un dossier que le dépôt qui le contient ignore en entier a été désigné exprès : on le montre.
-  if (git(dossier, ['check-ignore', '-q', '.']).status === 0) return null;
+  // Un dossier que le dépôt qui le contient ignore en entier a été désigné exprès : on le montre. À la racine d'un
+  // dépôt, la question ne se pose pas : git n'y répondrait « ignoré » que pour un .gitignore en liste blanche (« * »
+  // puis « !src/ »), dont les exclusions doivent justement valoir. C'est aussi un lancement de git en moins.
+  if (!fs.existsSync(path.join(dossier, '.git')) && git(dossier, ['check-ignore', '-q', '.']).status === 0) return null;
   return new Set(liste.stdout.split('\0').filter(Boolean).map((c) => cle(c.replace(/\/$/, ''))));
 }
 

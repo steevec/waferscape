@@ -11,6 +11,7 @@
 - Code in a language Waferscape does not read (Go, Java, Rust…) is counted and named in the terminal and in “What the city does not show”; when it outweighs the code that is read, the page says so up front.
 - Scoped npm packages (`@angular/core`, `@nestjs/common`, `@mui/material`…) now tell whether a JS/TS file belongs to the browser or the server.
 - A page is linked to the scripts and stylesheets it loads from a custom served folder (`/ui/x.js` served from `src/server/ui/`), instead of leaving them as “no detected link”. Several equally close files draw no link.
+- An allow-list `.gitignore` (`*`, then `!src/`) is now respected at the root of a repository, instead of being skipped entirely.
 
 ### Viewer
 

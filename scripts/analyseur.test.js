@@ -608,6 +608,13 @@ test('Parcours : un dossier où git ne garde rien n’est pas ouvert, un dossier
   assert.equal(comptes.gitignore, 1, 'sorties/ancien/jete.js');
 });
 
+test('Parcours : un .gitignore en liste blanche (« * » puis « !src/ ») est respecté à la racine du dépôt', (t) => {
+  const d = projet({ '.gitignore': '*\n!src/\n!src/**\n', 'src/a.js': 'a', 'brouillon.js': 'a' });
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  git(d, 'init', '-q');
+  assert.deepEqual(lister(d).fichiers.map((f) => f.chemin), ['src/a.js']);
+});
+
 // Un fichier mal formé ou très chargé ne doit pas figer le démarrage : le temps d'analyse reste
 // proportionnel à sa taille. Chaque cas prenait de 8 s à plusieurs minutes quand il croissait au carré ;
 // le délai est large pour ne rien devoir à la vitesse de la machine.
