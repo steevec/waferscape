@@ -114,6 +114,11 @@
   #resultats small { display:block; color:#9aa4b0; overflow-wrap:anywhere; }
   #resultats small.chemin { font-size:11px; color:#7a838e; }
   #resultats .bilan { margin:4px 8px 2px; color:#7a838e; }
+  /* « Par où commencer » (viewer/departs.js), champ vide : le chiffre de chaque fichier en face de son nom. */
+  #resultats h3 { margin:8px 8px 2px; font-size:12px; font-weight:600; color:#8fc9ff; }
+  #resultats .depart { display:grid; grid-template-columns:minmax(0, 1fr) auto; column-gap:12px; padding-block:3px; }
+  #resultats .depart span { color:#c3ccd6; }
+  #resultats .depart .chemin { grid-column:1 / -1; }
   /* Ce que la ville ne montre pas (viewer/main.js) : bloc replié, ou panneau central si la ville est vide. */
   #limites, #vide { position:fixed; overflow:auto; font-size:12px; line-height:1.5; color:#dfe6ee; background:rgba(30,36,44,.82); backdrop-filter:blur(8px); border:1px solid rgba(120,170,220,.25); border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.35); }
   #limites[hidden], #vide[hidden] { display:none; }

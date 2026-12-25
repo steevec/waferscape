@@ -17,6 +17,7 @@ import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
 import { COUCHES, LIENS_A_PLAT, NOMS, NOMS_LIEN, batimentDe, boucleDe, fichierDe, genreDe, lignesDe, membresDe, rangerLiens, tailleDe, traitsDe, vueDe } from './fiche.js';
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
+import { departs } from './departs.js';
 import { choisirDirection, coupe, partVue, pointsDuCadre, releverRelief } from './degagement.js';
 import { boucles } from './boucles.js';
 import { accorder, appliquer, memeFiltre, modifies, sansLien } from './filtre.js';
@@ -1075,9 +1076,37 @@ function marquerActif(n) {
   boutons[actif].scrollIntoView({ block: 'nearest' });
   champ.setAttribute('aria-activedescendant', boutons[actif].id);
 }
+// Champ vide : « Par où commencer » (departs.js), calculé à la première ouverture. Rien n'est choisi d'avance :
+// Entrée ne part pas vers un fichier que personne n'a désigné.
+let pistes = null;
+function afficherDeparts() {
+  fermerResultats();
+  pistes ??= departs(model);
+  const listes = [
+    [texte('Most used', 'Les plus utilisés'), pistes.utilises, (n) => texte(`by ${n.toLocaleString(langue)} ${n > 1 ? 'files' : 'file'}`, `par ${n.toLocaleString(langue)} ${n > 1 ? 'fichiers' : 'fichier'}`)],
+    [texte('Most complex', 'Les plus complexes'), pistes.complexes, pourcentage],
+    [texte('Longest', 'Les plus longs'), pistes.longs, (n) => tailleDe(n)],
+  ].filter(([, liste]) => liste.length);
+  if (!listes.length) return;
+  trouves = listes.flatMap(([, liste]) => liste);
+  let n = 0;
+  listeResultats.replaceChildren(noeud('p', { className: 'bilan' }, texte('Where to start (tests and tables left out)', 'Par où commencer (hors tests et tables)')),
+    ...listes.flatMap(([titre, liste, dire], i) => {
+      const h3 = noeud('h3', { id: 'depart-' + i }, titre);
+      const ul = noeud('ul', {}, liste.map((f) => {
+        const b = noeud('button', { type: 'button', id: 'resultat-' + n, className: 'depart', title: f.chemin }, noeud('b', f.nom), noeud('span', dire(f.valeur)), f.chemin ? noeud('small', { className: 'chemin' }, f.chemin) : null);
+        b.setAttribute('role', 'option'); b.setAttribute('aria-selected', 'false'); b.dataset.n = n++;
+        const li = noeud('li', b); li.setAttribute('role', 'presentation');
+        return li;
+      }));
+      ul.setAttribute('role', 'group'); ul.setAttribute('aria-labelledby', h3.id);
+      return [h3, ul];
+    }));
+  listeResultats.hidden = false; listeResultats.scrollTop = 0; champ.setAttribute('aria-expanded', 'true');
+}
 function afficherResultats() {
+  if (!champ.value.trim()) return afficherDeparts();
   const { resultats, total } = chercher(entrees, champ.value);
-  if (!champ.value.trim()) return fermerResultats();
   trouves = resultats;
   const ul = noeud('ul', {}, resultats.map((r, i) => {
     const b = noeud('button', { type: 'button', id: 'resultat-' + i, title: r.chemin }, noeud('b', r.nom),
@@ -1099,17 +1128,17 @@ function choisir(n) {
   cadrer(selectionner(r.id));
 }
 champ.addEventListener('input', afficherResultats);
-champ.addEventListener('focus', () => { if (champ.value.trim()) afficherResultats(); });
+champ.addEventListener('focus', afficherResultats);
 // Un clic ailleurs referme la liste ; un clic dans la liste ne fait pas perdre le focus au champ.
 champ.addEventListener('blur', fermerResultats);
 listeResultats.addEventListener('pointerdown', (ev) => ev.preventDefault());
 listeResultats.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-n]'); if (b) choisir(Number(b.dataset.n)); });
 document.getElementById('recherche').addEventListener('pointerenter', masquerInfo);
 champ.addEventListener('keydown', (ev) => {
-  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); marquerActif(actif + (ev.key === 'ArrowDown' ? 1 : -1)); }
-  else if (ev.key === 'Enter') { ev.preventDefault(); choisir(Math.max(0, actif)); }
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); marquerActif(ev.key === 'ArrowDown' ? actif + 1 : actif < 0 ? -1 : actif - 1); }
+  else if (ev.key === 'Enter') { ev.preventDefault(); choisir(actif); }
   // Échap vide le champ, puis le quitte ; il ne touche pas à la sélection.
-  else if (ev.key === 'Escape') { ev.stopPropagation(); if (champ.value) { champ.value = ''; fermerResultats(); } else champ.blur(); }
+  else if (ev.key === 'Escape') { ev.stopPropagation(); if (champ.value) { champ.value = ''; afficherResultats(); } else champ.blur(); }
 });
 addEventListener('keydown', (ev) => {
   if (ev.target === champ || ev.altKey) return;
