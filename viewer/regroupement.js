@@ -217,7 +217,11 @@ export function regrouper(model, { seuil = SEUIL, modulesMax = MODULES_MAX, bati
     const deja = liens.get(cle);
     // `refs` (références relevées dans le code) s'additionne : il règle la cadence des impulsions du bus.
     const refs = l.refs > 0 ? l.refs : 1;
-    if (deja) { deja.n += l.n || 1; deja.refs += refs; } else liens.set(cle, { ...l, from, to, n: l.n || 1, refs });
+    if (deja) { deja.n += l.n || 1; deja.refs += refs; } else {
+      // `deferred` et `back` décrivent deux fichiers, pas deux bâtiments : ils se lisent dans `origine`.
+      const { deferred: _, back: __, ...reste } = l;
+      liens.set(cle, { ...reste, from, to, n: l.n || 1, refs });
+    }
   }
 
   // Une entrée qui n'est pas un élément reste dans la liste : la disposition la signale (layout.js).

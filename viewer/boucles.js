@@ -1,9 +1,9 @@
 // Fichiers qui dépendent les uns des autres en boucle : a importe b, qui importe c, qui importe a.
 // Sans DOM ni three.js : se calcule et se teste hors navigateur (scripts/boucles.test.js).
 //
-// Une boucle est un fait à regarder, pas une erreur : le modèle ne distingue ni un import différé (import() ou
-// require dans une fonction), ni un import de types, effacé à l'exécution. Les textes affichés le disent. Mesuré sur Nexa
-// le 25/12/2026 : 65 des 88 liens internes à ses trois boucles sont différés, et aucune boucle ne reste sans eux.
+// Une boucle est un fait à regarder, pas une erreur : un import fait au besoin (import(), require dans une fonction) ou
+// de simples types la coupe au chargement. Le modèle le dit pour JavaScript, TypeScript et Python (champs `deferred` et
+// `back` des liens, analyzer/liens.js) ; ailleurs, tout import compte comme fait au chargement.
 
 // Seuls ces liens font une dépendance entre fichiers : une requête HTTP ou SQL et une clé étrangère n'en sont pas.
 const DEPENDANCES = new Set(['import', 'include']);
@@ -13,10 +13,15 @@ const DEPENDANCES = new Set(['import', 'include']);
 // mène à tous les autres (composante fortement connexe) ; il peut réunir plusieurs cycles qui se touchent.
 // Lue sur les liens d'avant le regroupement : deux bâtiments peuvent se répondre sans qu'aucun fichier ne boucle.
 // Algorithme de Tarjan, avec sa propre pile d'appels : une chaîne de milliers d'imports ferait déborder la récursion.
-export function boucles(model) {
+// `chargement` : seulement les boucles qui restent sans les imports différés.
+export function boucles(model, chargement = false) {
   const { elements, links } = model.origine ?? model;
   const ids = (elements || []).filter((e) => e && typeof e === 'object').map((e) => e.id), voisins = new Map(ids.map((id) => [id, []]));
-  for (const l of links || []) if (l && DEPENDANCES.has(l.kind) && l.from !== l.to && voisins.has(l.to)) voisins.get(l.from)?.push(l.to);
+  for (const l of links || []) {
+    if (!l || !DEPENDANCES.has(l.kind) || l.from === l.to || !voisins.has(l.from) || !voisins.has(l.to)) continue;
+    if (!chargement || !l.deferred) voisins.get(l.from).push(l.to);
+    if (l.back && (!chargement || l.back !== 'deferred')) voisins.get(l.to).push(l.from);
+  }
   const rang = new Map(), bas = new Map(), pile = [], empiles = new Set(), groupeDe = new Map(), appels = [];
   const entrer = (id) => { rang.set(id, rang.size); bas.set(id, rang.get(id)); pile.push(id); empiles.add(id); appels.push({ id, suivant: 0 }); };
   for (const depart of ids) {

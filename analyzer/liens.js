@@ -8,6 +8,11 @@
 // et toutes natures confondues (un nom de fonction appelé, chaque nom qu'un import JS ou Python fait
 // entrer, une classe employée, une adresse, une table citée, une clé étrangère) : c'est lui qui règle la cadence des impulsions. Une carte déduite du code, pas
 // une mesure d'exécution : un appel écrit une fois dans une boucle compte pour un.
+// Le sens (from → to) est celui de la nature retenue. Deux champs facultatifs, pour les imports et inclusions :
+// `deferred` (vrai) quand aucun de ceux de from vers to n'est exécuté au chargement (import(), require dans une
+// fonction, import de types, import Python dans une fonction ou sous TYPE_CHECKING ; les autres langages ne sont pas
+// distingués), et `back` quand to dépend aussi de from : 'load' au chargement, 'deferred' sinon. Sans `back`, deux
+// fichiers qui s'importent l'un l'autre, un seul lien pour la paire, ne feraient pas une boucle (viewer/boucles.js).
 
 import { ciblesDePaquet } from './paquets.js';
 import { LANGAGES } from './langages/index.js';
@@ -38,7 +43,7 @@ const dernier = (s) => s.slice(s.lastIndexOf('\\') + 1);
 
 // recs : fichiers classés, portant n (numéro d'élément), chemin, langue, couche (layer), module et relevé (e).
 // initsPy : chemins de tous les « __init__.py », vides compris (ceux-là ne sont pas dans recs).
-// tables : tables gardées, portant n, nom, fks. Rend { liens: [{ from, to, kind, refs }], coupes }.
+// tables : tables gardées, portant n, nom, fks. Rend { liens: [{ from, to, kind, refs, deferred?, back? }] }.
 export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier: new Map(), parNom: new Map() }, initsPy = [], racine = '' }) {
   const parChemin = new Map(), insensibles = new Map(), parBase = new Map(), parNom = new Map(), parFqn = new Map(), parDef = new Map(), parTable = new Map();
   for (const r of recs) {
@@ -264,24 +269,26 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
   };
 
   const paires = new Map();
-  const ajouter = (a, b, kind, poids = 1) => {
+  const ajouter = (a, b, kind, poids = 1, differe = false) => {
     if (!a || !b || a === b) return;
     const cle = a.n < b.n ? a.n + '-' + b.n : b.n + '-' + a.n;
-    const l = paires.get(cle);
-    if (!l) paires.set(cle, { de: a, vers: b, kind, refs: poids });
-    else { l.refs += poids; if (NATURES.indexOf(kind) < NATURES.indexOf(l.kind)) l.kind = kind; }
+    let l = paires.get(cle);
+    if (!l) paires.set(cle, l = { de: a, vers: b, kind, refs: poids, deps: new Map() });
+    else { l.refs += poids; if (NATURES.indexOf(kind) < NATURES.indexOf(l.kind)) { l.kind = kind; l.de = a; l.vers = b; } }
+    // Par sens : un seul import exécuté au chargement suffit pour que la dépendance le soit.
+    if ((kind === 'import' || kind === 'include') && l.deps.get(a) !== 'load') l.deps.set(a, differe ? 'deferred' : 'load');
   };
   const table = (nom) => parTable.get(nom.toLowerCase());
 
   for (const r of recs) {
-    const e = r.e, dossier = dossierDe(r.chemin);
+    const e = r.e, dossier = dossierDe(r.chemin), differes = new Set((r.langue === 'php' ? e.jsEnLigne : e)?.differes);
     // Une page charge ses scripts et ses feuilles de style, en PHP comme en HTML statique.
     if (r.langue === 'php' || r.langue === 'html') {
       for (const s of [...(e.scripts || []), ...(e.styles || [])]) ajouter(r, resoudreWeb(s, dossier), 'include');
       const js = r.langue === 'php' ? e.jsEnLigne : e;
       for (const s of js?.imports || []) {
         const cible = s.startsWith('/') ? resoudreWeb(s, dossier) : resoudreJs(s, dossier);
-        ajouter(r, cible, 'import', js.noms?.[s] || 1);
+        ajouter(r, cible, 'import', js.noms?.[s] || 1, differes.has(s));
       }
     }
     if (r.langue === 'php') {
@@ -296,12 +303,12 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
       for (const n of e.appels || []) ajouter(r, parDef.get(n), 'call');
     } else if (r.langue === 'py') {
       for (const s of e.imports || []) {
-        for (const [cible, poids] of resoudrePy(s, dossier)) ajouter(r, cible, 'import', poids);
+        for (const [cible, poids] of resoudrePy(s, dossier)) ajouter(r, cible, 'import', poids, differes.has(s));
       }
     } else if (r.langue === 'css') {
       for (const s of e.imports || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');
     } else if (r.langue !== 'html' && r.langue !== 'sql' && !LANGAGES.has(r.langue)) {
-      for (const s of e.imports || []) ajouter(r, resoudreJs(s, dossier), 'import', e.noms?.[s] || 1);
+      for (const s of e.imports || []) ajouter(r, resoudreJs(s, dossier), 'import', e.noms?.[s] || 1, differes.has(s));
     }
     // Les blocs <style> d'un composant .vue ou .svelte.
     for (const s of e.feuilles || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');
@@ -324,5 +331,5 @@ export function construireLiens({ recs, tables, aliasTs, paquets = { parDossier:
   // Tous les liens partent dans le modèle : le plafond ne porte que sur le dessin (viewer/plafond.js).
   const liens = [...paires.values()];
   liens.sort((a, b) => a.de.n - b.de.n || a.vers.n - b.vers.n);
-  return { liens: liens.map((l) => ({ from: 'e' + l.de.n, to: 'e' + l.vers.n, kind: l.kind, refs: l.refs })) };
+  return { liens: liens.map((l) => ({ from: 'e' + l.de.n, to: 'e' + l.vers.n, kind: l.kind, refs: l.refs, ...(l.deps.get(l.de) === 'deferred' && { deferred: true }), ...(l.deps.has(l.vers) && { back: l.deps.get(l.vers) }) })) };
 }

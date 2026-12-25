@@ -314,7 +314,7 @@ toutRevoir.type = 'button'; toutRevoir.className = 'reafficher'; toutRevoir.hidd
 toutRevoir.textContent = texte('Show all', 'Tout réafficher');
 genres.append(toutRevoir);
 // Dernières entrées : ce qui a changé selon git, ce qui dépend en boucle, puis ce qui n'est relié à rien. Absentes quand leur liste est vide.
-const isoles = sansLien(model), changes = modifies(model), enBoucle = boucles(model);
+const isoles = sansLien(model), changes = modifies(model), enBoucle = boucles(model), auChargement = boucles(model, true);
 function ajouterListe(type, ids, nom, aide) {
   if (!ids.size) return;
   const b = document.createElement('button'), trait = document.createElement('i'), libelle = document.createElement('span'), nombre = document.createElement('small');
@@ -325,10 +325,11 @@ function ajouterListe(type, ids, nom, aide) {
 }
 ajouterListe('modifies', changes, texte('Modified', 'Modifiés'),
   texte('Files modified or added since the last commit, according to git when the page was loaded.', 'Fichiers modifiés ou ajoutés depuis le dernier commit, selon git au chargement de la page.'));
-// Le ton reste neutre : un import différé coupe souvent la boucle à l'exécution, et le modèle ne le voit pas (boucles.js).
-const AIDE_BOUCLE = texte('Often harmless: an import made only when needed, or of types alone, is counted like any other.', 'Souvent sans conséquence : un import fait seulement au besoin, ou de simples types, compte comme les autres.');
+// Le ton reste neutre : un import différé coupe la boucle au chargement, et tous les langages ne le disent pas (boucles.js).
+const AIDE_BOUCLE = texte('Often harmless when an import is made only when needed, or is of types alone: the card says so for JavaScript, TypeScript and Python.', 'Souvent sans conséquence quand un import n’est fait qu’au besoin, ou ne porte que des types : la fiche le dit pour JavaScript, TypeScript et Python.');
 ajouterListe('boucles', enBoucle, texte('In a loop', 'En boucle'),
-  texte('Files that lead back to themselves through their imports: a imports b, which imports a. Lights them up with the links of their loop. ', 'Fichiers qui reviennent à eux-mêmes par leurs imports : a importe b, qui importe a. Les éclaire avec les liens de leur boucle. ') + AIDE_BOUCLE);
+  texte('Files that lead back to themselves through their imports: a imports b, which imports a. Lights them up with the links of their loop. ', 'Fichiers qui reviennent à eux-mêmes par leurs imports : a importe b, qui importe a. Les éclaire avec les liens de leur boucle. ') + AIDE_BOUCLE
+  + (auChargement.size === enBoucle.size ? '' : texte(` Still in a loop at load time: ${auChargement.size.toLocaleString(langue)}.`, ` Encore en boucle dès le chargement : ${auChargement.size.toLocaleString(langue)}.`)));
 ajouterListe('sans-lien', isoles, texte('No link detected', 'Sans lien détecté'),
   texte('Files and tables with no detected link to another one. They may still be in use: a script run by hand, an entry page or a dynamic load leaves no link.', 'Fichiers et tables sans aucun lien détecté avec un autre. Ils peuvent servir quand même : un script lancé à la main, une page d’entrée ou un chargement dynamique ne laisse pas de lien.'));
 // Le filtre que pose un bouton de la légende.
@@ -692,12 +693,17 @@ function listeBoucle(e, parId, ouverts) {
   const dire = noeud('p', { className: 'aucun' }, total === 2 ? texte('This file and another one lead to each other through their imports.', 'Ce fichier et un autre mènent l’un à l’autre par leurs imports.')
     : texte(`This file and ${n} others all lead to one another through their imports.`, `Ce fichier et ${n} autres mènent tous les uns aux autres par leurs imports.`));
   dire.title = AIDE_BOUCLE;
+  // Sans les imports différés, la boucle disparaît, se réduit, ou reste entière : rien à dire alors.
+  const restants = auChargement.get(e.id)?.length ?? 0, combien = restants === 2 ? texte('one', 'l’un') : (restants - 1).toLocaleString(langue);
+  const nuance = restants === total ? null : noeud('p', { className: 'aucun' }, restants
+    ? texte(`At load time, it still loops with ${combien} of them.`, `Dès le chargement, il boucle encore avec ${combien} d’entre eux.`)
+    : texte('At load time, this file is in no loop: this one goes through imports made only when needed, or of types alone.', 'Au chargement, ce fichier n’est dans aucune boucle : celle-ci passe par des imports faits au besoin, ou de simples types.'));
   let liste = [ul, suite];
   if (total - 1 > LIENS_A_PLAT) {
     const d = noeud('details', { className: 'groupe', open: !!ouverts?.has('boucle') }, noeud('summary', noeud('b', texte('The others', 'Les autres')), noeud('span', n)), ul, suite);
     d.dataset.cle = 'boucle'; liste = [d];
   }
-  return noeud('section', noeud('h3', texte('In a loop', 'En boucle'), noeud('span', total.toLocaleString(langue))), dire, ...liste);
+  return noeud('section', noeud('h3', texte('In a loop', 'En boucle'), noeud('span', total.toLocaleString(langue))), dire, nuance, ...liste);
 }
 // Du bâtiment à son code : copier le chemin, ouvrir le fichier dans VS Code. Rien sans fichier réel (fichierDe).
 const COPIER = texte('Copy path', 'Copier le chemin');

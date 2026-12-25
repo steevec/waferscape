@@ -127,12 +127,13 @@ function debutCorps(m, i, fermeture) {
     const c = m[j];
     if (c === '(' || c === '[') prof++;
     else if (c === ')' || c === ']') prof--;
-    else if (c === '{' && prof === 0) break;
-    else if (c === ';' || c === '\n') return -1;
+    else if (c === '{' && prof === 0) {
+      const suite = fermeture(j) + 1, k = suite + m.slice(suite, suite + 20).search(/\S/);
+      // « Promise<{ … }> { », « { … }[] { », « { … } | null { » : l'accolade est dans le type, le corps vient après.
+      if (suite > j && /[>[|&]/.test(m[k] || '')) j = suite - 1; else return m[k] === '{' ? k : j;
+    } else if (c === ';' || c === '\n') return -1;
   }
-  if (j >= fin) return -1;
-  const suite = fermeture(j) + 1, k = suite + m.slice(suite, suite + 20).search(/\S/);
-  return m[k] === '{' ? k : j;
+  return -1;
 }
 
 // ---- Masquage ---------------------------------------------------------------------
@@ -562,7 +563,8 @@ function extrairePhp(texte) {
     const r = releverHtml(html.join('\n'));
     if (r.enLigne.length) {
       const js = {};
-      releverImportsJs(masquerJs(r.enLigne.join('\n;\n'), false).m, js);
+      const script = r.enLigne.join('\n;\n');
+      releverImportsJs(masquerJs(script, false).m, masquerJs(script, true).m, js);
       if (js.imports) e.jsEnLigne = js;
     }
     e.balises = r.balises; e.hors = a.hors; e.dans = dans;
@@ -594,7 +596,7 @@ function nomsImportes(instruction) {
   return Math.max(1, n);
 }
 
-// Instructions qui nomment un autre fichier : [texte de l'instruction, chemin]. « import … from 'x' »,
+// Instructions qui nomment un autre fichier : [texte de l'instruction, chemin, position]. « import … from 'x' »,
 // « import 'x' », « export … from 'x' », « import('x') », « require('x') ». La clause d'un import ne se
 // cherche pas par motif : chaque « import » sans « from » relirait la suite du fichier. La fin d'une
 // suite de caractères de clause, et le « from » qui la termine, sont relevés une fois pour toute la suite.
@@ -628,20 +630,87 @@ function* instructionsImport(code) {
     }
     if (!r) continue;
     tetes.lastIndex = r.index + r[0].length;
-    yield [code.slice(t.index, tetes.lastIndex), r[2]];
+    yield [code.slice(t.index, tetes.lastIndex), r[2], t.index];
   }
 }
 
-function releverImportsJs(code, e) {
+// Parenthèses suivies d'un bloc sans être les paramètres d'une fonction.
+const CONTROLE_JS = /(?<![\w$.])(?:if|for|while|switch|catch|with|await)\s*$/;
+const PARAMETRES_JS = /(?<![\w$.])function\s*(?:\*\s*)?[\w$]*\s*$/;
+
+// Celles de `positions` (croissantes) écrites dans une fonction : corps entre accolades ou flèche sans accolades.
+// Une fonction appelée là où elle est écrite, « (() => { … })() », s'exécute au chargement : elle ne compte pas.
+// Une seule passe sur m (littéraux masqués) ; `code` (littéraux visibles, mêmes positions) dit où une ligne finit
+// une instruction sans « ; ». Dans le doute, la position est dite hors de toute fonction.
+function dansFonctionJs(m, code, positions) {
+  const trouvees = new Set();
+  if (!positions.length) return trouvees;
+  const fermeture = fermetures(m), appelee = /\s*\)?\s*(?:\(|\.(?:call|apply)\s*\()/y;
+  const jetons = /[(){}[\],;]|=>|\?[?.]|\?(?!\s*[:),\]])|\n\s*/g, corps = new Set();
+  // Un cadre par « ( », « [ » ou « { » ouvert ; `fleche` : une flèche sans accolades y court encore.
+  const pile = [{ bloc: true, fonction: false, fleche: false, ternaire: false, controle: false }];
+  let dedans = 0, k = 0, j;
+  const poser = (cadre, vrai) => { if (cadre.fleche !== vrai) { cadre.fleche = vrai; dedans += vrai ? 1 : -1; } };
+  const relever = (jusque) => { for (; k < positions.length && positions[k] < jusque; k++) if (dedans) trouvees.add(positions[k]); };
+  while (k < positions.length && (j = jetons.exec(m))) {
+    const i = j.index, c = j[0], haut = pile[pile.length - 1];
+    relever(i);
+    if (c === '(' || c === '[' || c === '{') {
+      // Les valeurs par défaut des paramètres sont lues à l'appel, comme le corps (pas celles d'une flèche ou d'une méthode).
+      let fonction = c === '{' ? corps.has(i) : c === '(' && PARAMETRES_JS.test(m.slice(Math.max(0, i - 80), i));
+      if (fonction && c === '{') { appelee.lastIndex = fermeture(i) + 1; fonction = !appelee.test(m); }
+      if (fonction) dedans++;
+      pile.push({ bloc: c === '{', fonction, fleche: false, ternaire: false, controle: c === '(' && CONTROLE_JS.test(m.slice(Math.max(0, i - 20), i)) });
+    } else if (c === ')' || c === ']' || c === '}') {
+      if (pile.length === 1) continue;
+      poser(haut, false);
+      if (haut.fonction) dedans--;
+      pile.pop();
+      if (c !== ')' || haut.controle) continue;
+      // Après « cond ? f(x) », les deux-points n'annoncent pas un type de retour.
+      const o = debutCorps(m, i + 1, fermeture);
+      if (o >= 0 && (!pile[pile.length - 1].ternaire || !m.slice(i + 1, o).trim())) corps.add(o);
+    } else if (c === '=>') {
+      let o = i + 2;
+      while (o < m.length && /\s/.test(m[o])) o++;
+      // Un littéral masqué peut précéder l'accolade : le corps est alors ce littéral.
+      if (m[o] === '{' && !code.slice(i + 2, o).trim()) corps.add(o); else poser(haut, true);
+    } else if (c === ',' || c === ';') { poser(haut, false); haut.ternaire = false; }
+    else if (c === '?') haut.ternaire = true;
+    else if (c[0] === '\n' && haut.bloc && (haut.fleche || haut.ternaire)) {
+      let a = i - 1, b = i + 1;
+      while (a >= 0 && /\s/.test(code[a])) a--;
+      while (b < code.length && /\s/.test(code[b])) b++;
+      if (/[\w$)\]}'"`>]/.test(code[a] || '') && !code.startsWith('=>', a - 1) && /[\w$'"`@]/.test(code[b] || '')) { poser(haut, false); haut.ternaire = false; }
+    }
+  }
+  relever(Infinity);
+  return trouvees;
+}
+
+// « import type … from » et « export type … from » (TypeScript, Flow) : effacés à l'exécution. « import type from 'x' »
+// importe un nom qui s'appelle « type ». Les « type » écrits nom par nom entre accolades ne sont pas regardés.
+const IMPORT_DE_TYPES = /^(?:import|export)\s+type(?:\s*[{*]|\s+(?!from\s*['"])[\w$])/;
+
+function releverImportsJs(code, m, e) {
   // `noms` : combien de noms chaque fichier importé fournit (« import { a, b } » en vaut 2, deux
   // instructions s'additionnent) ; il règle la cadence des impulsions du lien (analyzer/liens.js).
   // Seuls les comptes supérieurs à 1 sont gardés : le reste vaut 1.
-  const imports = new Set(), noms = {};
-  for (const [instruction, spec] of instructionsImport(code)) {
+  // `differes` : les fichiers dont aucun import n'est exécuté au chargement — import(), sauf attendu par un « await »
+  // hors de toute fonction ; require() dans une fonction ; import de types.
+  const imports = new Set(), noms = {}, statiques = new Set(), appels = [];
+  for (const [instruction, spec, position] of instructionsImport(code)) {
+    if (/^(?:import|require)\s*\(/.test(instruction)) appels.push([position, spec, instruction[0] === 'i' && !/\bawait\s*$/.test(code.slice(Math.max(0, position - 20), position))]);
+    else if (!IMPORT_DE_TYPES.test(instruction)) statiques.add(spec);
     if (imports.has(spec)) noms[spec] = (noms[spec] || 1) + nomsImportes(instruction); else { imports.add(spec); const n = nomsImportes(instruction); if (n > 1) noms[spec] = n; }
   }
+  const places = appels.filter(([, spec, differe]) => !differe && !statiques.has(spec));
+  const dedans = dansFonctionJs(m, code, places.map(([position]) => position));
+  for (const [position, spec] of places) if (!dedans.has(position)) statiques.add(spec);
+  const differes = [...imports].filter((spec) => !statiques.has(spec));
   if (Object.keys(noms).length) e.noms = noms;
   if (imports.size) e.imports = [...imports];
+  if (differes.length) e.differes = differes;
 }
 
 function extraireJs(texte) {
@@ -691,7 +760,7 @@ function extraireJs(texte) {
     fonctions++;
     if (c.fin >= 0) ouvertes.push(c.fin);
   }
-  releverImportsJs(code, e);
+  releverImportsJs(code, m, e);
   const chemins = new Set();
   for (const r of code.matchAll(ROUTES_JS)) chemins.add(r[2] ?? r[4]);
   for (const r of code.matchAll(ROUTES_DECORATEUR)) chemins.add(r[2]);
@@ -808,6 +877,7 @@ function extraireComposant(texte, langue) {
   if (feuilles.length) e.feuilles = feuilles;
   const imports = [...sources.script, ...sources.template];
   if (imports.length) e.imports = [...new Set([...(e.imports || []), ...imports])];
+  if (e.differes) e.differes = e.differes.filter((s) => !imports.includes(s));
   e.lang = langue; e.lignes = compterLignes(texte); e.composant = 1;
   e.evenements = (e.evenements || 0) + (langue === 'vue'
     ? compter(/@[a-z][\w:.-]*\s*=|\bv-on:[\w-]+\s*=|\bon[a-z]+\s*=\s*["']/gi, gabarit)
@@ -819,16 +889,38 @@ function extraireComposant(texte, langue) {
 // Les classes mères, juste après le nom ; bornées pour rester linéaire.
 const BASES_PY = /[ \t]*\(([^()]{0,400})/y;
 
+// Celles de `positions` (croissantes, en début de ligne) écrites dans une fonction ou sous « if TYPE_CHECKING: » :
+// ces imports-là ne sont pas exécutés au chargement du module.
+function differesPython(m, positions) {
+  const trouvees = new Set(), pile = [], largeur = (blancs) => blancs.replace(/\t/g, '  ').length;
+  const fermer = (indentation) => { while (pile.length && pile[pile.length - 1].indentation >= indentation) pile.pop(); };
+  const blocs = m.matchAll(/^([ \t]*)(?:(?:async\s+)?(def)|(if)\s+(?:\w+\.)?TYPE_CHECKING\s*:|(?:class|if|elif|else|try|except|finally|with|for|while|match)\b)/gm);
+  let bloc = blocs.next().value;
+  for (const p of positions) {
+    for (; bloc && bloc.index < p; bloc = blocs.next().value) {
+      const indentation = largeur(bloc[1]);
+      fermer(indentation);
+      pile.push({ indentation, differe: !!(bloc[2] || bloc[3]) || !!pile[pile.length - 1]?.differe });
+    }
+    fermer(largeur(/[ \t]*/y.exec(m.slice(p, p + 200))[0]));
+    if (pile[pile.length - 1]?.differe) trouvees.add(p);
+  }
+  return trouvees;
+}
+
 function extrairePython(texte, chemin) {
   const a = masquerPython(texte, true), b = masquerPython(texte, false);
   const m = a.m, code = b.m;
   const e = { lang: 'py', lignes: compterLignes(texte) };
   // « paquet » pour import, « depuis:noms » pour from (les points d'un import relatif sont conservés).
-  const imports = new Set();
+  const imports = new Set(), releves = [];
+  const relever = (spec, position) => { imports.add(spec); releves.push([position, spec]); };
   // Cherchés dans m (littéraux masqués) : un « >>> from x import y » de docstring n'est pas un import.
   // « import a, b as c » relève a et b ; « _ » fait partie des noms (async_checks, module_loading).
-  for (const r of m.matchAll(/^[ \t]*import\s+([\p{L}\p{N}_.]+(?:\s+as\s+[\p{L}\p{N}_]+)?(?:[ \t]*,[ \t]*[\p{L}\p{N}_.]+(?:\s+as\s+[\p{L}\p{N}_]+)?)*)/gmu)) for (const n of r[1].split(',')) imports.add(n.trim().split(/\s+as\s+/)[0]);
-  for (const r of m.matchAll(/^[ \t]*from\s+([\p{L}\p{N}_.]*)\s+import\s+(\([^()]*\)|[^\n(#]+)/gmu)) imports.add(r[1] + ':' + r[2].replace(/[()]/g, '').split(',').map((n) => n.trim().split(/\s+as\s+/)[0]).join(','));
+  for (const r of m.matchAll(/^[ \t]*import\s+([\p{L}\p{N}_.]+(?:\s+as\s+[\p{L}\p{N}_]+)?(?:[ \t]*,[ \t]*[\p{L}\p{N}_.]+(?:\s+as\s+[\p{L}\p{N}_]+)?)*)/gmu)) for (const n of r[1].split(',')) relever(n.trim().split(/\s+as\s+/)[0], r.index);
+  for (const r of m.matchAll(/^[ \t]*from\s+([\p{L}\p{N}_.]*)\s+import\s+(\([^()]*\)|[^\n(#]+)/gmu)) relever(r[1] + ':' + r[2].replace(/[()]/g, '').split(',').map((n) => n.trim().split(/\s+as\s+/)[0]).join(','), r.index);
+  const tardifs = differesPython(m, releves.map(([position]) => position).sort((x, y) => x - y));
+  const statiques = new Set(releves.filter(([position]) => !tardifs.has(position)).map(([, spec]) => spec));
   let classes = 0, methodes = 0, fonctions = 0, cas = 0;
   // Les « def » sont empilés aussi : une fonction écrite dans un test n'est pas un test de plus.
   const pile = [];
@@ -861,6 +953,7 @@ function extrairePython(texte, chemin) {
   if (/\burlpatterns\b/.test(code)) for (const r of code.matchAll(/\bpath\s*\(\s*r?(['"])([^'"]*)\1/g)) if (r[2]) chemins.add('/' + r[2].replace(/^\/+|\/+$/g, ''));
   e.classes = classes; e.methodes = methodes; e.fonctions = fonctions;
   if (imports.size) e.imports = [...imports];
+  if (imports.size > statiques.size) e.differes = [...imports].filter((spec) => !statiques.has(spec));
   if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
   e.tests = cas || compter(/^class\s+Test\w*/gm, m);
   e.branchements = compter(BRANCHEMENTS_PY, m);
@@ -881,7 +974,7 @@ function extraireHtml(texte) {
   if (enLigne.join('').trim()) {
     const x = extraireJs(enLigne.join('\n;\n'));
     for (const k of ['fonctions', 'dom', 'fetch', 'evenements', 'branchements', 'sql', 'tests']) if (x[k]) e[k] = (e[k] || 0) + x[k];
-    for (const k of ['imports', 'urls', 'tables', 'fks', 'citations']) if (x[k] && x[k].length) e[k] = x[k];
+    for (const k of ['imports', 'differes', 'urls', 'tables', 'fks', 'citations']) if (x[k] && x[k].length) e[k] = x[k];
     if (x.noms) e.noms = x.noms;
     if (x.chemins) { e.routes = x.routes; e.chemins = x.chemins; }
   }

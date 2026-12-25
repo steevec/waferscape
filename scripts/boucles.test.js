@@ -27,6 +27,19 @@ test('seuls les imports et les inclusions comptent', () => {
   for (const kind of ['http', 'call', 'sql', 'fk']) assert.equal(boucles(ville('ab', [...liens('ab'), ...liens('ba', kind)])).size, 0, kind);
 });
 
+test('imports différés : la boucle reste, mais pas au chargement ; un seul lien suffit pour deux fichiers', () => {
+  const taille = (links, chargement) => boucles(ville('abc', links), chargement).size, differe = (l) => ({ ...l, deferred: true });
+  const [ab, bc, ca] = liens('ab bc ca');
+  assert.deepEqual([taille([ab, bc, ca]), taille([ab, bc, ca], true)], [3, 3]);
+  assert.deepEqual([taille([ab, bc, differe(ca)]), taille([ab, bc, differe(ca)], true)], [3, 0]);
+  assert.deepEqual([taille([{ ...ab, back: 'load' }]), taille([{ ...ab, back: 'load' }], true)], [2, 2]);
+  assert.deepEqual([taille([{ ...ab, back: 'deferred' }]), taille([{ ...ab, back: 'deferred' }], true)], [2, 0]);
+  assert.deepEqual([taille([differe({ ...ab, back: 'load' })]), taille([differe({ ...ab, back: 'load' })], true)], [2, 0]);
+  const reduite = [{ ...ab, back: 'load' }, bc, differe(ca)];
+  assert.deepEqual([taille(reduite), taille(reduite, true)], [3, 2]);
+  assert.equal(taille([{ from: 'a', to: 'z', kind: 'import', back: 'load' }]), 0);
+});
+
 test('une chaîne de 50 000 fichiers ne déborde pas la pile', () => {
   const n = 50000, elements = Array.from({ length: n }, (_, id) => ({ id }));
   const links = elements.map(({ id }) => ({ from: id, to: (id + 1) % n, kind: 'import' }));
