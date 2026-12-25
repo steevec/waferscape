@@ -336,7 +336,7 @@ export function garderBus({ morceaux }, garde, pleins) {
 // La visionneuse appelle mettreAJour(camera) à chaque image ; le calcul ne recommence que si la
 // caméra, la fenêtre, un panneau ou une priorité a bougé.
 const PAS_ETY = 0.07;
-const PANNEAUX_ETY = '#titre, #ensemble, #recherche, #legende, #limites, #fiche';
+const PANNEAUX_ETY = '#titre, #commandes, #recherche, #legende, #limites, #fiche';
 // Trait de rappel : quand un nom s'est écarté de son bord, un trait fin le relie à l'ancrage (ax, ay) de son
 // secteur. Rend [x1, y1, x2, y2], de l'ancrage au contour arrondi du nom, ou null si le nom y touche presque.
 const ECART_RAPPEL = 6;

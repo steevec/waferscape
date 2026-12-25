@@ -28,6 +28,7 @@ import { loadParts } from './parts.js';
 import { profile } from './variants.js';
 import { fautDessiner } from './cadence.js';
 import { NOMS_MAX, TAILLE, assezPres, choisirNoms, nomCourt, nommerLots } from './noms.js';
+import { dessinerNoms, finesse, nomImage, signer } from './image.js';
 
 const params = new URLSearchParams(location.search);
 // La ville ne se redessine que si quelque chose bouge (cadence.js). Tout ce qui change l'image sans passer
@@ -69,7 +70,8 @@ renderer.onDeviceLost = (info) => {
   renderer.setAnimationLoop(null);
   window.__waferscapePerte(`${info.api} : ${info.message}${info.reason ? ` (${info.reason})` : ''}`);
 };
-renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+const FINESSE = Math.min(2, window.devicePixelRatio);
+renderer.setPixelRatio(FINESSE);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 0.98;
@@ -272,7 +274,8 @@ if (!LOW) {
 // Seule l'émission diffuse un halo. Calculé sur l'image entière jusqu'au 24/12/2026, il prenait aussi les toits
 // clairs en plein reflet du soleil : la vue rapprochée se noyait dans le blanc, et même un seuil de 6 n'y
 // changeait rien. Bornée par l'image, une lumière prise dans la brume du lointain perd son halo avec son éclat.
-if (LUEUR) image = image.add(lueur(min(image, scenePass.getTextureNode('emissive')), 0.5, 0.3, 2.2));
+const noeudLueur = LUEUR && lueur(min(image, scenePass.getTextureNode('emissive')), 0.5, 0.3, 2.2);
+if (noeudLueur) image = image.add(noeudLueur);
 // Étalonnage : AgX seul rend une image douce, aux couleurs de genre délavées. Après lui, on resserre
 // les ombres et on ravive les teintes ; un grain d'un niveau évite les paliers dans le dégradé du fond.
 pipeline.outputColorTransform = false;
@@ -929,6 +932,42 @@ const depart = { position: camera.position.clone(), cible: controls.target.clone
 function vueEnsemble() { camera.position.copy(depart.position); controls.target.copy(depart.cible); controls.update(); }
 document.getElementById('ensemble').addEventListener('click', vueEnsemble);
 
+// « Enregistrer l'image » (image.js) : la boucle dessine une image plus fine que l'écran, la copie avec les noms et
+// la signature, puis redessine la vue ordinaire à l'image suivante. Jamais les deux dans la même : l'occlusion et la
+// lueur de three ne se calculent qu'une fois par image d'animation. Rien ne saute à l'écran, le canevas garde sa taille.
+const boutonImage = document.getElementById('image'), motImage = boutonImage.querySelector('span'), ENREGISTRER = motImage.textContent;
+const coteCarte = renderer.backend.isWebGPUBackend ? renderer.backend.device.limits.maxTextureDimension2D : (() => { const gl = sonde.getContext('webgl2'); return gl.getParameter(gl.MAX_TEXTURE_SIZE); })();
+let photo = false, minuteurImage = 0;
+// La largeur de la lueur se compte en pixels : son calcul garde la définition de l'écran, sinon le halo maigrit.
+function affiner(f) { renderer.setPixelRatio(f); noeudLueur?.setResolutionScale(0.5 * FINESSE / f); }
+function direImage(mot) {
+  motImage.textContent = mot; boutonImage.removeAttribute('aria-disabled');
+  clearTimeout(minuteurImage); minuteurImage = setTimeout(() => { motImage.textContent = ENREGISTRER; }, 2000);
+}
+// À appeler juste après le rendu : le navigateur vide le canevas dès que la main lui est rendue.
+function photographier() {
+  const toile = document.createElement('canvas'), ctx = toile.getContext('2d'), vue = renderer.domElement;
+  toile.width = vue.width; toile.height = vue.height;
+  ctx.drawImage(vue, 0, 0);
+  ctx.scale(toile.width / innerWidth, toile.height / innerHeight);
+  dessinerNoms(ctx);
+  signer(ctx, document.getElementById('titre'), nomProjet);
+  toile.toBlob((blob) => {
+    if (!blob) return direImage(texte('Image failed', 'Image impossible'));
+    const lien = document.createElement('a');
+    lien.href = URL.createObjectURL(blob); lien.download = nomImage(nomProjet);
+    lien.click();
+    setTimeout(() => URL.revokeObjectURL(lien.href), 60000);
+    direImage(texte('Image saved', 'Image enregistrée'));
+  }, 'image/png');
+}
+// aria-disabled et non disabled : le bouton garde le focus au clavier.
+boutonImage.addEventListener('click', () => {
+  if (boutonImage.getAttribute('aria-disabled')) return;
+  boutonImage.setAttribute('aria-disabled', 'true');
+  photo = true; redessiner();
+});
+
 // L'autre bout d'un lien est hors du cadre, ou passe sous la fiche : on le cadre pour qu'on le voie.
 const pointecran = new THREE.Vector3();
 function aLEcran(e) {
@@ -1140,8 +1179,11 @@ let images = 0, avant = performance.now(), cout = null;
 // Perte survenue pendant la construction : la boucle ne part pas, le message reste à l'écran.
 if (!perdu) renderer.setAnimationLoop(() => {
   controls.update(); // d'abord : il dit si la vue a bougé
-  const maintenant = performance.now(), dessiner = images < 3 || fautDessiner({ maintenant, dernierGeste, derniereImage: avant, demande, calme: CALME.matches });
+  const maintenant = performance.now(), dessiner = images < 3 || photo || fautDessiner({ maintenant, dernierGeste, derniereImage: avant, demande, calme: CALME.matches });
+  // Les noms encore en calcul (nommerProches) sont attendus : l'image les porte tous.
+  const pose = photo && !nomsPerimes;
   if (dessiner) {
+    affiner(pose ? finesse(innerWidth, innerHeight, FINESSE, coteCarte) : FINESSE);
     const dt = Math.min(0.1, (maintenant - avant) / 1000); avant = maintenant; demande = false;
     animerImpulsions(CALME.matches ? 0 : dt); // figées, elles suivent quand même le filtre
     coeur.intensity = 13 + (CALME.matches ? 0 : Math.sin(maintenant / 700) * 3);
@@ -1155,6 +1197,10 @@ if (!perdu) renderer.setAnimationLoop(() => {
   if (bouge || nomsPerimes) nommerProches();
   if (dessiner || bouge) labels.render(scene, camera);
   if (!dessiner) return;
+  if (pose) {
+    photo = false; demande = true;
+    try { photographier(); } catch (err) { console.error(err); direImage(texte('Image failed', 'Image impossible')); }
+  }
   // Après la première image seulement : la carte d'ombre, calculée une fois, doit voir la ville sans filtre.
   if (images === 0 && location.hash) appliquerAdresse();
   if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, regroupement: model.regroupement || null, modeles: [...M.parts.keys()], annexes, camera,
