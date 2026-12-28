@@ -29,6 +29,10 @@ export const NOMS_LIEN = {
 
 const nomDe = (e) => e?.name || e?.id || e?.kind || '';
 const nombre = (v) => v.toLocaleString(langue);
+export function compteDependants({ fichiers, tests }) {
+  const pluriel = (n) => (langue === 'fr' ? n > 1 : n !== 1) ? 's' : '';
+  return `${nombre(fichiers)} ${texte('file', 'fichier')}${pluriel(fichiers)}, ${nombre(tests)} test${pluriel(tests)}`;
+}
 // Taille d'un élément, accordée : « 1 ligne », « 12 lignes », « 3 colonnes » pour une table.
 export const tailleDe = (n, kind) => `${nombre(n)} ${kind === 'table' ? NOMS_TRAIT.columns[n === 1 ? 0 : 1] : n === 1 ? texte('line', 'ligne') : texte('lines', 'lignes')}`;
 

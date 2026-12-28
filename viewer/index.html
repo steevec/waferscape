@@ -74,8 +74,9 @@
   #fiche .traits { display:flex; flex-wrap:wrap; gap:4px 6px; margin:10px 0 0; }
   #fiche .traits span { padding:1px 8px; border-radius:999px; font-size:11px; color:#cfe3f7; background:rgba(120,170,220,.14); }
   #fiche .voir { width:100%; margin-top:12px; padding:6px 10px; font-weight:600; color:#1c2229; background:#dfe6ee; }
-  #fiche .isoler { width:100%; margin-top:6px; padding:5px 10px; font-weight:600; border:1px solid rgba(120,170,220,.35); }
-  #fiche .isoler[aria-pressed="true"] { color:#1c2229; background:#ffb347; border-color:#ffb347; }
+  #fiche :is(.isoler,.dependants) { width:100%; margin-top:6px; padding:5px 10px; font-weight:600; border:1px solid rgba(120,170,220,.35); }
+  #fiche :is(.isoler,.dependants)[aria-pressed="true"] { color:#1c2229; background:#ffb347; border-color:#ffb347; }
+  #fiche .portee { margin:5px 0 0; color:#b8c5d4; font-size:12px; line-height:1.4; }
   #fiche h3 { display:flex; justify-content:space-between; margin:14px 0 4px; font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:#9aa4b0; }
   #fiche h3:focus { outline:none; }
   #fiche .totaux { display:flex; gap:6px; margin:0 0 10px; }

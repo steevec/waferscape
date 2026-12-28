@@ -5,8 +5,9 @@
 import { boucles, lienDeBoucle } from './boucles.js';
 import { fichiersEn } from './langages.js';
 import { sansTest } from './sans-test.js';
+import { dependants } from './dependants.js';
 
-// filtre : null, ou { type: 'couche' | 'genre' | 'module' | 'langue' | 'liens' | 'sans-lien' | 'modifies' | 'boucles' | 'sans-test', valeur } (valeur : couche,
+// filtre : null, ou { type: 'couche' | 'genre' | 'module' | 'langue' | 'liens' | 'dependants' | 'sans-lien' | 'modifies' | 'boucles' | 'sans-test', valeur } (valeur : couche,
 // genre, module, langue (langages.js), id d'élément ; null pour les quatre derniers).
 export const memeFiltre = (a, b) => a?.type === b?.type && a?.valeur === b?.valeur;
 
@@ -56,6 +57,16 @@ function busPortant(model, garde) {
 function choisir(model, filtre) {
   if (!filtre) return null;
   const { type, valeur } = filtre;
+  if (type === 'dependants') {
+    const { distances, liens } = dependants(model, valeur);
+    // Le premier fichier atteint dans chaque bâtiment est le plus proche de la source.
+    const batiments = new Map();
+    for (const [id, distance] of distances) {
+      const b = model.origine?.vers.get(id) ?? id;
+      if (!batiments.has(b)) batiments.set(b, distance);
+    }
+    return { allume: (e) => batiments.has(e.id), indirect: (e) => batiments.get(e.id) > 1, garde: busPortant(model, (l) => liens.has(l)) };
+  }
   if (type === 'liens') {
     const { origine } = model, batiment = origine?.vers.get(valeur) ?? valeur;
     const touche = (l) => l.from === valeur || l.to === valeur, garde = batiment === valeur ? touche : busPortant(model, touche);
@@ -84,6 +95,7 @@ export function appliquer(model, filtre, masques = new Set()) {
   if (!masques.size) return choix;
   const coeur = coeurDe(model), caches = new Set((model.elements || []).filter((e) => e !== coeur && masques.has(e.kind)).map((e) => e.id));
   return {
+    ...(choix?.indirect && { indirect: choix.indirect }),
     allume: (e) => !caches.has(e.id) && (!choix || choix.allume(e)),
     garde: (l) => !caches.has(l.from) && !caches.has(l.to) && (!choix || choix.garde(l)),
   };
@@ -96,7 +108,7 @@ export function accorder(model, filtre, masques) {
   if (!filtre || !masques.size) return masques;
   // Pas tout ce qui reste allumé : la couche interface, simple repère d'un genre ou d'un module, ne compte pas.
   const { type, valeur } = filtre, coeur = coeurDe(model);
-  const vise = type === 'liens' ? ((id) => (e) => e.id === id)(model.origine?.vers.get(valeur) ?? valeur)
+  const vise = type === 'liens' || type === 'dependants' ? ((id) => (e) => e.id === id)(model.origine?.vers.get(valeur) ?? valeur)
     : LISTES[type] ? choisir(model, filtre).allume
       : (e) => e[CHAMPS[type]] === valeur;
   const voulus = (model.elements || []).filter((e) => e !== coeur && vise(e));

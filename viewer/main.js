@@ -14,7 +14,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createMaterials, ACCENT, LINK_COLOR } from './materials.js';
-import { COUCHES, LIENS_A_PLAT, NOMS, NOMS_LIEN, adressesDe, batimentDe, boucleDe, fichierDe, genreDe, lignesDe, membresDe, rangerLiens, tailleDe, traitsDe, vueDe } from './fiche.js';
+import { COUCHES, LIENS_A_PLAT, NOMS, NOMS_LIEN, adressesDe, batimentDe, boucleDe, compteDependants, fichierDe, genreDe, lignesDe, membresDe, rangerLiens, tailleDe, traitsDe, vueDe } from './fiche.js';
+import { dependants } from './dependants.js';
 import { regrouper } from './regroupement.js';
 import { chercher, indexer } from './recherche.js';
 import { departs } from './departs.js';
@@ -491,10 +492,22 @@ function assombrirDecor(oui) {
   for (const m of decor) { const origine = (m.userData.matiere ??= m.material); m.material = oui ? assombrie(origine) : origine; }
 }
 let filtre = null, masques = new Set(), masquesPoses = masques, tri = null, idSurligne = null, nomsPerimes = false;
+// Les dépendants indirects gardent leur couleur, avec un éclat plus faible que les directs.
+const attenuees = new Map();
+function attenuer(mat) {
+  if (!mat.color) return mat;
+  if (!attenuees.has(mat)) {
+    const copie = mat.clone();
+    copie.color.multiplyScalar(0.55);
+    if (copie.emissive) copie.emissiveIntensity *= 0.4;
+    attenuees.set(mat, copie);
+  }
+  return attenuees.get(mat);
+}
 function habiller(m) {
   const origine = (m.userData.matiere ??= m.material), e = m.userData.owner;
   if (e.id === idSurligne) m.material = aSurligner(origine) ? surlignante(origine) : origine;
-  else m.material = tri && !tri.allume(e) ? ETEINTE : origine;
+  else m.material = tri && !tri.allume(e) ? ETEINTE : tri?.indirect?.(e) ? attenuer(origine) : origine;
 }
 // Cadre de sélection : un trait ambre posé au sol autour du socle, et sa lueur. Un seul plan, déplacé et
 // retaillé d'un bâtiment à l'autre ; le trait se calcule au pixel (distance à un rectangle arrondi, un
@@ -604,7 +617,7 @@ function eclairer() {
   const pleins = !!filtre && !bus.groupe.visible;
   if (!bus.groupe.visible) scene.add(busGardes = garderBus(bus, (f) => !f.eteint, pleins));
   if (pleinEclat !== pleins) { pleinEclat = pleins; etat.forEach((_, n) => teindre(n)); impulsions.instanceColor.needsUpdate = true; }
-  legende.classList.toggle('filtre', !!filtre && !['module', 'liens'].includes(filtre.type));
+  legende.classList.toggle('filtre', !!filtre && !['module', 'liens', 'dependants'].includes(filtre.type));
   marquerFiltre();
   noterEtat();
 }
@@ -622,6 +635,8 @@ function marquerFiltre() {
   for (const { div } of etiquettes.items) presser(div, 'module', div.textContent);
   const isoler = fiche.querySelector('.isoler');
   if (isoler) presser(isoler, 'liens', ouvert);
+  const impact = fiche.querySelector('.dependants');
+  if (impact) presser(impact, 'dependants', ouvert);
   const module = fiche.querySelector('.module');
   if (module) presser(module, 'module', module.textContent);
 }
@@ -830,6 +845,8 @@ function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
   const parFichier = model.origine?.vers.has(e.id), noms = parFichier ? parIdOrigine : parId;
   const vide = parFichier ? texte('No links to other files.', 'Aucun lien avec un autre fichier.') : texte('No links to other buildings.', 'Aucun lien avec un autre bâtiment.');
   const fichier = fichierDe(model, e);
+  const portee = !e.membres && e.kind !== 'table' && dependants(model, e.id);
+  const impact = portee && portee.distances.size > 1;
   const declarations = fichier?.editeur && noeud('section', { className: 'declarations', hidden: true });
   // replaceChildren écrirait « null » pour une partie absente (chemin vide, aucun contenu) : filtrée.
   fiche.replaceChildren(...[
@@ -842,6 +859,8 @@ function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
     noeud('p', { className: 'traits' }, traitsDe(e).map((t) => noeud('span', t))),
     voir,
     isoler,
+    impact && bouton('dependants', texte('What depends on this', 'Ce qui en dépend'), ' · ', compteDependants(portee)),
+    impact && noeud('p', { className: 'portee' }, texte('Only detected links are followed, directly and indirectly. Other files may be affected.', 'Seuls les liens détectés sont suivis, même indirectement. D’autres fichiers peuvent être touchés.')),
     declarations,
     listeMembres(e, cherche),
     listeAdresses(e, fichesQuittees.get(e.id)?.ouverts),
@@ -1131,7 +1150,11 @@ fiche.addEventListener('click', (ev) => {
     return section.querySelector('h3').focus({ preventScroll: true });
   }
   if (b.dataset.action === 'copier') return copierChemin(b);
-  if (b.dataset.action === 'isoler') { filtrer({ type: 'liens', valeur: ouvert }); if (filtre) cadrerLiens(selection.id); return; }
+  if (b.dataset.action === 'isoler' || b.dataset.action === 'dependants') {
+    filtrer({ type: b.dataset.action === 'isoler' ? 'liens' : 'dependants', valeur: ouvert });
+    if (filtre) cadrerLiens(selection.id);
+    return;
+  }
   const quitte = ouvert, avant = selection, autre = selectionner(b.dataset.id, b.dataset.action === 'retour' ? quitte : null);
   if (!autre) return;
   // Le bouton pressé a disparu avec l'ancienne fiche : le clavier reprend au retour, ou au fichier que l'on quitte.
@@ -1276,7 +1299,7 @@ function ecrireAdresse() {
   const auDepart = p.distanceTo(depart.position) < marge && c.distanceTo(depart.cible) < marge;
   const fragment = ecrireEtat({
     choix: selection && repereDe(entrees, ouvert),
-    filtre: filtre?.type === 'liens' ? { type: 'liens', valeur: repereDe(entrees, filtre.valeur) } : filtre,
+    filtre: filtre?.type === 'liens' || filtre?.type === 'dependants' ? { type: filtre.type, valeur: repereDe(entrees, filtre.valeur) } : filtre,
     masques: [...masques],
     camera: auDepart ? null : [...p.toArray(), ...c.toArray()],
   });
@@ -1294,9 +1317,9 @@ function appliquerAdresse() {
   masques = new Set(caches.filter((g) => g !== 'entry' && NOMS[g] && effectifs.has(g)));
   filtrer(null);
   if (selectionner(designe(choix))) fiche.scrollTop = fichesQuittees.get(ouvert)?.haut ?? 0;
-  if (voulu?.type === 'liens') {
-    const f = { type: 'liens', valeur: designe(voulu.valeur) };
-    if (f.valeur != null && model.links?.some(appliquer(model, f).garde)) filtrer(f);
+  if (voulu?.type === 'liens' || voulu?.type === 'dependants') {
+    const f = { type: voulu.type, valeur: designe(voulu.valeur) };
+    if (f.valeur != null && (f.type === 'dependants' ? dependants(model, f.valeur).distances.size > 1 : model.links?.some(appliquer(model, f).garde))) filtrer(f);
   } else if (voulu && (voulu.type !== 'module' ? [...legende.querySelectorAll('.genre')].some((b) => memeFiltre(filtreDe(b), voulu))
     : etiquettes.items.some(({ div }) => div.textContent === voulu.valeur))) {
     filtrer(voulu);
@@ -1308,7 +1331,6 @@ function appliquerAdresse() {
   } else vueEnsemble();
   choixNote = ouvert; // l'entrée existe déjà : la réécrire, ne pas en ajouter une
 }
-controls.addEventListener('change', noterVue);
 // Gestes, amorti et cadrages passent tous par controls.update(), qui émet « change » tant que la vue bouge.
 controls.addEventListener('change', () => { redessiner(); dernierGeste = performance.now(); });
 // Une autre adresse collée dans le même onglet ne recharge pas la page, Précédent et Suivant non plus ;
@@ -1386,7 +1408,12 @@ if (!perdu) renderer.setAnimationLoop(() => {
     try { photographier(); } catch (err) { console.error(err); direImage(texte('Image failed', 'Image impossible')); }
   }
   // Après la première image seulement : la carte d'ombre, calculée une fois, doit voir la ville sans filtre.
-  if (images === 0 && location.hash) appliquerAdresse();
+  if (images === 0) {
+    // Le cadrage initial peut finir avant la compilation des shaders. Ne pas le laisser
+    // réécrire l'adresse partagée avant d'avoir lu le fichier et son filtre.
+    if (location.hash) appliquerAdresse();
+    controls.addEventListener('change', noterVue);
+  }
   if (++images === 3) { document.getElementById('chargement').remove(); window.__waferscape = { pret: true, elements: model.elements.length, regroupement: model.regroupement || null, modeles: [...M.parts.keys()], annexes, camera,
   // Nombre d'images dessinées et coût de la dernière, toutes passes comprises, sous WebGPU comme sous WebGL 2 (lu par scripts/mesure-rendu.js).
   get rendu() { return { moteur: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2', images, ...cout }; },

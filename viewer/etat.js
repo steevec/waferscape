@@ -33,9 +33,9 @@ export function ecrireEtat({ choix = null, filtre = null, masques = [], camera =
     p.set(choix.groupe ? 'groupe' : 'fichier', choix.chemin);
     if (choix.nom != null) p.set('nom', choix.nom);
   }
-  if (filtre?.type === 'liens') {
-    p.set(filtre.valeur.groupe ? 'liens-groupe' : 'liens', filtre.valeur.chemin);
-    if (filtre.valeur.nom != null) p.set('liens-nom', filtre.valeur.nom);
+  if (filtre?.type === 'liens' || filtre?.type === 'dependants') {
+    p.set(filtre.valeur.groupe ? 'liens-groupe' : filtre.type, filtre.valeur.chemin);
+    if (filtre.valeur.nom != null) p.set(filtre.type + '-nom', filtre.valeur.nom);
   } else if (filtre) p.set(filtre.type, filtre.valeur ?? '1'); // ceux de SANS_VALEUR
   if (masques.length) p.set('masques', masques.join());
   if (camera) p.set('camera', camera.map((v) => Number(v.toFixed(2))).join());
@@ -52,11 +52,12 @@ export function titreOnglet(projet, batiment = null) {
 export function lireEtat(fragment) {
   const p = new URLSearchParams(String(fragment ?? '').replace(/^#/, ''));
   const repere = (cle, cleNom) => (p.has(cle) ? { chemin: p.get(cle), nom: p.get(cleNom), groupe: cle.endsWith('groupe') } : null);
-  const type = ['couche', 'genre', 'module', 'langue', 'liens', 'liens-groupe', ...SANS_VALEUR].find((t) => p.has(t));
+  const type = ['couche', 'genre', 'module', 'langue', 'liens', 'liens-groupe', 'dependants', ...SANS_VALEUR].find((t) => p.has(t));
+  const cible = type === 'liens-groupe' ? 'liens' : type;
   const nombres = (p.get('camera') || '').split(',').map((v) => (v.trim() ? Number(v) : NaN));
   return {
     choix: repere('fichier', 'nom') || repere('groupe', 'nom'),
-    filtre: !type ? null : type.startsWith('liens') ? { type: 'liens', valeur: repere(type, 'liens-nom') } : { type, valeur: SANS_VALEUR.includes(type) ? null : p.get(type) },
+    filtre: !type ? null : cible === 'liens' || cible === 'dependants' ? { type: cible, valeur: repere(type, cible + '-nom') } : { type, valeur: SANS_VALEUR.includes(type) ? null : p.get(type) },
     masques: [...new Set((p.get('masques') || '').split(',').filter(Boolean))],
     camera: nombres.length === 6 && nombres.every(Number.isFinite) ? nombres : null,
   };
