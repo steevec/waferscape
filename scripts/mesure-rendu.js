@@ -34,14 +34,43 @@ if (!racine) {
   console.error('Usage : node scripts/mesure-rendu.js <racine du dépôt> <graine> <dossier de sortie> [gros-plans=1]');
   process.exit(2);
 }
+if (!graine.trim() || !Number.isInteger(Number(graine))) {
+  console.error(`Graine invalide : « ${graine} » (entier attendu).`);
+  process.exit(2);
+}
+const port = 4391 + Number(graine);
+if (port < 1 || port > 65535) {
+  console.error(`Port invalide : ${port}. La somme 4391 + graine doit être comprise entre 1 et 65535.`);
+  process.exit(2);
+}
 fs.mkdirSync(sortie, { recursive: true });
-const { chromium } = createRequire('D:/IA-Nexa-stockage/Nexa/package.json')('playwright');
 const { generateDemo } = await import(pathToFileURL(path.join(racine, 'demo/generate-demo.js')));
 const { profile } = await import(pathToFileURL(path.join(racine, 'viewer/variants.js')));
 
-const port = 4391 + Number(graine);
-const serveur = spawn(process.execPath, [path.join(racine, 'bin/waferscape.js'), '--demo', '--seed', graine, '--port', String(port), '--no-open'], { windowsHide: true, stdio: 'pipe' });
-await new Promise((ok) => serveur.stdout.on('data', (d) => { if (String(d).includes('http')) ok(); }));
+function attendreDemo(serveur) {
+  const { promise, resolve, reject } = Promise.withResolvers();
+  const delai = setTimeout(() => reject(new Error(`Serveur de démo : aucune URL sur le port ${port} après 15 s.`)), 15000);
+  const adresses = [`http://127.0.0.1:${port}/`, `http://localhost:${port}/`];
+  // L’URL peut arriver en plusieurs morceaux. Le CLI écrit le diagnostic sur stderr.
+  let tampon = '';
+  function lire(texte) {
+    tampon += texte;
+    const url = adresses.find((adresse) => tampon.includes(adresse));
+    if (url) resolve(url);
+    tampon = tampon.slice(-64);
+  }
+  function arret(code, signal) {
+    reject(new Error(`Serveur de démo arrêté avant l’annonce de l’URL sur le port ${port} (${signal ?? 'code ' + code}).`));
+  }
+  serveur.stdout.setEncoding('utf8').on('data', lire);
+  serveur.once('error', reject);
+  serveur.once('close', arret);
+  return promise.finally(() => {
+    clearTimeout(delai);
+    serveur.stdout.off('data', lire);
+    serveur.off('close', arret);
+  });
+}
 
 // Relevé à chaque image dessinée, après le rendu. La visionneuse en saute au repos : rendu.images les compte
 // depuis le 24/12/2026 ; un état antérieur ne l'expose pas, et dessine à chaque appel.
@@ -57,7 +86,6 @@ const compteur = (webgl) => {
   });
 };
 
-const navigateur = await chromium.launch({ headless: true, channel: 'chrome', args: process.env.SANS_VSYNC ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [] });
 const resultats = {};
 // Images dessinées par seconde et part du temps où le fil principal travaille, sur cinq secondes.
 async function occupation(page, cdp, agir) {
@@ -68,7 +96,14 @@ async function occupation(page, cdp, agir) {
   const b = await lire(), duree = b.Timestamp - a.Timestamp, n = await page.evaluate(() => window.__cpt.images.length);
   return { imagesParSeconde: +(n / duree).toFixed(1), filPrincipal: Math.round(100 * (b.TaskDuration - a.TaskDuration) / duree) + ' %' };
 }
+const serveur = spawn(process.execPath, [path.join(racine, 'bin/waferscape.js'), '--demo', '--seed', graine, '--port', String(port), '--no-open'], {
+  windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
+});
+let navigateur;
 try {
+  const url = await attendreDemo(serveur);
+  const { chromium } = createRequire('D:/IA-Nexa-stockage/Nexa/package.json')('playwright');
+  navigateur = await chromium.launch({ headless: true, channel: 'chrome', args: process.env.SANS_VSYNC ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [] });
   for (const [nom, q] of [['avec', ''], ['sans', '?modeles=0']]) {
     const ctx = await navigateur.newContext({ viewport: { width: 1920, height: 1080 } });
     const page = await ctx.newPage();
@@ -77,7 +112,7 @@ try {
     page.on('pageerror', (e) => erreurs.push(String(e)));
     await page.addInitScript(compteur, !!process.env.WEBGL);
     const t0 = Date.now();
-    await page.goto(`http://localhost:${port}/${q}`);
+    await page.goto(url + q);
     await page.waitForFunction(() => window.__waferscape?.pret, null, { timeout: 180000 });
     const charge = Date.now() - t0;
     await page.waitForTimeout(1500);
@@ -119,8 +154,11 @@ try {
     await ctx.close();
   }
 } finally {
-  await navigateur.close();
-  serveur.kill();
+  try {
+    await navigateur?.close();
+  } finally {
+    if (serveur.exitCode === null && serveur.signalCode === null) serveur.kill();
+  }
 }
 fs.writeFileSync(path.join(sortie, `mesures-g${graine}.json`), JSON.stringify(resultats, null, 2));
 console.log(JSON.stringify(resultats, (k, v) => (k === 'modeles' ? v.length + ' : ' + v.join(',') : v), 2));
