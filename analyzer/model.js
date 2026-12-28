@@ -372,12 +372,13 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   // 4. Éléments et liens.
   recs.forEach((r, i) => { r.n = i; });
   gardees.forEach((t, i) => { t.n = recs.length + i; });
+  // Les liens résolvent les montages de routeurs avant la lecture des adresses et des compteurs.
+  const { liens } = construireLiens({ racine, recs, tables: gardees, aliasTs: aliasTypescript(racine), verbatim: importsVerbatim(racine), paquets: lirePaquets(racine, recs.map((r) => r.chemin)), initsPy: fichiers.map((f) => f.chemin).filter((c) => /(^|\/)__init__\.py$/.test(c)) });
   const arrondi = (x) => Math.round(x * 100) / 100;
   const nomDe = (c) => c.slice(c.lastIndexOf('/') + 1);
   const avecAdresses = (el, r) => { const routes = adresses(r); if (routes) el.routes = routes; return el; };
   const elements = recs.map((r) => avecAdresses({ id: 'e' + r.n, name: nomDe(r.chemin), path: r.chemin, layer: r.layer, module: r.module, kind: r.kind, ...(r.role && { role: r.role }), lines: r.e.lignes || 0, complexity: arrondi(complexite(r)), features: traits(r) }, r));
   for (const t of gardees) elements.push({ id: 'e' + t.n, name: t.nom, path: t.fichier, layer: 'database', module: t.module, kind: 'table', lines: t.colonnes, complexity: Math.max(0.05, arrondi(Math.min(1, t.colonnes / 32))), features: { columns: t.colonnes, foreignKeys: new Set(t.fks.map((p) => p.join('>'))).size, rows: 0 } });
-  const { liens } = construireLiens({ racine, recs, tables: gardees, aliasTs: aliasTypescript(racine), verbatim: importsVerbatim(racine), paquets: lirePaquets(racine, recs.map((r) => r.chemin)), initsPy: fichiers.map((f) => f.chemin).filter((c) => /(^|\/)__init__\.py$/.test(c)) });
 
   // 5. Ce que la ville ne montre pas.
   const comptes = new Map();

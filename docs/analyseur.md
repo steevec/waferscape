@@ -352,6 +352,17 @@ Un appel sortant n’est pas une route : `xhr.open('GET', '/x')`, `client.reques
 un appel dont la réponse est attendue ou gardée. Un fichier de test ne répond à aucune page.
 Un `fetch` écrit en clair peut viser une route courte (`/etat`) ou relative (`./api/model`, lue depuis la racine du site).
 
+Les liens HTTP, la recherche et la fiche utilisent l’adresse complète quand le préfixe du routeur est écrit en clair.
+
+- FastAPI additionne le préfixe de `include_router` et celui de `APIRouter`. Avec `app.include_router(x.router, prefix="/v1")`,
+  `router = APIRouter(prefix="/clients")` et `@router.get("/ping")`, la page appelle `/v1/clients/ping`.
+- Flask utilise le `url_prefix` de `Blueprint`, sauf si `register_blueprint` en indique un autre, qui le remplace.
+- Express reconnaît `app.use('/clients', require('./routes/clients'))` et le même montage avec un nom importé
+  par `import` ou `require`. Les routes `/` et `/:id` deviennent `/clients` et `/clients/:id`.
+
+Les montages directs entre fichiers sont résolus à partir des imports. Deux montages explicites donnent deux adresses.
+Un préfixe calculé ou un import ambigu laisse le chemin local inchangé. Les montages en cascade ne sont pas suivis.
+
 L’emplacement du fichier donne aussi son adresse si ses exports confirment son rôle. La dernière racine
 correspondante est retenue, y compris dans un dépôt qui réunit plusieurs applications.
 

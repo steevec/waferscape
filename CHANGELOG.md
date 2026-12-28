@@ -4,6 +4,7 @@
 
 ### Analysis
 
+- HTTP links, search and file details now use literal FastAPI, Flask and Express router prefixes, including multiple mounts of the same router.
 - Pages now link to Next.js App Router, Pages API and SvelteKit `+server` endpoints inferred from file paths and exports. For example, `fetch('/api/users')` leads to `app/api/users/route.ts`.
 - C# is read: classes, tests, routes, data and screens are placed, and files are linked by the types they use. A type that could come from two files draws no link. The pieces of a `partial` class are linked to the file named after it (`Card.Render.cs` to `Card.cs`).
 - Razor screens are read with C# (`.razor`, `.cshtml`): pages and components are placed, and linked to the types, components, partial views, layouts, scripts and stylesheets they use. `_Imports.razor` and `_ViewImports.cshtml` apply to their folder.

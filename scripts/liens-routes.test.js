@@ -93,6 +93,103 @@ function analyserRoutes(fichiers) {
   } finally { fs.rmSync(racine, { recursive: true, force: true }); }
 }
 
+test('chaque routeur Python garde son préfixe, même en présence de chaînes et d’appels imbriqués', () => {
+  const e = extraire('py', `
+api = APIRouter(
+    tags=[tag(prefix='/faux')], # prefix='/commentaire'
+    prefix="/api/ca",
+)
+bp = Blueprint("bp", __name__, url_prefix="/boutique")
+@api.get("/ping")
+@bp.route("/ping")
+@app.get("/ping")
+def ping(): pass
+`);
+  assert.deepEqual(e.chemins, ['/api/ca/ping', '/boutique/ping', '/ping']);
+});
+
+test('FastAPI cumule les préfixes et Flask remplace celui du Blueprint sur le seul objet importé', () => {
+  const { liens, elements } = analyserRoutes({
+    'public/a.html': "<script>fetch('/v1/ca/ping')</script>",
+    'public/b.html': "<script>fetch('/boutique/ping')</script>",
+    'public/c.html': "<script>fetch('/ping'); fetch('/ancien/ping')</script>",
+    'server/main.py': `from . import ca as service
+from .vues import bp as boutique
+app.include_router(service.router, prefix='/v1')
+app.include_router(service.router, prefix='/v2')
+app.register_blueprint(boutique, url_prefix='/boutique')`,
+    'server/ca.py': "router = APIRouter(prefix='/ca')\n@router.get('/ping')\ndef ping(): pass",
+    'server/axa.py': "router = APIRouter(prefix='/axa')\n@router.get('/ping')\ndef ping(): pass",
+    'server/vues.py': `bp = Blueprint('bp', __name__, url_prefix='/ancien')
+autre = Blueprint('autre', __name__, url_prefix='/ailleurs')
+@bp.route('/ping')
+@autre.route('/ping')
+def ping(): pass`,
+  });
+  const routesDe = (nom) => elements.find((e) => e.path === nom).routes;
+  assert.deepEqual(routesDe('server/ca.py'), ['/v1/ca/ping', '/v2/ca/ping']);
+  assert.deepEqual(routesDe('server/axa.py'), ['/axa/ping']);
+  assert.deepEqual(routesDe('server/vues.py'), ['/boutique/ping', '/ailleurs/ping']);
+  assert.deepEqual(liens, ['public/a.html server/ca.py', 'public/b.html server/vues.py']);
+});
+
+test('Express monte la racine et les paramètres par require direct, variable et import', () => {
+  const { liens, elements } = analyserRoutes({
+    'public/a.html': "<script>fetch('/api/users')</script>",
+    'public/b.html': "<script>fetch('/api/users/3/orders')</script>",
+    'public/c.html': "<script>fetch('/v2/3/orders')</script>",
+    'public/d.html': "<script>fetch('/v3')</script>",
+    'server/main.js': `import clients from './routes/users';
+const autres = require('./routes/users');
+app.use('/api/users', require('./routes/users'));
+app.use('/v2/', autres);
+app.use('/v3', clients);`,
+    'server/routes/users.js': "router.get('/', f); router.get('/:id/orders', f); app.get('/etat', f); module.exports = router;",
+    'server/app.test.js': "app.use('/faux', require('./routes/users'));",
+  });
+  const cible = elements.find((e) => e.path === 'server/routes/users.js');
+  assert.deepEqual(cible.routes.sort(), ['/api/users', '/api/users/:id/orders', '/etat', '/v2', '/v2/:id/orders', '/v3', '/v3/:id/orders']);
+  assert.equal(cible.features.routes, 7);
+  assert.deepEqual(liens, [...'abcd'].map((lettre) => 'public/' + lettre + '.html server/routes/users.js'));
+});
+
+test('un préfixe calculé ou un import ambigu ne remplace pas les chemins locaux', () => {
+  const { elements } = analyserRoutes({
+    'main.py': `import a as vues
+import b as vues
+app.include_router(vues.router, prefix='/ambigu')
+import a
+app.include_router(a.router, prefix='/base' + version)`,
+    'a.py': "router = APIRouter(prefix='/local')\n@router.get('/ping')\ndef ping(): pass",
+    'b.py': "router = APIRouter(prefix=variable)\n@router.get('/ping')\ndef ping(): pass",
+    'server/main.py': "import a\napp.include_router(a.router, prefix='/ambigu')",
+    'server/a.py': "router = APIRouter()\n@router.get('/etat')\ndef etat(): pass",
+    'server/main.js': "const r = require('./r'); app.use(base, r); app.use('/x', inconnu); // app.use('/faux', r)",
+    'server/r.js': "router.get('/ping', f);",
+  });
+  const routesDe = (nom) => elements.find((e) => e.path === nom).routes;
+  assert.deepEqual(routesDe('a.py'), ['/local/ping']);
+  assert.deepEqual(routesDe('b.py'), ['/ping']);
+  assert.deepEqual(routesDe('server/a.py'), ['/etat']);
+  assert.deepEqual(routesDe('server/r.js'), ['/ping']);
+});
+
+test('un changement de montage actualise les adresses du routeur repris du cache', () => {
+  const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'waferscape-montage-'));
+  try {
+    fs.writeFileSync(path.join(racine, 'routes.py'), "router = APIRouter(prefix='/clients')\n@router.get('/ping')\ndef ping(): pass");
+    const monter = (prefixe) => {
+      fs.writeFileSync(path.join(racine, 'main.py'), `from routes import router as clients
+app.include_router(clients, prefix='${prefixe}')`);
+      const modele = analyser(racine);
+      assert.deepEqual(modele.elements.find((e) => e.path === 'routes.py').routes, [prefixe + '/clients/ping']);
+      return modele.analysis.cache;
+    };
+    monter('/v1');
+    assert.equal(monter('/version2').reused, 1);
+  } finally { fs.rmSync(racine, { recursive: true, force: true }); }
+});
+
 test('la page est reliée au fichier de routes, pas au client ni au test', () => {
   const { liens } = analyserRoutes({
     'public/page.html': "<script>fetch('/archives'); fetch('./api/etat'); fetch('/conversation/' + id);</script>\n",

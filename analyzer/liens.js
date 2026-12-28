@@ -16,6 +16,7 @@
 // `backKind` dit la nature du retour quand elle n'est pas `kind` : a inclut b, qui importe une classe de a.
 
 import { CONFIG_JS } from './classer.js';
+import { appliquerMontages } from './routeurs.js';
 import { ciblesDePaquet } from './paquets.js';
 import { LANGAGES } from './langages/index.js';
 import { NATURES } from '../viewer/plafond.js';
@@ -216,18 +217,24 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
 
   // « package.module » depuis la racine puis chaque dossier ancêtre, enfin les racines sources ;
   // « .module:nom » depuis le dossier du fichier.
-  const resoudrePy = (spec, dossier) => {
+  const resoudrePy = (spec, dossier, unique = false) => {
     const [nom, noms] = spec.split(':'), parts = dossier.split('/').filter(Boolean), relatif = nom.startsWith('.');
     const niveaux = relatif ? nom.match(/^\.+/)[0].length - 1 : 0;
     if (niveaux > parts.length) return [];
     const base = (relatif ? nom.replace(/^\.+/, '') : nom).replace(/\./g, '/');
+    // Pour un montage, ne pas renommer les routes si deux modules conviennent.
+    const candidats = new Map();
     for (let i = 0; i <= (relatif ? 0 : parts.length); i++) {
       const c = [...parts.slice(0, parts.length - niveaux - i), base].filter(Boolean).join('/');
       const t = modulePy(c, noms);
-      if (t.length) return t;
+      if (t.length && !unique) return t;
+      for (const paire of t) candidats.set(paire[0], paire);
     }
     const source = relatif ? undefined : racinePy(base.split('/')[0], dossier);
-    return source ? modulePy(source + base, noms) : [];
+    const t = source ? modulePy(source + base, noms) : [];
+    if (!unique) return t;
+    for (const paire of t) candidats.set(paire[0], paire);
+    return candidats.size === 1 ? [...candidats.values()] : [];
   };
 
   // include : [littéral, niveaux au-dessus du dossier du fichier, depuis la racine du projet].
@@ -279,6 +286,7 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
   const coucheDe = (r) => r.role?.layer ?? r.layer;
   // Routes déclarées par les fichiers serveur et données, indexées par leur premier tronçon. Un test qui monte un faux
   // serveur ne répond à aucune page.
+  appliquerMontages(recs, dossierDe, resoudrePy, resoudreJs);
   const indexRoutes = new Map();
   const sansPrefixe = [];
   for (const r of recs) {

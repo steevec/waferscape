@@ -25,6 +25,7 @@ import {
   Masque, finChaine, profondeurs, apparier, fermetures, parentheses, entetes, dansPlages, compter, compterLignes, pleins, sqlDesChaines,
 } from './texte.js';
 import { releverDesignesPython } from './chemins-python.js';
+import { joindreRoute, lierNom, montagesExpress, routeursPython } from './routeurs.js';
 import { LANGAGES } from './langages/index.js';
 
 // Extension -> langue. Tout autre fichier n'est pas ouvert.
@@ -971,16 +972,30 @@ function extraireJs(texte, signaler, chemin = '') {
   if (designes.size) e.designes = [...designes];
   const depuisRacine = releverDepuisRacine(code, m, a.positions, parentheseFermante, new Set(e.imports));
   if (depuisRacine.size) e.depuisRacine = [...depuisRacine];
-  const chemins = new Set();
+  montagesExpress(code, m, e);
+  const chemins = new Set(), groupes = new Map(), autres = new Set();
   for (const r of code.matchAll(ROUTES_JS)) {
     const fin = r.index + r[0].length;
     if (r[4] && (SORTANT_AVANT.test(code.slice(Math.max(0, r.index - 200), r.index)) || SORTANT_APRES.test(code.slice(fin, fin + 200)))) continue;
+    if (m[r.index] !== code[r.index]) continue;
     chemins.add(r[2] ?? r[4]);
+    if (r[2] && !r[0].startsWith('@')) {
+      const nom = r[0].split('.', 1)[0];
+      if (!groupes.has(nom)) groupes.set(nom, { nom, chemins: [] });
+      groupes.get(nom).chemins.push(r[2]);
+    } else autres.add(r[2] ?? r[4]);
   }
-  for (const r of code.matchAll(ROUTES_DECORATEUR)) chemins.add(r[2]);
-  releverRoutesVerbe(code, m, prof, fermeture, chemins);
+  for (const r of code.matchAll(ROUTES_DECORATEUR)) autres.add(r[2]);
+  releverRoutesVerbe(code, m, prof, fermeture, autres);
   const route = routeDuFichier(chemin, m, prof, fermeture);
-  if (route) { e.routeFichier = route; chemins.add(route.adresse); }
+  if (route) { e.routeFichier = route; autres.add(route.adresse); }
+  for (const chemin of autres) chemins.add(chemin);
+  if (groupes.size) {
+    e.routeurs = [...groupes.values()];
+    if (autres.size) e.horsRouteurs = [...autres];
+    const exp = /\b(?:module\.exports\s*=|export\s+default\b)\s*([\w$]+)[ \t]*(?=;|$)/m.exec(m);
+    if (exp) e.exportRouteur = exp[1];
+  }
   const demandes = new Set();
   // Dans le texte brut : `code` vide les gabarits (« fetch(`/notes?x=${y}`) »).
   for (const r of texte.matchAll(ADRESSE_FETCH)) {
@@ -1155,12 +1170,23 @@ function extrairePython(texte, chemin, signaler) {
   const m = a.m, code = b.m;
   const e = { lang: 'py', lignes: compterLignes(texte) };
   // « paquet » pour import, « depuis:noms » pour from (les points d'un import relatif sont conservés).
-  const imports = new Set(), releves = [];
+  const imports = new Set(), releves = [], noms = new Map();
   const relever = (spec, position) => { imports.add(spec); releves.push([position, spec]); };
   // Cherchés dans m (littéraux masqués) : un « >>> from x import y » de docstring n'est pas un import.
   // « import a, b as c » relève a et b ; « _ » fait partie des noms (async_checks, module_loading).
-  for (const r of m.matchAll(/^[ \t]*import\s+([\p{L}\p{N}_.]+(?:\s+as\s+[\p{L}\p{N}_]+)?(?:[ \t]*,[ \t]*[\p{L}\p{N}_.]+(?:\s+as\s+[\p{L}\p{N}_]+)?)*)/gmu)) for (const n of r[1].split(',')) relever(n.trim().split(/\s+as\s+/)[0], r.index);
-  for (const r of m.matchAll(/^[ \t]*from\s+([\p{L}\p{N}_.]*)\s+import\s+(\([^()]*\)|[^\n(#]+)/gmu)) relever(r[1] + ':' + r[2].replace(/[()]/g, '').split(',').map((n) => n.trim().split(/\s+as\s+/)[0]).join(','), r.index);
+  for (const r of m.matchAll(/^[ \t]*import\s+([\p{L}\p{N}_.]+(?:\s+as\s+[\p{L}\p{N}_]+)?(?:[ \t]*,[ \t]*[\p{L}\p{N}_.]+(?:\s+as\s+[\p{L}\p{N}_]+)?)*)/gmu)) for (const n of r[1].split(',')) {
+    const [spec, alias] = n.trim().split(/\s+as\s+/);
+    relever(spec, r.index);
+    lierNom(noms, alias || spec, spec);
+  }
+  for (const r of m.matchAll(/^[ \t]*from\s+([\p{L}\p{N}_.]*)\s+import\s+(\([^()]*\)|[^\n(#]+)/gmu)) {
+    const membres = r[2].replace(/[()]/g, '').split(',').map((n) => {
+      const [membre, alias] = n.trim().split(/\s+as\s+/);
+      if (membre) lierNom(noms, alias || membre, r[1] + ':' + membre, membre);
+      return membre;
+    });
+    relever(r[1] + ':' + membres.join(','), r.index);
+  }
   const tardifs = differesPython(m, releves.map(([position]) => position).sort((x, y) => x - y));
   const statiques = new Set(releves.filter(([position]) => !tardifs.has(position)).map(([, spec]) => spec));
   let classes = 0, methodes = 0, fonctions = 0, cas = 0;
@@ -1192,11 +1218,25 @@ function extrairePython(texte, chemin, signaler) {
       pile.push({ indentation, dansClasse, tests: false });
     }
   }
-  const chemins = new Set();
+  const locaux = routeursPython(code, m, noms, e), groupes = new Map(), chemins = new Set(), autres = new Set();
   // L'appel lui-même doit être hors littéral (m garde les positions) : « rf.get('/x/') » d'une docstring n'est pas une route.
-  for (const r of code.matchAll(/(?<!\b(?:requests|httpx|aiohttp|client|api|session)\.)\b(route|get|post|put|patch|delete|add_url_rule)\s*\(\s*(['"])(\/[^'"]*)\2/g)) if (m.startsWith(r[1], r.index)) chemins.add(r[3]);
+  for (const r of code.matchAll(/\b(?:(\w+)\.)?(route|get|post|put|patch|delete|add_url_rule)\s*\(\s*(['"])(\/[^'"]*)\3/g)) {
+    if (m[r.index] !== code[r.index]) continue;
+    const nom = r[1], local = locaux.get(nom);
+    if (!local && /^(?:requests|httpx|aiohttp|client|api|session)$/.test(nom)) continue;
+    if (local) {
+      if (!groupes.has(nom)) groupes.set(nom, { nom, ...local, chemins: [] });
+      groupes.get(nom).chemins.push(r[4]);
+    } else autres.add(r[4]);
+    chemins.add(joindreRoute(local?.prefixe, r[4]));
+  }
   // Django : les chemins de urlpatterns ne commencent pas par une barre oblique.
-  if (/\burlpatterns\b/.test(code)) for (const r of code.matchAll(/\bpath\s*\(\s*r?(['"])([^'"]*)\1/g)) if (r[2]) chemins.add('/' + r[2].replace(/^\/+|\/+$/g, ''));
+  if (/\burlpatterns\b/.test(code)) for (const r of code.matchAll(/\bpath\s*\(\s*r?(['"])([^'"]*)\1/g)) if (r[2]) autres.add('/' + r[2].replace(/^\/+|\/+$/g, ''));
+  for (const chemin of autres) chemins.add(chemin);
+  if (groupes.size) {
+    e.routeurs = [...groupes.values()];
+    if (autres.size) e.horsRouteurs = [...autres];
+  }
   e.classes = classes; e.methodes = methodes; e.fonctions = fonctions;
   if (imports.size) e.imports = [...imports];
   if (imports.size > statiques.size) e.differes = [...imports].filter((spec) => !statiques.has(spec));
