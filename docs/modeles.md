@@ -90,24 +90,28 @@ radiateur de `class.glb` (78 763 triangles, la pièce la plus lourde). L’entr�
 du projet (le cœur du wafer) n’a pas de pièce : c’est un disque dont la taille
 suit le projet, il reste procédural.
 
-Six profils peuvent recevoir une seconde pièce, nommée `<nom>_b` et rangée de la même
-façon : un bâtiment sur deux la prend, tiré de son identifiant. Tant qu’elle manque,
-la première pièce sert à tous.
+Six profils acceptent une seconde pièce, nommée `<nom>_b` et rangée comme la première.
+Parmi les bâtiments qui gardent une pièce 3D, un tirage stable par identifiant choisit
+la seconde une fois sur deux. Si elle manque ou ne se charge pas, la visionneuse essaie
+la première du profil, puis celle du genre, puis construit le bâtiment procédural.
 
-| Seconde pièce | Élément représenté | Forme demandée |
-|---|---|---|
-| `functions_light_b` | Fichier de une à neuf fonctions | module rond à couronne crantée |
-| `functions_script_b` | Fichier sans fonction | barrette à trois gradins |
-| `functions_many_b` | Fichier de dix fonctions ou plus | bloc à deux turbines |
-| `page_light_b` | Page de moins de dix accès au DOM | plaque octogonale à lentille |
-| `page_dom_b` | Page de dix accès au DOM ou plus | cadre à quatre écrans |
-| `class_plain_b` | Classe simple | coffret facetté à poignée |
+| Seconde pièce | Élément représenté | Forme testée | Triangles |
+|---|---|---|---:|
+| `functions_light_b` | Fichier de une à neuf fonctions | Couronne crantée | 17 806 |
+| `functions_script_b` | Fichier sans fonction | Barrette à gradins et repères cyan | 11 252 |
+| `functions_many_b` | Groupe totalisant au moins dix fonctions | Bloc à deux turbines | 24 934 |
+| `page_light_b` | Page de moins de dix accès au DOM | Plaque octogonale à lentille | 14 670 |
+| `page_dom_b` | Page de dix accès au DOM ou plus | Cadre à quatre écrans | 23 022 |
+| `class_plain_b` | Classe simple | Coffret à poignée (écarté) | 24 958 |
 
-Ces profils sont ceux dont la pièce se voit le plus souvent, comptés le 23/12/2026 sur
-la démo et six projets réels. Les bâtiments qui prennent une silhouette ne comptent pas :
-une table à deux clés étrangères ou plus montre toujours ses disques orbitaux, jamais
-sa pièce. De même, un fichier de dix fonctions ou plus ne montre la sienne que dans
-un gros projet, où un bâtiment regroupe plusieurs fichiers.
+L’essai local du 28/12/2026 conserve cinq pièces. Le coffret évoquait une mallette
+de transport. Le profil `class_plain_b` reste disponible pour un autre modèle.
+
+Le bloc à deux turbines a été réduit de 25 187 à 24 934 triangles pour respecter
+le plafond de 25 000 par pièce. Pour le voir, ouvre un projet de plus de 400 éléments.
+Le groupe doit totaliser au moins dix fonctions avec une moyenne inférieure à dix
+par fichier. À partir de dix en moyenne, le radiateur à ailettes est prioritaire,
+comme pour un fichier isolé de dix fonctions ou plus.
 
 Sur le bord de chaque secteur, une barre bleue représente un lien entrant
 et une barre ambre un lien sortant entre modules, jusqu’à huit par sens.
