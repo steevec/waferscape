@@ -4,6 +4,7 @@
 
 ### Analysis
 
+- The analyzer now reads UTF-16 LE and BE files with a byte order mark, including Windows PowerShell scripts and SQL schemas.
 - PHP and HTML forms and JavaScript requests such as `fetch('save.php')` now link to PHP files relative to the page, including calls in scripts loaded by that page. Ambiguous targets are skipped.
 - HTTP links, search and file details now use literal FastAPI, Flask and Express router prefixes, including multiple mounts of the same router.
 - Pages now link to Next.js App Router, Pages API and SvelteKit `+server` endpoints inferred from file paths and exports. For example, `fetch('/api/users')` leads to `app/api/users/route.ts`.

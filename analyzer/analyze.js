@@ -94,6 +94,14 @@ export function empreinte(dossier) {
   return empreinteDe(releve, modifiesDe(releve));
 }
 
+// Sans marque d'ordre des octets, conserver les octets nuls pour qu'extraire() repère les binaires.
+function lireSource(chemin) {
+  const octets = fs.readFileSync(chemin);
+  if (octets[0] === 0xff && octets[1] === 0xfe) return new TextDecoder('utf-16le').decode(octets);
+  if (octets[0] === 0xfe && octets[1] === 0xff) return new TextDecoder('utf-16be').decode(octets);
+  return octets.toString('utf8');
+}
+
 // Analyse `dossier` (avec son .waferscape.json). Lève ErreurDossier ou ErreurConfig (config.js).
 // Options : cache (vrai) — relit et met à jour .waferscape-cache/extraits.json. Un chemin de dossier y range
 // le cache à la place : rien n'est alors écrit dans le projet analysé.
@@ -109,7 +117,7 @@ export function analyser(dossier, { cache = true } = {}) {
     const a = ancien[f.chemin];
     if (a && a.taille === f.taille && a.mtime === f.mtimeMs && a.e) { extraits.set(f.chemin, a.e); frais[f.chemin] = a; reutilises++; continue; }
     let texte;
-    try { texte = fs.readFileSync(path.join(racine, f.chemin), 'utf8'); } catch { illisibles++; continue; }
+    try { texte = lireSource(path.join(racine, f.chemin)); } catch { illisibles++; continue; }
     lus++;
     const e = extraire(f.langue, texte, f.chemin);
     // Un fichier vide ou binaire n'a pas de relevé : il n'entre pas dans la ville et reste hors du cache.

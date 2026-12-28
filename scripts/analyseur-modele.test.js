@@ -184,6 +184,31 @@ test('Laravel : chaque relation polymorphe ajoute deux colonnes sans clé étran
   }
 });
 
+test('UTF-16 marqué LE et BE : mêmes fichiers, tables et liens qu’en UTF-8', (t) => {
+  const sources = {
+    'schema.sql': BOUTIQUE['db/schema.sql'],
+    'outil.ps1': 'function Lire-Produits {\n  Write-Output "Café"\n}\n',
+  };
+  const reference = analyser(projet(t, sources), { cache: false });
+  assert.ok(element(reference, 'outil.ps1'));
+  assert.ok(table(reference, 'produits') && table(reference, 'commandes'));
+  for (const ordre of ['LE', 'BE']) {
+    const fichiers = {
+      'binaire.sql': Buffer.from([1, 0, 2, 3]),
+      'sans-marque.ps1': Buffer.from(sources['outil.ps1'], 'utf16le'),
+    };
+    for (const [nom, texte] of Object.entries(sources)) {
+      const octets = Buffer.from('\uFEFF' + texte, 'utf16le');
+      fichiers[nom] = ordre === 'LE' ? octets : octets.swap16();
+    }
+    const racine = projet(t, fichiers);
+    const modele = analyser(racine);
+    assert.deepEqual(modele.elements, reference.elements, ordre);
+    assert.deepEqual(modele.links, reference.links, ordre);
+    assert.deepEqual(analyser(racine).analysis.cache, { reused: 2, read: 2 });
+  }
+});
+
 test('Django : modèles concrets, relations entre applications et db_table après relecture du cache', (t) => {
   const racine = projet(t, {
     'app/models.py': `class Base(models.Model):
