@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (unreleased)
+
+### City
+
+- Many more building shapes, drawn from motherboard parts: processors with gold pins, heatsinks, aluminium capacitors, blue memory banks; dedicated architectures for six code structures.
+- Nine more shapes are available in the npm package, including twin chips for classes, heat pipes for functions and probes for tests. The ten new optional GLB models are local only.
+- A stepped core with lit windows, four white bridges and a glass crystal; lighter ramparts and roads, a restrained blue and amber palette.
+- Denser districts, more relief in the overview, closed rings on small projects, and more readable large projects.
+- Shop tables in the demo have distinct names across modules and count foreign keys from outgoing links.
 
 ### Analysis
 
@@ -25,6 +33,11 @@
 - A Python file is linked to the file it names by its path: `os.path.join(HERE, "x.sh")`, `Path(__file__).parent / "x.html"`, `.with_name("x.py")`, or an absolute path inside the project. A test that runs its script this way is no longer left as “no detected link”.
 - A JS/TS or PHP file with more functions than classes and methods combined is now drawn as “Functions”, as in Python: one small error class no longer turns it into a “Class”.
 - A `<script>` commented out in a `.vue` or `.svelte` file is no longer read as live code.
+- SQL: reads writes that follow `WITH` and the sources of `UPDATE … FROM`, and no longer draws `WITH` aliases as tables.
+- Django foreign keys are resolved when `to` comes after `on_delete`; Laravel polymorphic relations count both columns.
+- HTML and PHP links come only from real attributes and declared stylesheets.
+- Parameterised JS/TS tests are told apart from examples in strings.
+- Modules whose names differ only by case are merged.
 
 ### Viewer
 
@@ -48,17 +61,7 @@
 - Import links are blue instead of turquoise, no longer mistaken for tests, and they dim when they make up most of a project: the busiest ones and the ones you isolate stay bright.
 - Only lights glow: pale roofs in full sun keep their details up close instead of burning out to white.
 - The city is built about twice as fast on large projects, with the same image.
-
-## 0.2.0 (2026-12-23)
-
-### City
-
-- Many more building shapes, drawn from motherboard parts: processors with gold pins, heatsinks, aluminium capacitors, blue memory banks; dedicated architectures for six code structures.
-- A stepped core with lit windows, four white bridges and a glass crystal; lighter ramparts and roads, a restrained blue and amber palette.
-- Denser districts, more relief in the overview, closed rings on small projects, and more readable large projects.
-
-### Viewer
-
+- Resizing the window adjusts the automatic legend and framing. On narrow screens the title stays inside its frame and the card lines up with search.
 - The selected building keeps its materials and details: an amber frame on the ground marks it.
 - Up close, the nearest buildings show their name, without overlap and without getting in the way of clicks.
 - Click a kind in the legend, a module name, or "Isolate its links" in a card to keep only that part lit.
@@ -66,14 +69,6 @@
 - Touch controls and a layout for small screens.
 - Links are capped after grouping, and each card lists all of them.
 - Every grouped building has a distinct name.
-
-### Analyzer
-
-- SQL: reads writes that follow `WITH` and the sources of `UPDATE … FROM`, and no longer draws `WITH` aliases as tables.
-- Django foreign keys are resolved when `to` comes after `on_delete`; Laravel polymorphic relations count both columns.
-- HTML and PHP links come only from real attributes and declared stylesheets.
-- Parameterised JS/TS tests are told apart from examples in strings.
-- Modules whose names differ only by case are merged.
 
 ### Command line
 
