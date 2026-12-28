@@ -153,11 +153,14 @@ function mere(entete) {
   return /\sextends\s+(?:[\w$]+\s*\.\s*)?([\w$]+)/.exec(plat)?.[1];
 }
 
-function extraire(t, chemin = '') {
+function extraire(t, chemin = '', signaler) {
   const { m, chaines } = masquer(t), { imports, morceaux, de, http } = directives(m, chaines);
   const e = { lang: 'dart', lignes: compterLignes(t), classes: 0 };
   const bases = new Set(), types = [], corps = [];
-  for (const r of m.matchAll(TYPE)) if (!/^extension\s+(?!type\b)/.test(r[0])) { e.classes++; types.push(r[1]); }
+  for (const r of m.matchAll(TYPE)) if (!/^extension\s+(?!type\b)/.test(r[0])) {
+    e.classes++; types.push(r[1]);
+    signaler?.(r[1], r.index, 'type');
+  }
   const accolades = apparier(m, 123, 125);
   for (const [, entete, , o] of entetes(m, TYPE)) {
     corps.push([o, accolades[o] < 0 ? m.length : accolades[o]]);
@@ -174,7 +177,11 @@ function extraire(t, chemin = '') {
     const f = paires[r.index + r[0].length - 1];
     if (f < 0) continue;
     CORPS.lastIndex = f + 1;
-    if (CORPS.test(m)) { if (p) methodes++; else fonctions++; }
+    if (CORPS.test(m)) {
+      // Le motif ASCII peut ne reconnaître que la fin d'un identifiant accentué.
+      if (signaler && !/[\p{L}\p{M}]/u.test(m[r.index - 1] ?? '')) signaler(r[1], r.index, p ? 'methode' : 'fonction');
+      if (p) methodes++; else fonctions++;
+    }
   }
   if (e.classes) e.methodes = methodes; else e.fonctions = fonctions + methodes;   // sans classe : les membres d'une extension
   if (types.length) e.types = types;

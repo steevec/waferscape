@@ -48,7 +48,7 @@ const NON_LUS = new Map(Object.entries({
 
 // Dépendances tierces, sorties d'outils, réglages d'éditeur : jamais parcourus.
 const TIERS = new Set(['.git', '.hg', '.svn', 'node_modules', 'vendor', 'bower_components', 'third_party', 'third-party', 'thirdparty', '__pypackages__', '.venv', 'venv', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.svelte', '.angular', '.output', '.vercel', '.netlify', '.cache', '.parcel-cache', '.turbo', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.tox', '__pycache__', '.idea', '.vscode', '.waferscape-cache']);
-const OCTETS_MAX = 2 * 1024 * 1024;
+export const OCTETS_MAX = 2 * 1024 * 1024;
 const FICHIERS_MAX = 50000;
 // Lus par l'analyse sans être dessinés : noms de paquets, alias d'importation, projets .NET.
 const REGLAGES = /^(?:package\.json|composer\.json|[jt]sconfig.*\.json|pubspec\.yaml|pyproject\.toml|.+\.csproj)$/i;
@@ -486,7 +486,7 @@ const SOEURS = { li: ['li'], option: ['option'], p: ['p'], dt: ['dt', 'dd'], dd:
 
 // Balises HTML : nombre, profondeur d'imbrication la plus grande, scripts et
 // feuilles liés, pages sœurs liées, formulaires, adresses de navigation et d'envoi.
-function releverHtml(h) {
+function releverHtml(h, debuts) {
   let balises = 0, profondeur = 0, formulaires = 0, pages = 0;
   const pile = [], ouverts = new Map(), scripts = [], styles = [], liens = new Set();
   const depiler = () => { const n = pile.pop(); ouverts.set(n, ouverts.get(n) - 1); return n; };
@@ -519,7 +519,10 @@ function releverHtml(h) {
       if (nom === 'script' && src === undefined) {
         const type = (attrs.type || '').trim().toLowerCase();
         // Les blocs de données (importmap, JSON…) ne sont pas du code exécuté par la page.
-        if (!type || type === 'module' || /^(?:text|application)\/(?:java|ecma)script(?:;|$)/.test(type)) enLigne.push(h.slice(fin, f.index));
+        if (!type || type === 'module' || /^(?:text|application)\/(?:java|ecma)script(?:;|$)/.test(type)) {
+          enLigne.push(h.slice(fin, f.index));
+          debuts?.push(fin);
+        }
       }
     } else if (nom === 'link') {
       if (href && rel && rel.toLowerCase().split(/[\t\n\f\r ]+/).includes('stylesheet')) styles.push(href);
@@ -541,7 +544,7 @@ function releverHtml(h) {
 
 // ---- Extraction, une fonction par langue -------------------------------------------
 
-function extrairePhp(texte) {
+function extrairePhp(texte, signaler) {
   const html = [];
   const a = masquerPhp(texte, true, html), b = masquerPhp(texte, false, null);
   const m = a.m, code = b.m;
@@ -549,7 +552,8 @@ function extrairePhp(texte) {
   const fermeture = fermetures(m), parentheseFermante = parentheses(m);
   // Types nommés (classe, interface, trait, enum). « new class » (classe anonyme) et « ::class » n'en sont pas.
   const types = [], utilise = new Set();
-  for (const [, entete, nom, o] of entetes(m, /(?<![\w$\\>])(?:(?:abstract|final|readonly)\s+){0,3}(?:class|interface|trait|enum)\s+([\p{L}_][\p{L}\p{N}_]*)/gu)) {
+  for (const [pos, entete, nom, o] of entetes(m, /(?<![\w$\\>])(?:(?:abstract|final|readonly)\s+){0,3}(?:class|interface|trait|enum)\s+([\p{L}_][\p{L}\p{N}_]*)/gu)) {
+    signaler?.(nom, pos, 'type');
     types.push([nom, o, fermeture(o)]);
     for (const x of entete.matchAll(/\b(?:extends|implements)\s+((?:\\?[\p{L}_][\p{L}\p{N}_]*\s*,\s*)*\\?[\p{L}_][\p{L}\p{N}_]*)/gu)) for (const n of x[1].split(',')) utilise.add(n.trim());
   }
@@ -566,7 +570,9 @@ function extrairePhp(texte) {
   for (const c of candidats) {
     while (ouvertes.length && ouvertes[ouvertes.length - 1] < c.pos) ouvertes.pop();
     if (ouvertes.length) continue;
-    if (dansType(c.pos)) methodes++;
+    const methode = dansType(c.pos);
+    signaler?.(c.nom, c.pos, methode ? 'methode' : 'fonction');
+    if (methode) methodes++;
     else { fonctions++; declares.push(c.nom.toLowerCase()); }
     if (c.fin >= 0) ouvertes.push(c.fin);
   }
@@ -856,7 +862,7 @@ function releverDepuisRacine(code, m, positions, parentheseFermante, imports) {
   return trouves;
 }
 
-function extraireJs(texte) {
+function extraireJs(texte, signaler) {
   const a = masquerJs(texte, true), b = masquerJs(texte, false);
   const m = a.m, code = b.m;
   const e = { lang: 'js', lignes: compterLignes(texte) };
@@ -864,13 +870,16 @@ function extraireJs(texte) {
   // Classes nommées et leurs méthodes (deux syntaxes : « nom(…) { » et « nom = (…) => »).
   const fermeture = fermetures(m), parentheseFermante = parentheses(m);
   const classes = [];
-  for (const [, , nom, o] of entetes(m, /(?<![\w$.])(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/g)) classes.push([nom, o, fermeture(o)]);
+  for (const [pos, , nom, o] of entetes(m, /(?<![\w$.])(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/g)) {
+    classes.push([nom, o, fermeture(o)]);
+    signaler?.(nom, pos, 'type');
+  }
   // Une méthode est à la profondeur du corps de sa classe. Le fichier n'est lu qu'une fois par motif,
   // jamais classe par classe : deux classes de même profondeur ne se chevauchent pas.
   let methodes = 0;
   for (const motif of [METHODE_JS, PROP_FLECHEE]) {
-    const trouves = new Set();
-    const relever = (q) => trouves.add(q.index + q[0].lastIndexOf(q[1]));
+    const trouves = new Map();
+    const relever = (q) => trouves.set(q.index + q[0].lastIndexOf(q[1]), q[1]);
     // Le corps peut commencer sur la ligne de l'accolade, où « ^ » ne passe pas.
     const enTete = new RegExp(motif.source.slice(1), 'y');
     const garder = (q) => { if (motif !== METHODE_JS || !MOTS_METHODE.has(q[1])) relever(q); };
@@ -878,9 +887,12 @@ function extraireJs(texte) {
     if (classes.length) for (const q of m.matchAll(motif)) garder(q);
     const derniere = new Map();
     let k = 0;
-    for (const pos of [...trouves].sort((x, y) => x - y)) {
+    for (const pos of [...trouves.keys()].sort((x, y) => x - y)) {
       while (k < classes.length && classes[k][1] < pos) { derniere.set(prof[classes[k][1]], classes[k][2]); k++; }
-      if (pos < (derniere.get(prof[pos]) ?? -1)) methodes++;
+      if (pos < (derniere.get(prof[pos]) ?? -1)) {
+        methodes++;
+        signaler?.(trouves.get(pos), pos, 'methode');
+      }
     }
   }
   // Fonctions nommées hors d'une classe et hors du corps d'une autre fonction.
@@ -899,7 +911,11 @@ function extraireJs(texte) {
   for (const c of candidats) {
     while (ouvertes.length && ouvertes[ouvertes.length - 1] < c.pos) ouvertes.pop();
     if (ouvertes.length) continue;
-    if (dansClasse(c.pos)) { if (c.motCle) methodes++; continue; }
+    if (dansClasse(c.pos)) {
+      if (c.motCle) { methodes++; signaler?.(c.nom, c.pos, 'methode'); }
+      continue;
+    }
+    signaler?.(c.nom, c.pos, 'fonction');
     fonctions++;
     if (c.fin >= 0) ouvertes.push(c.fin);
   }
@@ -940,7 +956,7 @@ function extraireJs(texte) {
 // Retire les blocs « <nom …>…</nom> » et, pour « !-- », les commentaires ; `corps` reçoit le contenu des blocs, jamais celui des commentaires.
 // Une forme dont la fermeture manque n'est plus cherchée : rien de ce qui suit ne la fermerait.
 // `balises` reçoit [nom, balise ouvrante], fermée ou non (« <style src="…" /> »).
-function retirerBlocs(t, noms, corps, balises) {
+function retirerBlocs(t, noms, corps, balises, debuts) {
   const restants = new Set(noms), morceaux = [];
   const ouvrants = new RegExp('<(' + noms.map((n) => (n === '!--' ? n : n + '\\b')).join('|') + ')', 'gi');
   let debut = 0, r;
@@ -953,7 +969,7 @@ function retirerBlocs(t, noms, corps, balises) {
     fermant.lastIndex = ouvrant + 1;
     const f = ouvrant < 0 ? null : fermant.exec(t);
     if (!f) { restants.delete(nom); continue; }
-    if (corps && !commentaire) corps.push(t.slice(ouvrant + 1, f.index));
+    if (corps && !commentaire) { corps.push(t.slice(ouvrant + 1, f.index)); debuts?.push(ouvrant + 1); }
     morceaux.push(t.slice(debut, r.index));
     debut = ouvrants.lastIndex = fermant.lastIndex;
   }
@@ -1020,13 +1036,29 @@ function compterEvenementsSvelte(t) {
   return n;
 }
 
+// Les scripts sont analysés ensemble. Ramener chaque position dans son bloc d'origine,
+// même si les types, les méthodes et les fonctions arrivent dans le désordre.
+function scriptsIntegres(scripts, debuts, signaler) {
+  const separateur = '\n;\n', code = scripts.join(separateur);
+  if (!signaler) return extraireJs(code);
+  const noms = [];
+  const e = extraireJs(code, (nom, pos, genre) => noms.push({ nom, pos, genre }));
+  let bloc = 0, debut = 0;
+  for (const { nom, pos, genre } of noms.sort((a, b) => a.pos - b.pos)) {
+    while (pos >= debut + scripts[bloc].length) debut += scripts[bloc++].length + separateur.length;
+    signaler(nom, debuts[bloc] + pos - debut, genre);
+  }
+  return e;
+}
+
 // Composant à fichier unique (.vue, .svelte) : le script est lu comme du JS, le gabarit compte
 // ses liaisons d'événement et ses directives.
-function extraireComposant(texte, langue) {
+function extraireComposant(texte, langue, signaler) {
   const scripts = [];
   // En une passe : un <script> commenté est sauté, un « <!-- » écrit dans un script ne commente rien.
-  const reste = retirerBlocs(texte, ['!--', 'script'], scripts);
-  const e = scripts.length ? extraireJs(scripts.join('\n;\n')) : { lang: 'js' };
+  const debuts = signaler && [];
+  const reste = retirerBlocs(texte, ['!--', 'script'], scripts, null, debuts);
+  const e = scripts.length ? scriptsIntegres(scripts, debuts, signaler) : { lang: 'js' };
   const styles = [];
   const gabarit = retirerBlocs(reste, ['style'], styles);
   const sources = sourcesDeComposant(texte);
@@ -1065,7 +1097,7 @@ function differesPython(m, positions) {
   return trouvees;
 }
 
-function extrairePython(texte, chemin) {
+function extrairePython(texte, chemin, signaler) {
   const a = masquerPython(texte, true), b = masquerPython(texte, false);
   const m = a.m, code = b.m;
   const e = { lang: 'py', lignes: compterLignes(texte) };
@@ -1091,13 +1123,17 @@ function extrairePython(texte, chemin) {
     const parent = pile[pile.length - 1], dansClasse = !!parent && parent.dansClasse;
     if (r[2] === 'class') {
       classes++;
+      signaler?.(r[3], r.index, 'type');
       // Classe de tests (pytest, unittest, Django) : son nom ou une classe mère le dit.
       BASES_PY.lastIndex = r.index + r[0].length;
       const bases = BASES_PY.exec(m);
       pile.push({ indentation, classe: true, dansClasse: true, tests: /^Test|Test(?:s|Case)?$/.test(r[3]) || (!!bases && /Test(?:s|Case)?\b/.test(bases[1])) });
     } else {
       // Une fonction écrite dans une autre (décorateur, fermeture) ne compte pas, comme en JS.
-      if (!parent || parent.classe) { if (dansClasse) methodes++; else fonctions++; }
+      if (!parent || parent.classe) {
+        signaler?.(r[3], r.index, dansClasse ? 'methode' : 'fonction');
+        if (dansClasse) methodes++; else fonctions++;
+      }
       // Hors classe de tests, une méthode « test_connection » reste du code applicatif.
       if (r[3].startsWith('test_') && principal < 0 && (!parent || parent.tests)) cas++;
       pile.push({ indentation, dansClasse, tests: false });
@@ -1122,8 +1158,9 @@ function extrairePython(texte, chemin) {
   return e;
 }
 
-function extraireHtml(texte) {
-  const { enLigne, ...page } = releverHtml(texte);
+function extraireHtml(texte, signaler) {
+  const debuts = signaler && [];
+  const { enLigne, ...page } = releverHtml(texte, debuts);
   const e = { lang: 'html', lignes: compterLignes(texte), ...page };
   const s = e.scripts, t = e.styles, l = e.liens;
   delete e.scripts; delete e.styles; delete e.liens;
@@ -1131,7 +1168,7 @@ function extraireHtml(texte) {
   if (t.length) e.styles = t;
   if (l.length) e.liens = l;
   if (enLigne.join('').trim()) {
-    const x = extraireJs(enLigne.join('\n;\n'));
+    const x = scriptsIntegres(enLigne, debuts, signaler);
     for (const k of ['fonctions', 'dom', 'fetch', 'evenements', 'branchements', 'sql', 'tests']) if (x[k]) e[k] = (e[k] || 0) + x[k];
     for (const k of ['imports', 'differes', 'urls', 'demandes', 'tables', 'fks', 'citations']) if (x[k] && x[k].length) e[k] = x[k];
     if (x.noms) e.noms = x.noms;
@@ -1151,18 +1188,32 @@ function extraireCss(texte) {
 
 // Relève ce que la ville montre d'un texte de code. Rend null si le texte n'est pas lisible
 // (binaire). Les champs absents valent zéro.
-export function extraire(langue, texte, chemin = '') {
+export function extraire(langue, texte, chemin = '', signaler) {
   const t = texte.charCodeAt(0) === 0xfeff ? texte.slice(1) : texte;
   if (!t.trim() || t.slice(0, 8000).includes('\u0000')) return null;
   switch (langue) {
-    case 'php': return extrairePhp(t);
-    case 'js': case 'ts': return extraireJs(t);
-    case 'vue': case 'svelte': return extraireComposant(t, langue);
-    case 'py': return extrairePython(t, chemin);
+    case 'php': return extrairePhp(t, signaler);
+    case 'js': case 'ts': return extraireJs(t, signaler);
+    case 'vue': case 'svelte': return extraireComposant(t, langue, signaler);
+    case 'py': return extrairePython(t, chemin, signaler);
     case 'prisma': return { lang: 'prisma', lignes: compterLignes(t), ...prisma(masquerJs(t, true).m, t) };
-    case 'html': return extraireHtml(t);
+    case 'html': return extraireHtml(t, signaler);
     case 'css': return extraireCss(t);
     case 'sql': return { lang: 'sql', lignes: compterLignes(t), ...releverSql(masquerSql(t)) };
   }
-  return LANGAGES.get(langue)?.extraire(t, chemin) ?? null;
+  return LANGAGES.get(langue)?.extraire(t, chemin, signaler) ?? null;
+}
+
+// Seulement à l'ouverture d'une fiche : aucun nom supplémentaire dans le cache ou le modèle.
+// Les positions sont celles du texte sans BOM. Une seule passe pour numéroter les lignes.
+export function declarations(chemin, texte) {
+  const langue = EXTENSIONS[chemin.slice(chemin.lastIndexOf('.') + 1).toLowerCase()];
+  const noms = [];
+  extraire(langue, texte, chemin, (nom, pos, genre) => noms.push({ nom, pos, genre }));
+  let i = 0, ligne = 1;
+  const t = texte.replace(/^\uFEFF/, '');
+  return noms.sort((a, b) => a.pos - b.pos).map(({ nom, pos, genre }) => {
+    while (i < pos) if (t[i++] === '\n') ligne++;
+    return { nom, ligne, genre };
+  });
 }

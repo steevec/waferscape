@@ -55,7 +55,7 @@ const ORDINAIRE = /[^\s"'`$;|&()[\]{}@#=,<>.+*/%?-]+/y, DANS_GUILLEMETS = /[^"`$
 const LOGIQUE = /-(?:and|or|xor)\b/iy;
 const CHEMIN_IO = /^\[(?:system\.)?io\.path\]::(combine|join|getfullpath|getdirectoryname|getfilename)$/i;
 
-function extraire(t, chemin = '') {
+function extraire(t, chemin = '', signaler) {
   const nomDuFichier = chemin.slice(chemin.lastIndexOf('/') + 1), test = enTest(nomDuFichier);
   const moi = `${ICI}/${nomDuFichier}`;
   const variables = new Map([['psscriptroot', ICI], ['pscommandpath', moi], ['myinvocation', MOI]]), listes = new Map();
@@ -69,7 +69,7 @@ function extraire(t, chemin = '') {
     genre: 'code', fin, cmd: [], mot: null, cible: null, cle: '', appel: '', redirige: false, virgule: false, tube: false, nombre: 0, valeur: INCONNU,
     tous: [], sql: false, textes: [], client: false, ...plus,
   });
-  const nouveauMot = () => ({ v: '', cite: false, expr: false, pur: false, nom: '', liste: null, membre: '', colle: false });
+  const nouveauMot = () => ({ v: '', pos: i, cite: false, expr: false, pur: false, nom: '', liste: null, membre: '', colle: false });
 
   // Deux valeurs différentes pour une même variable : on ne sait plus laquelle vaut.
   const affecter = (nom, v, liste) => {
@@ -206,7 +206,14 @@ function extraire(t, chemin = '') {
     if (enTete && mot.pur && (c.parametres || c.boucle)) { c.boucle = false; affecter(mot.nom, INCONNU, null); }
     if (!cmd.length && !mot.cite && !mot.expr && !c.appel) {
       const cle = mot.v.toLowerCase();
-      if (c.cle === 'function' || c.cle === 'class') { if (!c.nomme) { c.nomme = true; if (c.cle === 'class') classes++; else fonctions++; } return; }
+      if (c.cle === 'function' || c.cle === 'class') {
+        if (!c.nomme) {
+          c.nomme = true;
+          signaler?.(mot.v, mot.pos, c.cle === 'class' ? 'type' : 'fonction');
+          if (c.cle === 'class') classes++; else fonctions++;
+        }
+        return;
+      }
       if (MOTS_CLES.has(cle) && (!c.table || c.cible) && !c.tube && !c.choix) {
         if (DECISIONS.has(cle)) branchements++;
         if (c.cible && cle !== 'return') { for (const n of c.cible) affecter(n, INCONNU, null); if (!c.table) c.cible = null; }
@@ -351,7 +358,7 @@ function extraire(t, chemin = '') {
     } else if (s === '(') {
       i++;
       const m = c.mot;
-      if (m && c.classe && !c.cmd.length && !m.expr && !m.cite) { methodes++; c.mot = null; c.cle = 'function'; c.nomme = true; ouvrir(')', { parametres: true }); }
+      if (m && c.classe && !c.cmd.length && !m.expr && !m.cite) { methodes++; signaler?.(m.v, m.pos, 'methode'); c.mot = null; c.cle = 'function'; c.nomme = true; ouvrir(')', { parametres: true }); }
       else if (m?.membre) { const { membre: methode } = m; m.membre = ''; ouvrir(')', { pour: m, methode, sql: true }); }
       else {
         finirMot(c);

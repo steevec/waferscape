@@ -101,6 +101,36 @@ test('un dossier en argument : il est analysé au démarrage et servi à la plac
   assert.equal(relu.analysis.cache.reused, 1, 'le script inchangé n\'est pas relu');
 });
 
+test('/api/declarations : seul un fichier du dernier modèle est lu, à la demande', { timeout: 60000 }, async (t) => {
+  const nom = 'src/a + b.js', dossier = projet(t, { [nom]: 'function avantOuvertureFiche() {}' }), port = await portLibre();
+  const serveur = await demarrer([dossier, '--port', String(port)]);
+  t.after(() => serveur.enfant.kill());
+  const base = `http://127.0.0.1:${port}/api/`;
+  const lire = (fichier) => fetch(base + 'declarations?' + new URLSearchParams({ fichier }));
+  const modele = await (await fetch(base + 'model')).json();
+  assert.ok(modele.elements.some((e) => e.path === nom));
+  assert.ok(!JSON.stringify(modele).includes('avantOuvertureFiche'));
+  fs.writeFileSync(path.join(dossier, nom), '// ligne 1\nfunction apres() {}');
+  const reponse = await lire(nom);
+  assert.equal(reponse.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await reponse.json(), [{ nom: 'apres', ligne: 2, genre: 'fonction' }]);
+  const etranger = await new Promise((resolve, reject) => {
+    http.get(base + 'declarations?fichier=app.js', { headers: { host: 'attacker.example' } }, (res) => {
+      res.resume(); resolve(res.statusCode);
+    }).on('error', reject);
+  });
+  assert.equal(etranger, 403);
+  fs.writeFileSync(path.join(dossier, 'nouveau.js'), 'function cachee() {}');
+  for (const f of ['nouveau.js', '.waferscape.json', '../app.js', 'src/../app.js', path.join(dossier, nom), '']) {
+    assert.equal((await lire(f)).status, 404, f);
+  }
+  fs.unlinkSync(path.join(dossier, nom));
+  assert.deepEqual(await (await lire(nom)).json(), []);
+  await fetch(base + 'model');
+  assert.equal((await lire(nom)).status, 404);
+  assert.equal((await lire('nouveau.js')).status, 200);
+});
+
 test('/api/empreinte : dit si le projet a bougé depuis le modèle servi, sans erreur quand il est illisible', { timeout: 60000 }, async (t) => {
   const dossier = projet(t), port = await portLibre();
   const serveur = await demarrer([dossier, '--port', String(port)]);

@@ -96,6 +96,8 @@
   #fiche .lien i { flex:none; align-self:center; width:8px; height:8px; border-radius:50%; box-shadow:0 0 8px currentColor; }
   #fiche .lien b { flex:1; font-weight:400; overflow-wrap:anywhere; }
   #fiche .lien small { flex:none; color:#9aa4b0; }
+  #fiche a.lien { box-sizing:border-box; color:#a9d6ff; text-decoration:none; border-radius:6px; }
+  #fiche a.lien:hover, #fiche a.lien:focus-visible { background:rgba(120,170,220,.16); text-decoration:underline; }
   #fiche .membre b, #fiche .retour b { flex:1; font-weight:400; overflow-wrap:anywhere; }
   #fiche .membre small, #fiche .retour small { flex:none; color:#9aa4b0; }
   #fiche .membre.cherche { background:rgba(255,179,71,.18); box-shadow:inset 2px 0 #ffb347; }
@@ -197,6 +199,7 @@
     #legende .reafficher { top:4px; }
     #fiche .fermer { width:40px; margin:-8px -8px 0 0; font-size:22px; }
     #fiche .lien, #fiche .membre, #fiche .retour, #fiche .groupe summary { align-items:center; }
+    #fiche a.lien { min-height:40px; }
     /* Une étiquette garde sa taille à l'écran ; seule sa zone sensible grandit. */
     .etiquette-module { touch-action:none; }
     .etiquette-module::after { content:""; position:absolute; inset:-8px 0; }

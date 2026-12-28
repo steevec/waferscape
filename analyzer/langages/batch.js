@@ -34,7 +34,8 @@ function morceaux(v, lettres) {
   return (dossier ? x.slice(0, k) : '') + (l.includes('n') ? (point > 0 ? nom.slice(0, point) : nom) : '') + (l.includes('x') && point > 0 ? nom.slice(point) : '');
 }
 
-function extraire(t, chemin = '') {
+function extraire(t, chemin = '', signaler) {
+  const positions = signaler && new Map();
   const moi = `${ICI}/${chemin.slice(chemin.lastIndexOf('/') + 1)}`;
   const variables = new Map(), boucles = new Map(), chaines = [], refs = new Map(), retours = [], etiquettes = new Set(), appelees = new Set();
   let branchements = 0, externes = 0, i = 0, cwd = DEPART, blocs = 0;
@@ -216,7 +217,11 @@ function extraire(t, chemin = '') {
     } else if (s === '@' && !mot && !cmd.length) i++;
     else if (s === ':' && !mot && !cmd.length) {
       const r = suite(LIGNE), nom = /^:\s*([^\s:&|<>()]+)/.exec(r[0].slice(0, 200));
-      if (nom) etiquettes.add(nom[1].toLowerCase());
+      if (nom) {
+        const cle = nom[1].toLowerCase();
+        if (positions && !etiquettes.has(cle)) positions.set(cle, [nom[1], r.index]);
+        etiquettes.add(cle);
+      }
     } else if (s === '%' && cmd.length && !mot && /^for$/i.test(cmd[0].v) && /^%%[a-z]\s/i.test(t.slice(i, i + 4))) {
       ajouter(t[i + 2]); mot.ecrit = t[i + 2]; i += 3;
     } else if (s === '%' || s === '!') developper();
@@ -241,7 +246,9 @@ function extraire(t, chemin = '') {
   finirCommande();
 
   // Une étiquette qu'un « call :nom » appelle tient lieu de fonction ; les autres ne servent qu'à « goto ».
-  const fonctions = [...etiquettes].filter((x) => appelees.has(x)).length;
+  const utilisees = [...etiquettes].filter((x) => appelees.has(x));
+  if (signaler) for (const cle of utilisees) signaler(...positions.get(cle), 'fonction');
+  const fonctions = utilisees.length;
   const e = { lang: 'batch', lignes: compterLignes(t), fonctions, branchements, externes };
   if (refs.size) e.appelle = [...refs].map(([cle, n]) => [...JSON.parse(cle), n]);
   Object.assign(e, sqlDesChaines(chaines));

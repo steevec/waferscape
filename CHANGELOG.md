@@ -23,6 +23,7 @@
 
 ### Viewer
 
+- File cards now list the functions, methods and types the local analyzer can name. Select a name to open its line in VS Code. Lists longer than ten entries start collapsed.
 - On a phone or any upright screen, the city opens from a higher angle and fills much more of the height. Nothing changes on a wide screen.
 - The city opens centered in the space beside the legend, instead of partly hidden under it. Folding the legend recenters it, unless you have already moved the view.
 - Back on the page after the project has changed, a “The code has changed · Refresh” button appears; nothing moves until you click it.

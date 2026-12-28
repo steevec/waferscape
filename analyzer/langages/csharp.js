@@ -212,18 +212,20 @@ function declarations(m) {
   return { espaces: [...espaces], types };
 }
 
-function extraire(t, chemin = '') {
+function extraire(t, chemin = '', signaler) {
   if (formeRazor(chemin)) {
+    // Razor produit une classe synthétique : ses positions ne sont pas celles de la page.
     const { m, chaines, infos } = traduire(t, chemin, masquer);
     return completer({ ...relever(m, m, chaines), lignes: compterLignes(t) }, chemin, infos);
   }
   const { m, chaines } = masquer(t);
-  return relever(m, t, chaines);
+  return relever(m, t, chaines, signaler);
 }
 
 // Ce que montre un texte C# : `m` son masque, `t` le texte d'origine, `chaines` le contenu de ses chaînes.
-function relever(m, t, chaines) {
+function relever(m, t, chaines, signaler) {
   const { espaces, types } = declarations(m);
+  if (signaler) for (const type of types) if (!type.delegue) signaler(type.nom, type.fin - type.nom.length, 'type');
   const e = { lang: 'cs', lignes: compterLignes(t), classes: 0 };
 
   // Les « using » : espaces de noms ouverts, alias, types nommés en entier. Ils sont ensuite sautés.
@@ -269,7 +271,7 @@ function relever(m, t, chaines) {
 
     if (typeAvant && !nom.includes('.')) {
       membres.add(nom);
-      if (n === '(') methodes++;
+      if (n === '(') { methodes++; signaler?.(nom, i, types.length ? 'methode' : 'fonction'); }
       continue;
     }
     if (suivant && !PAS_UN_NOM.has(suivant) && !/^\d/.test(suivant)) { surs.add(nom); continue; }

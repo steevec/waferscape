@@ -41,7 +41,7 @@ const COMMENTAIRE = /[^\n]*/y, COMMENTAIRE_COURT = /[^\n`]*/y;   // entre « ` �
 const PARENTHESES_VIDES = /\([ \t]*\)/y;
 const HEREDOC = /<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|<>()'"`\\]+))/y;
 
-function extraire(t, chemin = '') {
+function extraire(t, chemin = '', signaler) {
   const nomDuFichier = chemin.slice(chemin.lastIndexOf('/') + 1), bats = /\.bats$/i.test(nomDuFichier), test = enTest(nomDuFichier);
   const variables = new Map([['0', `${ICI}/${nomDuFichier}`], ['BASH_SOURCE', `${ICI}/${nomDuFichier}`], ['BATS_TEST_DIRNAME', ICI]]);
   const chaines = [], refs = new Map(), attendus = [], pile = [];
@@ -108,7 +108,10 @@ function extraire(t, chemin = '') {
     else if (cmd[k].includes('/')) citer(cmd[k], c, 'call');
   };
 
-  const fonction = (nom, c) => { fonctions++; if (test && /^test/i.test(nom)) tests++; c.fonction = true; };
+  const fonction = (nom, c, pos) => {
+    fonctions++; if (test && /^test/i.test(nom)) tests++; c.fonction = true;
+    if (signaler && nom && t.startsWith(nom, pos)) signaler(nom, pos, 'fonction');
+  };
 
   const finirMot = (c) => {
     const mot = c.mot;
@@ -125,7 +128,7 @@ function extraire(t, chemin = '') {
       if (v === 'esac') { c.cas.pop(); return; }
     }
     c.fonction = false;
-    if (cmd.length === 1 && cmd[0] === 'function') { c.cmd = nouvelle(); fonction(v, c); return; }
+    if (cmd.length === 1 && cmd[0] === 'function') { c.cmd = nouvelle(); fonction(v, c, mot.pos); return; }
     if (cmd.length === 2 && cmd[0] === 'case' && v === 'in') { c.cmd = nouvelle(); c.cas.push(true); return; }
     if (!cmd.length || DECLARATIONS.has(cmd[0])) {
       const a = AFFECTATION.exec(v);
@@ -136,6 +139,7 @@ function extraire(t, chemin = '') {
         if (!cmd.length) return;
       }
     }
+    if (signaler && !cmd.length) cmd.pos = mot.pos;
     cmd.push(v); cmd.noms.push(mot.nom);
   };
 
@@ -227,7 +231,7 @@ function extraire(t, chemin = '') {
       else { const f = t.indexOf("'", i + 1); i = f < 0 ? t.length : f + 1; }
       continue;
     }
-    const mot = () => (c.mot ||= { v: '', cite: false, nom: '' }), motif = c.cas[c.cas.length - 1];
+    const mot = () => (c.mot ||= { v: '', cite: false, nom: '', pos: i }), motif = c.cas[c.cas.length - 1];
     if (s === '\n') { i++; if (motif) finirMot(c); else finirCommande(c); if (attendus.length) lireHeredocs(); }
     else if (/\s/.test(s)) { finirMot(c); i++; }
     else if (s === '#' && !c.mot) {
@@ -271,7 +275,7 @@ function extraire(t, chemin = '') {
       else if (motif && !c.mot) i++;
       else if (suite(PARENTHESES_VIDES)) {
         finirMot(c);
-        if (!c.fonction && c.cmd.length === 1) { const [nom] = c.cmd; c.cmd = nouvelle(); fonction(nom, c); }
+        if (!c.fonction && c.cmd.length === 1) { const cmd = c.cmd; c.cmd = nouvelle(); fonction(cmd[0], c, cmd.pos); }
       } else if (c.mot) { i++; ouvrir('calcul', { prof: 1 }); }   // motif étendu, expression régulière
       else if (t[i + 1] === '(') { i += 2; ouvrir('calcul', { prof: 2 }); }
       else { i++; c.fonction = false; ouvrirCode(')', c.cwd); }

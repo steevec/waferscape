@@ -21,6 +21,7 @@ import { modelPath, piecesDe } from './modeles.js';
 import { analyser, empreinte, ErreurDossier } from '../analyzer/analyze.js';
 import { langue, langueDe, texte } from '../viewer/langue.js';
 import { FORMAT, analysePour } from '../analyzer/model.js';
+import { declarations, OCTETS_MAX } from '../analyzer/scan.js';
 import { ErreurConfig, nombre } from '../analyzer/config.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -118,6 +119,19 @@ function getModel() {
 // Modèle construit au lancement, gardé pour la première page seulement : elle ne fait pas rejouer l'analyse, et
 // chaque chargement suivant la relance (getModel).
 let modeleDuLancement = null;
+let fichiersDuModele = new Set();
+
+// Le fichier peut avoir changé depuis l'analyse, notamment être devenu un lien.
+// Résoudre aussi la racine pour accepter un projet ouvert par une jonction.
+function nomsDuFichier(chemin) {
+  try {
+    const fichier = path.join(fs.realpathSync(projet.dossier), chemin);
+    if (fs.realpathSync(fichier) !== fichier) return [];
+    const etat = fs.statSync(fichier);
+    if (!etat.isFile() || etat.size > OCTETS_MAX) return [];
+    return declarations(chemin, fs.readFileSync(fichier, 'utf8'));
+  } catch { return []; }
+}
 // Bilan de l'analyse, affiché au lancement : ce qui est dessiné, puis chaque limite atteinte. Le modèle les
 // porte aussi (`analysis.empty`, `analysis.limits`) et la visionneuse les montre à l'écran.
 function bilanDe(m) {
@@ -168,8 +182,8 @@ const server = http.createServer((req, res) => {
   const cible = preference && preference !== '*' ? langueDe(preference) : langue;
   const reponse = (en, fr) => texte(en, fr, cible);
   if (!hoteLocal(req.headers.host)) { console.error(texte('Request rejected (403): non-loopback host', 'Requête refusée (403) : hôte étranger à la boucle locale')); return refuser(res, 403, reponse('Host rejected', 'hôte refusé')); }
-  let p;
-  try { p = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
+  let url, p;
+  try { url = new URL(req.url, 'http://localhost'); p = decodeURIComponent(url.pathname); }
   catch (err) { console.error(texte(`Request rejected (400): ${err.message}`, `Requête refusée (400) : ${err.message}`)); return refuser(res, 400, reponse('Invalid request', 'requête invalide')); }
   // Un octet nul dans le chemin fait jeter fs.readFile au lieu de répondre « introuvable ».
   if (p.includes('\0')) { console.error(texte('Request rejected (400): null byte in path', 'Requête refusée (400) : octet nul dans le chemin')); return refuser(res, 400, reponse('Invalid request', 'requête invalide')); }
@@ -189,10 +203,18 @@ const server = http.createServer((req, res) => {
       console.error(texte('Analysis failed (500):', 'Analyse impossible (500) :'), err.message);
       return refuser(res, 500, reponse('Analysis failed: ', 'analyse impossible : ') + (err.messages?.[cible] ?? err.message));
     }
+    if (projet) fichiersDuModele = new Set(m.elements.filter((e) => e.path && e.kind !== 'table').map((e) => e.path));
     res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-cache', 'Vary': 'Accept-Language' });
     // `racine` : dossier du projet, pour ouvrir un fichier dans l'éditeur (viewer/fiche.js, fichierDe). Ajoutée ici et
     // non par l'analyseur, qu'un autre hôte peut réutiliser : ce serveur-ci ne répond qu'à la boucle locale.
     return res.end(JSON.stringify({ ...m, analysis: analysePour(m.analysis, cible), models: piecesDe(m), ...(projet ? { racine: projet.dossier } : {}), ...(veille ? { arretSeul: true } : {}) }));
+  }
+  if (p === '/api/declarations') {
+    const chemin = url.searchParams.get('fichier');
+    if (!fichiersDuModele.has(chemin)) return refuser(res, 404, reponse('Not found', 'Introuvable'));
+    const noms = nomsDuFichier(chemin);
+    res.writeHead(200, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(noms));
   }
   // La page y revient pour savoir si sa ville est périmée (viewer/changement.js). Projet devenu illisible : pas
   // d'empreinte plutôt qu'une erreur, que le navigateur écrirait en console ; recharger la page dira la cause.

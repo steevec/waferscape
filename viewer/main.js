@@ -765,8 +765,7 @@ function listeBoucle(e, parId, ouverts) {
 }
 // Du bâtiment à son code : copier le chemin, ouvrir le fichier dans VS Code. Rien sans fichier réel (fichierDe).
 const COPIER = texte('Copy path', 'Copier le chemin');
-function gestesFichier(e) {
-  const fichier = fichierDe(model, e);
+function gestesFichier(fichier) {
   if (!fichier) return null;
   const copier = bouton('copier', COPIER); copier.title = texte('Copy the path, relative to the project folder', 'Copie le chemin, relatif au dossier du projet'); copier.ariaLive = 'polite';
   const ouvrir = fichier.editeur && noeud('a', { className: 'ouvrir', href: fichier.editeur, title: texte('Open this file in VS Code', 'Ouvre ce fichier dans VS Code') }, texte('Open in VS Code', 'Ouvrir dans VS Code'));
@@ -785,6 +784,35 @@ async function copierChemin(b) {
 }
 // Le module s'isole aussi d'ici : au bord du wafer, son nom peut manquer faute de place.
 const boutonModule = (nom) => { const b = bouton('module', nom); b.title = texte('Isolate this module', 'Isoler ce module'); return b; };
+// La section appartient à une seule ouverture de fiche. Une réponse tardive ne peut
+// donc pas remplir la fiche suivante, même si on revient au même fichier.
+async function chargerDeclarations(section, fichier, ouverts) {
+  let noms;
+  try {
+    const reponse = await fetch('./api/declarations?' + new URLSearchParams({ fichier: fichier.chemin }));
+    if (!reponse.ok) return;
+    noms = await reponse.json();
+  } catch { return; } // Serveur arrêté : les compteurs restent dans la fiche.
+  if (!section.isConnected || !Array.isArray(noms) || !noms.length) return;
+  const genres = { type: 'Type', methode: texte('Method', 'Méthode'), fonction: texte('Function', 'Fonction') };
+  const liste = () => noeud('ul', {}, noms.map(({ nom, genre, ligne }) => {
+    const titre = texte(`Open at line ${ligne} in VS Code`, `Ouvrir à la ligne ${ligne} dans VS Code`);
+    return noeud('li', noeud('a', { className: 'lien', href: fichier.editeur + ':' + ligne, title: titre },
+      noeud('b', nom), noeud('small', genres[genre] + ' · L' + ligne)));
+  }));
+  section.append(noeud('h3', texte('Functions and classes', 'Fonctions et classes'), noeud('span', noms.length.toLocaleString(langue))));
+  if (noms.length <= 10) section.append(liste());
+  else {
+    const d = noeud('details', { className: 'groupe' }, noeud('summary', noeud('b', texte('Show names', 'Voir les noms'))));
+    d.dataset.cle = 'declarations';
+    // Un gros fichier peut compter des milliers de noms. Ne créer ses liens qu'au premier dépliage.
+    d.addEventListener('toggle', () => d.append(liste()), { once: true });
+    d.open = !!ouverts?.has('declarations');
+    section.append(d);
+  }
+  section.hidden = false;
+}
+
 function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
   const fermer = bouton('fermer', '×'); fermer.title = texte('Close (Esc)', 'Fermer (Échap)'); fermer.setAttribute('aria-label', texte('Close details', 'Fermer la fiche'));
   const dl = document.createElement('dl');
@@ -801,22 +829,26 @@ function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
   // Un gros projet dessine un bâtiment par groupe, mais ces liens-ci vont de fichier à fichier.
   const parFichier = model.origine?.vers.has(e.id), noms = parFichier ? parIdOrigine : parId;
   const vide = parFichier ? texte('No links to other files.', 'Aucun lien avec un autre fichier.') : texte('No links to other buildings.', 'Aucun lien avec un autre bâtiment.');
+  const fichier = fichierDe(model, e);
+  const declarations = fichier?.editeur && noeud('section', { className: 'declarations', hidden: true });
   // replaceChildren écrirait « null » pour une partie absente (chemin vide, aucun contenu) : filtrée.
   fiche.replaceChildren(...[
     retour,
     noeud('header', noeud('h2', e.name || e.id || e.kind), fermer),
     e.path ? noeud('p', { className: 'chemin' }, e.path) : null,
-    gestesFichier(e),
+    gestesFichier(fichier),
     totauxLiens(liens),
     dl,
     noeud('p', { className: 'traits' }, traitsDe(e).map((t) => noeud('span', t))),
     voir,
     isoler,
+    declarations,
     listeMembres(e, cherche),
     listeAdresses(e, fichesQuittees.get(e.id)?.ouverts),
     listeBoucle(e, model.origine ? parIdOrigine : parId, fichesQuittees.get(e.id)?.ouverts),
     ...SENS.map((s) => listeLiens(s, liens, noms, vide, fichesQuittees.get(e.id)?.ouverts)),
   ].filter(Boolean));
+  if (declarations) chargerDeclarations(declarations, fichier, fichesQuittees.get(e.id)?.ouverts);
 }
 
 const parId = new Map(model.elements.map((e) => [e.id, e])), parIdOrigine = new Map(model.origine?.elements.map((e) => [e.id, e]));
