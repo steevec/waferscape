@@ -54,6 +54,33 @@ const FICHIERS_MAX = 50000;
 // Lus par l'analyse sans être dessinés : noms de paquets, alias d'importation, projets .NET.
 const REGLAGES = /^(?:package\.json|composer\.json|[jt]sconfig.*\.json|pubspec\.yaml|pyproject\.toml|.+\.csproj)$/i;
 
+// Copies hors de vendor/ : le nom du dossier seul ne suffit jamais. On ne suit ni
+// lien ni jonction, même pour chercher la signature dans le sous-dossier src/.
+const SIGNATURES = new Map([
+  ['CKEditor', ['ckeditor.js']],
+  ['PHPExcel', ['autoloader.php', '../phpexcel.php']],
+  ['PHPMailer', ['class.phpmailer.php', 'phpmailer.php', 'src/phpmailer.php']],
+  ['getID3', ['getid3.php']],
+  ['TinyMCE', ['tinymce.js', 'tinymce.min.js']],
+  ['TCPDF', ['tcpdf.php']],
+  ['FPDF', ['fpdf.php']],
+  ['mPDF', ['mpdf.php', 'src/mpdf.php']],
+].map(([nom, fichiers]) => [nom.toLowerCase(), { nom, fichiers }]));
+
+function reconnue(signature, dossier, entrees, parent, visible) {
+  const contient = (liste, nom, prefixe = '') => liste.some((e) =>
+    e.isFile() && e.name.toLowerCase() === nom && visible(prefixe + e.name));
+  return signature.fichiers.some((chemin) => {
+    if (!chemin.includes('/')) return contient(entrees, chemin);
+    const [sousDossier, fichier] = chemin.split('/');
+    if (sousDossier === '..') return contient(parent, fichier, '../');
+    const src = entrees.find((e) => e.isDirectory() && e.name.toLowerCase() === sousDossier);
+    if (!src || !visible(src.name + '/')) return false;
+    try { return contient(fs.readdirSync(path.join(dossier, src.name), { withFileTypes: true }), fichier, src.name + '/'); }
+    catch { return false; }
+  });
+}
+
 // Parcourt `racine` et rend les fichiers de code, en chemin relatif à barres obliques, triés par
 // ordre d'octets (deux analyses du même projet donnent le même modèle). Liens symboliques et
 // jonctions ne sont pas suivis ; un dossier illisible est sauté. Dans un dépôt git, ce que ses
@@ -62,15 +89,24 @@ const REGLAGES = /^(?:package\.json|composer\.json|[jt]sconfig.*\.json|pubspec\.
 // `depots` : les dépôts git rencontrés, en dossiers relatifs finis par une barre ('' pour la racine).
 // `reglages` : les fichiers de réglage gardés, avec taille et date ; ils servent à l'empreinte du projet (analyze.js).
 // `comptes.nonLus` : { langage: fichiers } du code que la ville aurait montré si son langage était lu.
-export function lister(racine, exclus = () => false, { gitignore = true } = {}) {
-  const fichiers = [], reglages = [], depots = [], comptes = { tiers: 0, exclus: 0, compres: 0, gros: 0, limite: 0, gitignore: 0, dossiersGit: 0, nonLus: {} };
+export function lister(racine, exclus = () => false, { gitignore = true, includeLibraries = false } = {}) {
+  const fichiers = [], reglages = [], depots = [], comptes = { tiers: 0, bibliotheques: [], exclus: 0, compres: 0, gros: 0, limite: 0, gitignore: 0, dossiersGit: 0, nonLus: {} };
   // `garde` : null sans git, sinon { liste, dossiers, depuis } — les chemins du dépôt courant et les dossiers
   // qui les contiennent, relatifs à `depuis`.
   const depot = (absolu, rel) => { const liste = gardesParGit(absolu); if (liste) depots.push(rel); return liste && { liste, dossiers: dossiersDe(liste), depuis: rel.length }; };
   const estGarde = (garde, relatif) => !garde || garde.liste.has(cle(relatif.slice(garde.depuis)));
-  const parcourir = (absolu, rel, garde) => {
+  const parcourir = (absolu, rel, garde, signature, parent) => {
     let entrees;
     try { entrees = fs.readdirSync(absolu, { withFileTypes: true }); } catch { return; }
+    if (signature && reconnue(signature, absolu, entrees, parent, (chemin) => {
+      const relatif = path.posix.join(rel, chemin);
+      if (!garde) return true;
+      if (chemin.startsWith('../') && garde.depuis === rel.length) return false;
+      return relatif.endsWith('/') ? garde.dossiers.has(cle(relatif.slice(garde.depuis, -1))) : estGarde(garde, relatif);
+    })) {
+      comptes.bibliotheques.push(signature.nom);
+      return;
+    }
     entrees.sort((a, b) => (a.name < b.name ? -1 : 1));
     for (const ent of entrees) {
       const nom = ent.name, relatif = rel + nom;
@@ -82,7 +118,8 @@ export function lister(racine, exclus = () => false, { gitignore = true } = {}) 
         if (fichiers.length >= FICHIERS_MAX) { comptes.limite++; continue; }   // le plafond atteint, on ne descend plus
         const chemin = path.join(absolu, nom);
         // Sous-module ou dépôt imbriqué que le dépôt courant n'ignore pas : ses propres règles valent.
-        parcourir(chemin, relatif + '/', imbrique ? depot(chemin, relatif + '/') : garde);
+        const signature = !includeLibraries && SIGNATURES.get(nom.toLowerCase());
+        parcourir(chemin, relatif + '/', imbrique ? depot(chemin, relatif + '/') : garde, signature, entrees);
       } else if (ent.isFile()) {
         if (REGLAGES.test(nom) && !exclus(relatif) && estGarde(garde, relatif)) {
           try { const { size, mtimeMs } = fs.statSync(path.join(absolu, nom)); reglages.push({ chemin: relatif, taille: size, mtimeMs }); } catch { /* disparu entre-temps */ }

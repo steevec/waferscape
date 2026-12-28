@@ -66,7 +66,7 @@ function relever(dossier) {
   let reglage = null;
   try { const { size, mtimeMs } = fs.statSync(path.join(racine, REGLAGE)); reglage = { chemin: REGLAGE, taille: size, mtimeMs }; } catch { /* pas de réglage */ }
   const config = lireConfig(racine);
-  const { reglages, ...liste } = lister(racine, (c) => config.exclus.some((re) => correspond(c, re)), { gitignore: config.gitignore });
+  const { reglages, ...liste } = lister(racine, (c) => config.exclus.some((re) => correspond(c, re)), config);
   return { racine, config, ...liste, reglages: reglage ? [reglage, ...reglages] : reglages };
 }
 

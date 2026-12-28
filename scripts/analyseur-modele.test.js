@@ -560,12 +560,33 @@ test('.waferscape.json : maxLinks borne les liens dessinés et la limite est dit
   assert.equal(liensDessines(entier), entier.links, 'sous le plafond, tout est dessiné');
 });
 
+test('Bibliothèques recopiées : bilan bilingue, liens du projet et réaffichage', (t) => {
+  const d = projet(t, {
+    'index.php': "<?php require 'app.php'; require 'lib/phpmailer/PHPMailer.php';",
+    'app.php': '<?php echo 1;',
+    'lib/phpmailer/PHPMailer.php': '<?php class PHPMailer {}',
+    'bis/PHPMailer/class.phpmailer.php': '<?php echo 2;',
+    'vendor/autre.php': '<?php echo 3;',
+  });
+  const m = analyser(d);
+  assert.equal(m.analysis.files, 2);
+  assert.deepEqual(liensDe(m, 'index.php'), ['include:app.php']);
+  assert.match(m.analysis.limits[0], /^2 dossiers de bibliothèques écartés \(PHPMailer\).*includeLibraries/);
+  assert.match(analysePour(m.analysis, 'en').limits[0], /^2 library folders skipped \(PHPMailer\).*includeLibraries/);
+  ecrire(d, { '.waferscape.json': '{"includeLibraries":true,"exclude":["bis/"]}' });
+  const complet = analyser(d);
+  assert.equal(complet.analysis.files, 3);
+  assert.deepEqual(liensDe(complet, 'index.php'), ['include:PHPMailer.php', 'include:app.php']);
+  assert.equal(complet.analysis.limits, undefined);
+});
+
 test('.waferscape.json fautif : la clé ou la valeur fautive est nommée', (t) => {
   const cas = [
     ['{"exlude": []}', /clé « exlude » inconnue/],
     ['{"name": 3}', /« name » doit être un nom/],
     ['{"exclude": "src"}', /« exclude » doit être une liste de motifs de chemin/],
     ['{"maxLinks": -1}', /« maxLinks » doit être un nombre entier positif/],
+    ['{"includeLibraries": "false"}', /« includeLibraries » doit être true ou false/],
     ['{"rules": [{"path": "a", "layer": "midi"}]}', /règle 1 de « rules », couche « midi » inconnue/],
     ['{"rules": [{"path": "a", "kind": "fusee"}]}', /règle 1 de « rules », genre « fusee » inconnu/],
     ['{"rules": [{"layer": "server"}]}', /règle 1 de « rules », « path » doit être un motif de chemin/],

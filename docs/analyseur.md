@@ -68,6 +68,7 @@ Ne sont jamais parcourus :
   `.venv`, `venv`, `dist`, `build`, `out`, `coverage`, `.next`, `.nuxt`, `.svelte`, `.angular`, `.output`,
   `.vercel`, `.netlify`, `.cache`, `.parcel-cache`, `.turbo`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`,
   `.tox`, `__pycache__`, `.idea`, `.vscode`, `.waferscape-cache` ;
+- les bibliothèques recopiées reconnues par leur dossier et un fichier caractéristique (voir ci-dessous) ;
 - dans un dépôt git, ce que les `.gitignore` du projet écartent (voir plus bas) ;
 - les fichiers compressés (`*.min.js`, `*.bundle.js`, `*.chunk.js`, `*.packed.js`) ;
 - les fichiers C# écrits par un outil : dossiers `obj/` et `Library/PackageCache/`, `*.g.cs`, `*.g.i.cs`,
@@ -80,6 +81,28 @@ Ne sont jamais parcourus :
 - les fichiers vides ou binaires, qui n’entrent pas dans la ville.
 
 Aucun fichier du projet n’est modifié, hors le dossier de cache (voir plus bas).
+
+### Les bibliothèques recopiées
+
+Hors de `vendor/`, l’analyseur écarte un dossier seulement si son nom et un fichier caractéristique
+concordent, sans tenir compte des majuscules. Un dossier `phpmailer/` qui contient seulement ton
+`envoi.php` reste visible. Une signature ignorée par Git ne suffit pas.
+
+| Dossier | Fichier attendu dans ce dossier, sauf indication contraire |
+|---|---|
+| CKEditor | `ckeditor.js` |
+| PHPExcel | `Autoloader.php` ou `PHPExcel.php` à côté du dossier |
+| PHPMailer | `class.phpmailer.php`, `PHPMailer.php` ou `src/PHPMailer.php` |
+| getID3 | `getid3.php` |
+| TinyMCE | `tinymce.js` ou `tinymce.min.js` |
+| TCPDF | `tcpdf.php` |
+| FPDF | `fpdf.php` |
+| mPDF | `mpdf.php` ou `src/Mpdf.php` |
+
+Le bilan compte les dossiers écartés et nomme chaque bibliothèque une fois. Seul le contenu du
+dossier sort de la ville, avec les liens qui le concernent. Le fichier voisin `PHPExcel.php` reste
+donc visible. Ajoute `"includeLibraries": true` dans `.waferscape.json` pour retrouver ces dossiers.
+Les autres filtres restent actifs, notamment `vendor/`, `exclude` et les fichiers compressés.
 
 ### Le `.gitignore` du projet
 
@@ -479,6 +502,7 @@ Un fichier facultatif à la racine du projet analysé :
   "exclude": ["generated/**", "*.pb.go"],
   "maxLinks": 4000,
   "gitignore": true,
+  "includeLibraries": false,
   "rules": [
     { "path": "app/Api/**", "layer": "server", "kind": "routes", "module": "api" },
     { "path": "legacy/*.php", "module": "legacy" }
@@ -492,6 +516,7 @@ Un fichier facultatif à la racine du projet analysé :
 | `exclude` | chemins à ignorer | rien |
 | `maxLinks` | plafond de liens dessinés | `2000` |
 | `gitignore` | `false` : montrer aussi ce que le `.gitignore` écarte | `true` |
+| `includeLibraries` | `true` pour montrer les bibliothèques recopiées reconnues | `false` |
 | `rules` | couche, genre ou module imposés à des fichiers | aucune |
 
 Un **motif de chemin** accepte `*` (tout sauf `/`), `**` (tout) et `?` (un caractère).
@@ -522,7 +547,7 @@ Pendant que le serveur tourne, l’écran de chargement le montre : « Le projet
 « D:/projets/absent » n'est pas un dossier.
 .waferscape.json n'est pas du JSON valide (ligne 1, colonne 10) : le texte s'arrête avant la fin
 .waferscape.json doit contenir un objet { … }.
-.waferscape.json : clé « exclure » inconnue. Reconnues : name, exclude, maxLinks, gitignore, rules.
+.waferscape.json : clé « exclure » inconnue. Reconnues : name, exclude, maxLinks, gitignore, includeLibraries, rules.
 .waferscape.json : « maxLinks » doit être un nombre entier positif.
 .waferscape.json : règle 1 de « rules », couche « serveur » inconnue. Couches : interface, front, server, data, database.
 ```

@@ -5,6 +5,7 @@
 //     "exclude": ["generated/**", "*.pb.go"],     // chemins à ignorer, avec * ** et ?
 //     "maxLinks": 4000,                            // plafond de liens dessinés (2 000 par défaut)
 //     "gitignore": false,                          // montrer aussi ce que le .gitignore écarte
+//     "includeLibraries": true,                    // montrer les bibliothèques recopiées
 //     "rules": [                                   // appliquées dans l'ordre ; premier règlage d'un champ emporté
 //       { "path": "app/Api/**", "layer": "server", "kind": "routes", "module": "api" },
 //       { "path": "legacy/*.php", "module": "legacy" }
@@ -97,14 +98,14 @@ const CAUSES_JSON = [
   [/^Unexpected (?:token|number|identifier)/, `caractère inattendu ici`, `unexpected character`],
 ];
 
-// Lit et contrôle .waferscape.json. Rend { nom, exclus, maxLinks, gitignore, regles, fichier }.
+// Lit et contrôle .waferscape.json. Rend { nom, exclus, maxLinks, gitignore, includeLibraries, regles, fichier }.
 export function lireConfig(racine) {
   const fichier = path.join(racine, '.waferscape.json');
   let brut;
   try { brut = fs.readFileSync(fichier, 'utf8'); } catch (e) {
     if (e.code !== 'ENOENT') throw new ErreurConfig(`Cannot read .waferscape.json (${e.code}).`,
       `.waferscape.json est illisible (${e.code}).`);
-    return { nom: nomDuProjet(racine), exclus: [], maxLinks: LIENS_MAX, gitignore: true, regles: [], fichier: null };
+    return { nom: nomDuProjet(racine), exclus: [], maxLinks: LIENS_MAX, gitignore: true, includeLibraries: false, regles: [], fichier: null };
   }
   brut = brut.charCodeAt(0) === 0xfeff ? brut.slice(1) : brut;
   let doc;
@@ -118,8 +119,8 @@ export function lireConfig(racine) {
   }
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new ErreurConfig(`.waferscape.json: expected an object { … }.`,
       '.waferscape.json doit contenir un objet { … }.');
-  for (const cle of Object.keys(doc)) if (!['name', 'exclude', 'maxLinks', 'gitignore', 'rules'].includes(cle)) throw new ErreurConfig(`.waferscape.json: unknown key “${cle}”. Expected name, exclude, maxLinks, gitignore or rules.`,
-      `.waferscape.json : clé « ${cle} » inconnue. Reconnues : name, exclude, maxLinks, gitignore, rules.`);
+  for (const cle of Object.keys(doc)) if (!['name', 'exclude', 'maxLinks', 'gitignore', 'includeLibraries', 'rules'].includes(cle)) throw new ErreurConfig(`.waferscape.json: unknown key “${cle}”. Expected name, exclude, maxLinks, gitignore, includeLibraries or rules.`,
+      `.waferscape.json : clé « ${cle} » inconnue. Reconnues : name, exclude, maxLinks, gitignore, includeLibraries, rules.`);
   if (doc.name !== undefined && (typeof doc.name !== 'string' || !doc.name.trim())) throw new ErreurConfig(`.waferscape.json: “name” must be a non-empty string.`,
       '.waferscape.json : « name » doit être un nom.');
   if (doc.exclude !== undefined && !(Array.isArray(doc.exclude) && doc.exclude.every((m) => typeof m === 'string' && m))) throw new ErreurConfig(`.waferscape.json: “exclude” must be a list of path patterns.`,
@@ -128,6 +129,8 @@ export function lireConfig(racine) {
       '.waferscape.json : « maxLinks » doit être un nombre entier positif.');
   if (doc.gitignore !== undefined && typeof doc.gitignore !== 'boolean') throw new ErreurConfig(`.waferscape.json: “gitignore” must be true or false.`,
       '.waferscape.json : « gitignore » doit être true ou false.');
+  if (doc.includeLibraries !== undefined && typeof doc.includeLibraries !== 'boolean') throw new ErreurConfig(`.waferscape.json: “includeLibraries” must be true or false.`,
+      '.waferscape.json : « includeLibraries » doit être true ou false.');
   if (doc.rules !== undefined && !Array.isArray(doc.rules)) throw new ErreurConfig(`.waferscape.json: “rules” must be a list.`,
       '.waferscape.json : « rules » doit être une liste.');
   const regles = (doc.rules || []).map((r, i) => {
@@ -152,6 +155,7 @@ export function lireConfig(racine) {
     exclus: (doc.exclude || []).map(motif),
     maxLinks: doc.maxLinks ?? LIENS_MAX,
     gitignore: doc.gitignore ?? true,
+    includeLibraries: doc.includeLibraries ?? false,
     regles,
     fichier,
   };

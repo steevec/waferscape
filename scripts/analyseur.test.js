@@ -470,7 +470,7 @@ test('Parcours : tiers, exclusions, compressés, ordre déterministe', () => {
   const { fichiers, comptes } = lister(d, (c) => c === 'src/a.ts' || c.startsWith('inde'));
   fs.rmSync(d, { recursive: true, force: true });
   assert.deepEqual(fichiers.map((f) => f.chemin), ['a.php', 'src/z.js']);
-  assert.deepEqual(comptes, { tiers: 4, exclus: 2, compres: 1, gros: 1, limite: 0, gitignore: 0, dossiersGit: 0, nonLus: {} });
+  assert.deepEqual(comptes, { tiers: 4, bibliotheques: [], exclus: 2, compres: 1, gros: 1, limite: 0, gitignore: 0, dossiersGit: 0, nonLus: {} });
   assert.ok(EXTENSIONS.vue && EXTENSIONS.svelte && EXTENSIONS.py && EXTENSIONS.sql);
 });
 
@@ -499,6 +499,31 @@ test('.waferscape.json : « **/ », « / » ou « ./ » en tête et « / » fina
 
 const git = (d, ...args) => execFileSync('git', ['-C', d, ...args], { stdio: 'ignore', windowsHide: true });
 const chemins = (d, options) => lister(d, undefined, options).fichiers.map((f) => f.chemin);
+
+test('Bibliothèques recopiées : dossier et signature, y compris les anciennes distributions', (t) => {
+  const signatures = [
+    'CKEditor/ckeditor.js', 'PHPExcel/Autoloader.php', 'PHPMailer/class.phpmailer.php',
+    'getid3/getid3.php', 'tinymce/tinymce.js', 'tcpdf/tcpdf.php', 'fpdf/fpdf.php', 'mpdf/mpdf.php',
+    'autres/phpmailer/PHPMailer.php', 'autres/tinymce/tinymce.min.js', 'autres/mpdf/src/Mpdf.php',
+    'autres/PHPExcel/Cell.php', 'libs/PHPMailer/src/PHPMailer.php',
+  ];
+  const gardes = ['autres/PHPExcel.php', 'maison/ckeditor.js', 'maison/phpmailer/envoi.php',
+    'maison/tcpdf/tcpdf.php/index.php', 'maison/ckeditor/plugins/ckeditor.js'];
+  const d = projet(Object.fromEntries([...signatures, ...gardes, 'autres/tinymce/plugins/a.js'].map((c) => [c, 'a'])));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const { comptes, fichiers } = lister(d);
+  assert.deepEqual(fichiers.map((f) => f.chemin).sort(), gardes.sort());
+  assert.deepEqual(comptes.bibliotheques.sort(), ['CKEditor', 'PHPExcel', 'PHPExcel', 'PHPMailer', 'PHPMailer',
+    'PHPMailer', 'getID3', 'TinyMCE', 'TinyMCE', 'TCPDF', 'FPDF', 'mPDF', 'mPDF'].sort());
+});
+
+test('Bibliothèques recopiées : une signature ignorée par git ne masque pas le code suivi', (t) => {
+  const d = projet({ '.gitignore': 'ckeditor.js\n', 'ckeditor/ckeditor.js': 'a', 'ckeditor/page.js': 'a' });
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  git(d, 'init', '-q');
+  assert.deepEqual(chemins(d), ['ckeditor/page.js']);
+  assert.deepEqual(chemins(d, { gitignore: false }), []);
+});
 
 test('Parcours : dans un dépôt git, ce que le .gitignore écarte n’est pas rendu', (t) => {
   const d = projet({

@@ -209,6 +209,13 @@ function messagesDe(cible, { fichiers, coupes, regroupe, plafond, ignorees, comp
   // En tête : c'est ce qui manque le plus à la ville. Une ville vide le dit déjà dans `empty`.
   if (nonLus && !vide) notes.push(nonLus);
   const dire = (n, un, plusieurs) => `${nombre(n, cible)} ${(cible === 'fr' ? n > 1 : n !== 1) ? plusieurs : un}`;
+  const copies = compteurs.bibliotheques || [];
+  if (copies.length) {
+    const noms = [...new Set(copies)].sort().join(', ');
+    notes.push(cible === 'fr'
+      ? `${dire(copies.length, 'dossier de bibliothèque écarté', 'dossiers de bibliothèques écartés')} (${noms}). Pour afficher les bibliothèques, ajoute "includeLibraries": true dans .waferscape.json.`
+      : `${dire(copies.length, 'library folder skipped', 'library folders skipped')} (${noms}). To show libraries, set "includeLibraries": true in .waferscape.json.`);
+  }
   if (cible === 'fr') {
     if (coupes) notes.push(`${regroupe ? dire(coupes, 'lien entre bâtiments non dessiné', 'liens entre bâtiments non dessinés') : dire(coupes, 'lien non dessiné', 'liens non dessinés')} (plafond de ${nombre(plafond, cible)}). Lever le plafond : "maxLinks" dans .waferscape.json.`);
     if (ignorees) notes.push(`${dire(ignorees, 'table lue une seule fois non dessinée', 'tables lues une seule fois non dessinées')}.`);

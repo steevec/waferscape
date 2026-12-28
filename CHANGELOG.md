@@ -4,6 +4,7 @@
 
 ### Analysis
 
+- The analyzer skips copied library folders when both their name and a signature file match. The summary lists the libraries and counts skipped folders. Set `"includeLibraries": true` in `.waferscape.json` to include them again.
 - The analyzer now reads UTF-16 LE and BE files with a byte order mark, including Windows PowerShell scripts and SQL schemas.
 - PHP and HTML forms and JavaScript requests such as `fetch('save.php')` now link to PHP files relative to the page, including calls in scripts loaded by that page. Ambiguous targets are skipped.
 - HTTP links, search and file details now use literal FastAPI, Flask and Express router prefixes, including multiple mounts of the same router.
