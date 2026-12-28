@@ -352,6 +352,20 @@ Un appel sortant n’est pas une route : `xhr.open('GET', '/x')`, `client.reques
 un appel dont la réponse est attendue ou gardée. Un fichier de test ne répond à aucune page.
 Un `fetch` écrit en clair peut viser une route courte (`/etat`) ou relative (`./api/model`, lue depuis la racine du site).
 
+L’emplacement du fichier donne aussi son adresse si ses exports confirment son rôle. La dernière racine
+correspondante est retenue, y compris dans un dépôt qui réunit plusieurs applications.
+
+| Convention | Export attendu | Exemple de fichier | Adresse |
+|---|---|---|---|
+| Next.js App Router | méthode HTTP nommée, comme `GET` ou `POST` | `src/app/(admin)/@panel/api/users/[id]/route.ts` | `/api/users/{id}` |
+| Next.js Pages API | export par défaut | `pages/api/users/index.js` | `/api/users` |
+| SvelteKit | méthode HTTP nommée | `src/routes/(admin)/status/+server.ts` | `/status` |
+
+Les groupes `(nom)` et les emplacements parallèles `@nom` de l’App Router ne figurent pas dans l’adresse.
+Un paramètre `[id]` occupe un segment. En fin de route, `[...x]` et `[[...x]]` apparaissent sous la forme
+`*`. Avec Next.js, seul le second accepte aussi le chemin sans segment supplémentaire. Une adresse exacte
+l’emporte sur un paramètre ou un joker. Ces routes alimentent les liens HTTP, la recherche et la fiche.
+
 En Python, `from pkg import a, b` ajoute une référence par nom résolu. Chaque nom pointe vers son
 sous-module (`pkg/a.py`) ou son sous-paquet (`pkg/a/__init__.py`). Les autres noms comptent pour
 `pkg.py` ou `pkg/__init__.py`. Un `__init__.py` vide est absent de la ville et ne reçoit aucun lien.

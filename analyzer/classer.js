@@ -105,6 +105,9 @@ const classeOuFonctions = (e) => (e.classes && (e.fonctions || 0) <= e.classes +
 // Un JavaScript côté navigateur : composant, page ou fonctions ; côté serveur : route, modèle de
 // données, classe ou fonctions. Les genres ne se ressemblent pas d'un côté à l'autre.
 function classerJs(e, nom, base, ext, dossiers, test, prior) {
+  if (!test && e.routeFichier) return { layer: 'server', kind: 'routes' };
+  // Dans SvelteKit, le dossier « routes » contient aussi les écrans qui appellent les +server.
+  if (!test && nom === '+page.svelte' && dossiers.some((d, i) => d === 'routes' && dossiers[i - 1] === 'src')) return { layer: 'front', kind: 'component' };
   const { cote, hesite } = coteJs(e, dossiers, nom, prior), dernier = dossiers[dossiers.length - 1] || '', data = roleLePlusProfond(dossiers) === 'data';
   const g = {};
   if (test) { g.layer = cote; g.kind = 'test'; }

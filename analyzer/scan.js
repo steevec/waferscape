@@ -862,7 +862,54 @@ function releverDepuisRacine(code, m, positions, parentheseFermante, imports) {
   return trouves;
 }
 
-function extraireJs(texte, signaler) {
+// Les exports directs et les réexports (« export { handler as GET } ») doivent être
+// au niveau du module. Le masque écarte les exemples dans les chaînes et commentaires.
+const VERBE_HTTP = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/;
+function exporteRoute(m, prof, fermeture, pages) {
+  for (const r of m.matchAll(/(?<![\w$.])export\b\s*(?:(default)\b|(?:(?:async\s+)?function|const|let|var)\s+([\w$]+)|(?:(const|let|var)\s*)?\{)/g)) {
+    if (prof[r.index]) continue;
+    if (!r[0].endsWith('{')) {
+      if (pages ? r[1] : VERBE_HTTP.test(r[2])) return true;
+      continue;
+    }
+    const debut = r.index + r[0].length, fin = fermeture(debut - 1);
+    // Dans « export const { GET, POST } = … », c'est le nom local qui est exporté.
+    const motif = r[3] ? /^(?:[\w$]+\s*:\s*)?([\w$]+)$/ : /^(?:[\w$]+\s+as\s+)?([\w$]+)$/;
+    for (const item of m.slice(debut, fin).split(',')) {
+      const nom = motif.exec(item.trim())?.[1];
+      if (pages ? nom === 'default' : VERBE_HTTP.test(nom)) return true;
+    }
+  }
+  return false;
+}
+
+function routeDuFichier(chemin, m, prof, fermeture) {
+  if (!/\.[jt]sx?$/.test(chemin) || chemin.endsWith('.d.ts')) return;
+  const dossiers = chemin.split('/'), nom = dossiers.pop();
+  // Remonter depuis le fichier pour retenir la dernière racine pertinente du monorepo.
+  for (let i = dossiers.length - 1; i >= 0; i--) {
+    const app = dossiers[i] === 'app' && /^route\.[jt]s$/.test(nom);
+    const kit = dossiers[i] === 'routes' && dossiers[i - 1] === 'src' && /^\+server\.[jt]s$/.test(nom);
+    const pages = dossiers[i] === 'pages' && dossiers[i + 1] === 'api';
+    if (!app && !kit && !pages) continue;
+    if (!exporteRoute(m, prof, fermeture, pages)) return;
+    const parties = dossiers.slice(i + 1);
+    if (pages && !/^index\.[jt]sx?$/.test(nom)) parties.push(nom.slice(0, nom.lastIndexOf('.')));
+    const segments = [];
+    let obligatoire = false;
+    for (const s of parties) {
+      if (!pages && (/^\(.+\)$/.test(s) || (app && s.startsWith('@')))) continue;
+      if (app && s.startsWith('_')) return;
+      if (/^\[\.\.\.[^\]]+\]$|^\[\[\.\.\.[^\]]+\]\]$/.test(s)) {
+        obligatoire = !kit && !s.startsWith('[[');
+        segments.push('*');
+      } else segments.push(s.replace(/^\[([^\]]+)\]$/, '{$1}'));
+    }
+    return { adresse: '/' + segments.join('/'), obligatoire };
+  }
+}
+
+function extraireJs(texte, signaler, chemin = '') {
   const a = masquerJs(texte, true), b = masquerJs(texte, false);
   const m = a.m, code = b.m;
   const e = { lang: 'js', lignes: compterLignes(texte) };
@@ -932,9 +979,15 @@ function extraireJs(texte, signaler) {
   }
   for (const r of code.matchAll(ROUTES_DECORATEUR)) chemins.add(r[2]);
   releverRoutesVerbe(code, m, prof, fermeture, chemins);
+  const route = routeDuFichier(chemin, m, prof, fermeture);
+  if (route) { e.routeFichier = route; chemins.add(route.adresse); }
   const demandes = new Set();
   // Dans le texte brut : `code` vide les gabarits (« fetch(`/notes?x=${y}`) »).
-  for (const r of texte.matchAll(ADRESSE_FETCH)) if (r[2] && m[r.index] === texte[r.index] && !STATIQUE.has(r[2].split('.').pop().toLowerCase())) demandes.add('/' + r[2]);
+  for (const r of texte.matchAll(ADRESSE_FETCH)) {
+    // « / » est la racine, contrairement à « ./ » et au début de « /$… ».
+    if (!r[2] && (!r[0].endsWith(r[1] + '/') || texte[r.index + r[0].length] === '$')) continue;
+    if (m[r.index] === texte[r.index] && !STATIQUE.has(r[2].split('.').pop().toLowerCase())) demandes.add('/' + r[2]);
+  }
   const urls = urlsDesChaines(a.chaines);
   e.classes = classes.length; e.methodes = methodes; e.fonctions = fonctions;
   if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
@@ -1193,7 +1246,7 @@ export function extraire(langue, texte, chemin = '', signaler) {
   if (!t.trim() || t.slice(0, 8000).includes('\u0000')) return null;
   switch (langue) {
     case 'php': return extrairePhp(t, signaler);
-    case 'js': case 'ts': return extraireJs(t, signaler);
+    case 'js': case 'ts': return extraireJs(t, signaler, chemin);
     case 'vue': case 'svelte': return extraireComposant(t, langue, signaler);
     case 'py': return extrairePython(t, chemin, signaler);
     case 'prisma': return { lang: 'prisma', lignes: compterLignes(t), ...prisma(masquerJs(t, true).m, t) };

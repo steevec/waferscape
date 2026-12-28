@@ -280,29 +280,38 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
   // Routes déclarées par les fichiers serveur et données, indexées par leur premier tronçon. Un test qui monte un faux
   // serveur ne répond à aucune page.
   const indexRoutes = new Map();
+  const sansPrefixe = [];
   for (const r of recs) {
     if ((coucheDe(r) !== 'server' && coucheDe(r) !== 'data') || r.kind === 'test') continue;
     for (const c of r.e.chemins || []) {
       const segs = segments(c);
-      if (!segs.length) continue;
-      if (!indexRoutes.has(segs[0])) indexRoutes.set(segs[0], []);
-      indexRoutes.get(segs[0]).push({ segs, rec: r });
+      const fichier = r.e.routeFichier?.adresse === c;
+      if (!segs.length && (!fichier || c !== '/')) continue;
+      const route = { segs, rec: r, obligatoire: fichier && r.e.routeFichier.obligatoire };
+      if (fichier && (PARAMETRE.test(segs[0]) || segs[0] === '*')) sansPrefixe.push(route);
+      else {
+        if (!indexRoutes.has(segs[0])) indexRoutes.set(segs[0], []);
+        indexRoutes.get(segs[0]).push(route);
+      }
     }
   }
-  // La route qui répond à cette adresse : mêmes tronçons, un paramètre pouvant en tenir lieu ; la exacte d'abord.
+  // La route qui répond à cette adresse : mêmes tronçons, un paramètre pouvant en tenir lieu.
   const routePour = (url) => {
+    // Un joker à la racine ne doit pas capter les liens vers un autre site.
+    if (/^(?:\/\/|[\w+.-]+:)/.test(url)) return null;
     const segs = segments(url);
-    if (!segs.length) return null;
-    let trouve = null, avecParam = false;
-    for (const r of indexRoutes.get(segs[0]) || []) {
+    if (!segs.length && !/^\/(?:[?#]|$)/.test(url)) return null;
+    let trouve = null, meilleur = Infinity;
+    for (const routes of [indexRoutes.get(segs[0]) || [], sansPrefixe]) for (const r of routes) {
       const fin = r.segs[r.segs.length - 1] === '*', n = r.segs.length - (fin ? 1 : 0);
-      if (fin ? segs.length < n : segs.length !== n) continue;
-      let ok = true, param = false;
+      if (fin ? segs.length < n + (r.obligatoire ? 1 : 0) : segs.length !== n) continue;
+      // Une route fixe prime sur un paramètre, puis sur un joker (le plus précis d'abord).
+      let ok = true, score = fin ? segs.length + 1 + (segs.length - n) : 0;
       for (let i = 0; i < n; i++) {
-        if (PARAMETRE.test(r.segs[i])) param = true;
+        if (PARAMETRE.test(r.segs[i])) score++;
         else if (r.segs[i] !== segs[i]) { ok = false; break; }
       }
-      if (ok && (!trouve || (avecParam && !param))) { trouve = r.rec; avecParam = param; }
+      if (ok && score < meilleur) { trouve = r.rec; meilleur = score; }
     }
     return trouve;
   };

@@ -52,24 +52,102 @@ test('coût linéaire', () => {
   assert.ok(performance.now() - debut < 8000);
 });
 
-test('la page est reliée au fichier de routes, pas au client ni au test', () => {
+test('les exports confirment les routes Next.js et SvelteKit, même en monorepo', () => {
+  for (const [chemin, code, adresse] of [
+    ['app/api/users/route.ts', 'export async function GET() {}', '/api/users'],
+    ['app/web/src/app/(admin)/@modal/users/[id]/route.js', 'export const POST = f', '/users/{id}'],
+    ['app/api/auth/route.ts', 'export const { GET, POST } = handlers', '/api/auth'],
+    ['src/app/api/auth/[...nextauth]/route.ts', 'export { handler as GET, handler as POST }', '/api/auth/*'],
+    ['pages/api/index.js', 'export default handler', '/api'],
+    ['apps/web/src/pages/api/users/[id].ts', 'export default function f() {}', '/api/users/{id}'],
+    ['pages/api/users/index.ts', "export { default } from './f'", '/api/users'],
+    ['apps/web/src/routes/(auth)/session/+server.js', "export { DELETE } from './handler'", '/session'],
+    ['src/routes/[lang]/news/+server.ts', 'export const PATCH: RequestHandler = f', '/{lang}/news'],
+  ]) assert.deepEqual(extraire('js', code, chemin).chemins, [adresse], chemin);
+
+  for (const [chemin, code] of [
+    ['app/api/users/route.ts', 'function GET() {} // export { GET }'],
+    ['app/route.js', "export default 'export const GET = f'"],
+    ['app/route.ts', 'export { GET as autre }'],
+    ['app/page.tsx', 'export default function Page() {}'],
+    ['app/_interne/route.ts', 'export const HEAD = f'],
+    ['api/route.js', 'export function GET() {}'],
+    ['pages/api/users.ts', 'export const GET = f'],
+    ['pages/api/types.d.ts', 'export default interface User {}'],
+    ['pages/index.js', 'export default f'],
+    ['routes/+server.js', 'export const GET = f'],
+    ['src/routes/+server.ts', 'export type GET = string'],
+  ]) assert.equal(extraire('js', code, chemin).chemins, undefined, chemin);
+});
+
+function analyserRoutes(fichiers) {
   const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'waferscape-routes-'));
   try {
-    const fichiers = {
-      'public/page.html': "<script>fetch('/archives'); fetch('./api/etat'); fetch('/conversation/' + id);</script>\n",
-      'server/a.js': "module.exports = (routeur) => { routeur.ajouter('GET', '/archives', f); };\n",
-      'server/b.js': "module.exports = (routeur) => { routeur.prefixe('GET', '/api/etat', f); };\n",
-      'server/c.js': "module.exports = (routeur) => { routeur.prefixe('GET', '/x', f); routeur.prefixe(null, '/conversation/', f); };\n",
-      'server/client.js': "http.get({ host: 'h', path: '/archives' });\n",
-      'server/archives.js': 'function f() {}\n',
-      'server/a.test.js': "test('x', () => { app.get('/archives', f); });\n",
-    };
     for (const [nom, texte] of Object.entries(fichiers)) {
       fs.mkdirSync(path.dirname(path.join(racine, nom)), { recursive: true });
       fs.writeFileSync(path.join(racine, nom), texte);
     }
     const m = analyser(racine, { cache: false }), noms = new Map(m.elements.map((e) => [e.id, e.path]));
-    assert.deepEqual(m.links.filter((l) => l.kind === 'http').map((l) => `${noms.get(l.from)} ${noms.get(l.to)}`).sort(),
-      ['public/page.html server/a.js', 'public/page.html server/b.js', 'public/page.html server/c.js']);
+    const liens = m.links.filter((l) => l.kind === 'http').map((l) => `${noms.get(l.from)} ${noms.get(l.to)}`).sort();
+    return { liens, elements: m.elements };
   } finally { fs.rmSync(racine, { recursive: true, force: true }); }
+}
+
+test('la page est reliée au fichier de routes, pas au client ni au test', () => {
+  const { liens } = analyserRoutes({
+    'public/page.html': "<script>fetch('/archives'); fetch('./api/etat'); fetch('/conversation/' + id);</script>\n",
+    'server/a.js': "module.exports = (routeur) => { routeur.ajouter('GET', '/archives', f); };\n",
+    'server/b.js': "module.exports = (routeur) => { routeur.prefixe('GET', '/api/etat', f); };\n",
+    'server/c.js': "module.exports = (routeur) => { routeur.prefixe('GET', '/x', f); routeur.prefixe(null, '/conversation/', f); };\n",
+    'server/client.js': "http.get({ host: 'h', path: '/archives' });\n",
+    'server/archives.js': 'function f() {}\n',
+    'server/a.test.js': "test('x', () => { app.get('/archives', f); });\n",
+  });
+  assert.deepEqual(liens,
+    ['public/page.html server/a.js', 'public/page.html server/b.js', 'public/page.html server/c.js']);
+});
+
+test('les pages atteignent les routes par leur adresse, visible dans la fiche', () => {
+  const get = 'export async function GET() {}';
+  const { liens, elements } = analyserRoutes({
+    'app/users/page.tsx': "fetch('/api/users'); fetch('/api/users/42'); fetch('/api/users/me'); fetch('/');",
+    'app/api/users/route.ts': get,
+    'app/api/users/[id]/route.ts': get,
+    'app/route.ts': get,
+    'pages/api/users/me.js': 'export default handler',
+    'src/routes/+page.svelte': "<script>fetch('/status'); fetch('/fr/news');</script>",
+    'src/routes/(admin)/status/+server.ts': get,
+    'src/routes/[lang]/news/+server.js': get,
+  });
+  assert.deepEqual(liens, [
+    'app/users/page.tsx app/api/users/[id]/route.ts',
+    'app/users/page.tsx app/api/users/route.ts',
+    'app/users/page.tsx app/route.ts',
+    'app/users/page.tsx pages/api/users/me.js',
+    'src/routes/+page.svelte src/routes/(admin)/status/+server.ts',
+    'src/routes/+page.svelte src/routes/[lang]/news/+server.js',
+  ]);
+  for (const e of elements.filter((e) => !e.path.includes('page.'))) {
+    assert.deepEqual(e.role ?? { layer: e.layer, kind: e.kind }, { layer: 'server', kind: 'routes' }, e.path);
+    assert.equal(e.routes.length, 1);
+  }
+  assert.deepEqual(elements.find((e) => e.path === 'app/api/users/[id]/route.ts').routes, ['/api/users/{id}']);
+});
+
+test('un joker Next.js obligatoire refuse le chemin vide, un joker facultatif le sert', () => {
+  const get = 'export const GET = handler';
+  const { liens } = analyserRoutes({
+    'app/files/[...x]/route.ts': get,
+    'app/docs/[[...x]]/route.ts': get,
+    'app/docs/a/route.ts': get,
+    'pages/racine.tsx': "fetch('/files'); fetch('/docs');",
+    'pages/profond.tsx': "fetch('/files/a/b'); fetch('/docs/a/b');",
+    'pages/exact.tsx': "fetch('/docs/a');",
+  });
+  assert.deepEqual(liens, [
+    'pages/exact.tsx app/docs/a/route.ts',
+    'pages/profond.tsx app/docs/[[...x]]/route.ts',
+    'pages/profond.tsx app/files/[...x]/route.ts',
+    'pages/racine.tsx app/docs/[[...x]]/route.ts',
+  ]);
 });
