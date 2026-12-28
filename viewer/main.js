@@ -383,7 +383,13 @@ aideLegende.textContent = TACTILE
   ? texte('Tap a layer, a kind or a module name to isolate it, the eye to hide a kind. Drag to rotate, drag with two fingers to pan, pinch to zoom, tap a building for details.', 'Touche une couche, un genre ou un nom de module pour l’isoler, l’œil pour masquer un genre. Glisser : tourner ; glisser à deux doigts : déplacer ; pincer : zoomer ; toucher un bâtiment : sa fiche.')
   : texte('Click a layer, a kind or a module name to isolate it, the eye to hide a kind. Drag to rotate, right-drag to pan, scroll to zoom, click a building for details.', 'Clique sur une couche, un genre ou un nom de module pour l’isoler, sur l’œil pour masquer un genre. Glisser : tourner ; clic droit : déplacer ; molette : zoomer ; clic sur un bâtiment : sa fiche.');
 genres.append(aideLegende);
-legende.open = innerWidth >= 1100 && innerHeight >= 640;
+// Le titre principal s'active aussi au clavier. Déplier une sous-rubrique ne fixe pas le choix.
+let legendeAutomatique = true;
+legende.querySelector('summary').addEventListener('click', () => { legendeAutomatique = false; }, { once: true });
+function ajusterLegende() {
+  if (legendeAutomatique) legende.open = innerWidth >= 1100 && innerHeight >= 640;
+}
+ajusterLegende();
 document.getElementById('symboles').innerHTML = `<div style="margin-top:8px;font-weight:600">${texte('Links between modules (up to 8 bars)', 'Liens entre modules (8 barres max.)')}</div><div><i style="background:#39bcff"></i>${texte('Incoming', 'Entrants')}</div><div><i style="background:#ff9c34"></i>${texte('Outgoing', 'Sortants')}</div>`
   + `<div style="margin-top:8px;font-weight:600">${texte('Pulses', 'Impulsions')}</div><div style="opacity:.8;max-width:240px">${texte('Frequency reflects code references, not runtime activity. Color indicates a typical operation for this link type. Import links dim when they make up most of the project.', 'Cadence : nombre de références relevées dans le code, pas une mesure d’exécution. Couleur : opération typique de ce genre de lien. Les liens d’import baissent quand ils dominent le projet.')}</div>` + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
 // Couches dépliées si toute la légende tient dans l'écran avec elles ; sinon une ligne, à déplier.
@@ -1084,7 +1090,9 @@ function suivreDepart() {
   if (params.get('vue') === 'proche') return;
   const { position, cible, recul, decalage: part } = vueDepart(), auDepart = camera.position.distanceTo(depart.position) < radius * 0.01;
   depart.position.set(...position); depart.cible.set(...cible); depart.decalage = part;
-  controls.maxDistance = Math.max(radius * 5, recul); reculEnsemble = recul;
+  // En portrait, la cible peut être sous le centre. OrbitControls mesure depuis cette cible :
+  // un plafond trop court déplace la caméra et la vue de départ n'est plus reconnue au retour.
+  controls.maxDistance = Math.max(radius * 5, recul, depart.position.distanceTo(depart.cible)); reculEnsemble = recul;
   camera.far = Math.max(camera.far, recul + radius * 2);
   scene.fog.near = Math.max(scene.fog.near, recul + radius * 0.85);
   scene.fog.far = scene.fog.near + radius * 3;
@@ -1360,6 +1368,7 @@ addEventListener('resize', () => {
   redessiner(); dernierGeste = performance.now();
   camera.aspect = innerWidth / innerHeight;
   renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
+  ajusterLegende();
   suivreDepart(); // téléphone tourné, fenêtre rétrécie : le wafer tient toujours en entier
   camera.updateProjectionMatrix();
 });
