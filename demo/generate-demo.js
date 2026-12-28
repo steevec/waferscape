@@ -21,9 +21,14 @@ function rng(seed) {
 }
 
 const MODULES = [
-  { name: 'catalog', weight: 2.2 }, { name: 'cart', weight: 1.4 }, { name: 'checkout', weight: 1.8 },
-  { name: 'account', weight: 1.5 }, { name: 'admin', weight: 2.4 }, { name: 'blog', weight: 1.1 },
-  { name: 'payment', weight: 1.2 }, { name: 'search', weight: 1.0 },
+  { name: 'catalog', weight: 2.2, tables: ['products', 'brands', 'categories', 'tags', 'images', 'variants', 'reviews', 'collections', 'prices', 'suppliers'] },
+  { name: 'cart', weight: 1.4, tables: ['items', 'coupons', 'totals', 'rules', 'notes', 'sessions'] },
+  { name: 'checkout', weight: 1.8, tables: ['orders', 'addresses', 'shipments', 'carriers', 'steps', 'taxes', 'quotes', 'returns'] },
+  { name: 'account', weight: 1.5, tables: ['users', 'profiles', 'addresses', 'logins', 'preferences', 'favorites', 'notifications'] },
+  { name: 'admin', weight: 2.4, tables: ['users', 'roles', 'permissions', 'audits', 'settings', 'tasks', 'alerts', 'sessions', 'menus', 'reports', 'invites'] },
+  { name: 'blog', weight: 1.1, tables: ['posts', 'comments', 'authors', 'tags', 'categories'] },
+  { name: 'payment', weight: 1.2, tables: ['methods', 'transactions', 'gateways', 'invoices', 'refunds'] },
+  { name: 'search', weight: 1.0, tables: ['queries', 'results', 'filters', 'suggestions'] },
 ];
 
 // Adresses d'un fichier de routes, autant que sa fiche en compte (21 au plus). Sans tirage : la ville d'une graine reste la même.
@@ -65,9 +70,12 @@ export function generateDemo({ seed = 7 } = {}) {
       data.push(add({ name: `${m.name[0].toUpperCase() + m.name.slice(1)}Repository${i || ''}.php`, path: `src/data/${m.name}/repo-${i}.php`, layer: 'data', module: m.name, kind: 'model', lines: Math.round(50 + c * 700), complexity: c, features: { methods: Math.round(2 + c * 20), sql: Math.round(2 + c * 25) } }));
     }
     const nTab = Math.max(1, Math.round(between(1.5, 4.5) * w));
+    // Tirage sans remise sur une copie par génération. Un seul tirage par nom pour garder la même ville.
+    const noms = [...m.tables];
     for (let i = 0; i < nTab; i++) {
       const cols = Math.round(between(3, 32));
-      tables.push(add({ name: `${m.name}_${pick(['item', 'line', 'log', 'meta', 'link', 'state', 'event', 'option'])}${i}`, path: `db/${m.name}`, layer: 'database', module: m.name, kind: 'table', lines: cols, complexity: cols / 32, features: { columns: cols, foreignKeys: Math.round(r() * 3), rows: Math.round(Math.pow(10, between(1, 6.5))) } }));
+      const [nom] = noms.splice(Math.floor(r() * noms.length), 1);
+      tables.push(add({ name: `${m.name}_${nom}`, path: `db/${m.name}`, layer: 'database', module: m.name, kind: 'table', lines: cols, complexity: cols / 32, features: { columns: cols, foreignKeys: Math.round(r() * 3), rows: Math.round(Math.pow(10, between(1, 6.5))) } }));
     }
     // Liens : interface -> pages, composants -> routes, routes -> services -> dépôts -> tables.
     links.push({ from: entry.id, to: front[0].id, kind: 'include' });
