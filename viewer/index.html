@@ -188,6 +188,10 @@
     .etiquette-module { padding:4px 8px; font-size:11px; letter-spacing:.1em; }
     .etiquette-module.serree { padding:3px 6px; font-size:10px; letter-spacing:.03em; }
   }
+  /* À 320 px, reprendre un peu de l'espace entre les commandes et le titre pour garder le nom entier. */
+  @media (max-width:350px) {
+    #titre { max-width:calc(100% - 194px); letter-spacing:.12em; }
+  }
   /* Au doigt : cibles d'au moins 40 px. Le champ passe à 16 px, sans quoi iOS zoome la page à la saisie. */
   @media (pointer:coarse) {
     #commandes button, #champ, #legende .genre, #legende .oeil, #legende .reafficher, #fiche button, #fiche .ouvrir, #fiche .groupe summary, #resultats button, #chargement button { min-height:40px; }
