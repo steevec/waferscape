@@ -16,6 +16,21 @@ test('la démo couvre les dix genres et les cinq couches', () => {
   for (const l of m.links) assert.equal(NOMS_LIEN[l.kind].length, 2, `lien sans nom : ${l.kind}`);
 });
 
+test('chaque table de la démo indique ses clés étrangères sortantes, y compris quand il n’y en a aucune', () => {
+  for (const seed of [0, 7, 42]) {
+    const { elements, links } = generateDemo({ seed });
+    const tables = elements.filter((e) => e.kind === 'table');
+    const fk = links.filter((l) => l.kind === 'fk');
+    assert.ok(fk.length > 0 && fk.length < tables.length);
+    for (const table of tables) {
+      const n = fk.filter((l) => l.from === table.id).length;
+      const contexte = `graine ${seed}, ${table.id} (${table.name})`;
+      assert.equal(table.features.foreignKeys, n, contexte);
+      assert.deepEqual(traitsDe(table).filter((t) => t.includes('clé')), n ? [`${n} ${n === 1 ? 'clé étrangère' : 'clés étrangères'}`] : [], contexte);
+    }
+  }
+});
+
 test('chaque lien de la démo est compté une fois à chaque bout', () => {
   const m = generateDemo();
   const attends = new Map(m.elements.map((e) => [e.id, { entrants: 0, sortants: 0 }]));

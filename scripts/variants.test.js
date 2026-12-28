@@ -47,7 +47,7 @@ test('une classe simple prend sa pièce en dernier recours', () => {
   assert.equal(profile(e).key, null);
 });
 
-test('les vingt-deux variantes sont accessibles sur les données de démo', () => {
+test('la démo et une table à deux clés étrangères couvrent les vingt-deux variantes', () => {
   const found = new Set();
   for (let seed = 0; seed < 50; seed++) {
     for (const e of generateDemo({ seed }).elements) {
@@ -55,6 +55,9 @@ test('les vingt-deux variantes sont accessibles sur les données de démo', () =
       if (key) found.add(key);
     }
   }
+  // La démo génère au plus une clé étrangère par table. La variante relationnelle en exige deux.
+  assert.ok(!found.has('table_relations'));
+  found.add(profile({ kind: 'table', features: { foreignKeys: 2 } }).key);
   assert.equal(found.size, 22);
   assert.deepEqual(new Set([...found, ...[...found].map(seconde).filter(Boolean)]), new Set(variants));
 });

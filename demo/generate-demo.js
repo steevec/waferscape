@@ -75,7 +75,8 @@ export function generateDemo({ seed = 7 } = {}) {
     for (let i = 0; i < nTab; i++) {
       const cols = Math.round(between(3, 32));
       const [nom] = noms.splice(Math.floor(r() * noms.length), 1);
-      tables.push(add({ name: `${m.name}_${nom}`, path: `db/${m.name}`, layer: 'database', module: m.name, kind: 'table', lines: cols, complexity: cols / 32, features: { columns: cols, foreignKeys: Math.round(r() * 3), rows: Math.round(Math.pow(10, between(1, 6.5))) } }));
+      r(); // Ancien tirage du nombre de clés étrangères, conservé pour ne pas décaler la suite.
+      tables.push(add({ name: `${m.name}_${nom}`, path: `db/${m.name}`, layer: 'database', module: m.name, kind: 'table', lines: cols, complexity: cols / 32, features: { columns: cols, foreignKeys: 0, rows: Math.round(Math.pow(10, between(1, 6.5))) } }));
     }
     // Liens : interface -> pages, composants -> routes, routes -> services -> dépôts -> tables.
     links.push({ from: entry.id, to: front[0].id, kind: 'include' });
@@ -84,7 +85,10 @@ export function generateDemo({ seed = 7 } = {}) {
     for (const s of server.slice(1)) if (s.kind !== 'test') links.push({ from: server[0].id, to: s.id, kind: 'call' });
     for (const s of server) if (s.kind === 'class' || s.kind === 'routes') links.push({ from: s.id, to: pick(data).id, kind: 'call' });
     for (const d of data) for (const t of tables) if (r() < 0.55) links.push({ from: d.id, to: t.id, kind: 'sql' });
-    for (let i = 1; i < tables.length; i++) if (r() < 0.5) links.push({ from: tables[i].id, to: tables[Math.floor(r() * i)].id, kind: 'fk' });
+    for (let i = 1; i < tables.length; i++) if (r() < 0.5) {
+      links.push({ from: tables[i].id, to: tables[Math.floor(r() * i)].id, kind: 'fk' });
+      tables[i].features.foreignKeys++;
+    }
   }
   // Quelques dépendances entre modules (le panier appelle le catalogue, etc.).
   const servers = elements.filter((e) => e.layer === 'server' && e.kind === 'class');
