@@ -21,8 +21,14 @@ de triangles à dessiner augmente avec le nombre d’exemplaires.
 
 Même avec les pièces, environ trois bâtiments sur huit prennent une silhouette
 procédurale (`viewer/silhouettes.js`), pour qu’un quartier ne répète pas la même
-pièce. Chaque genre a trois silhouettes en plus du bâtiment d’origine ; le tirage
+pièce. Chaque genre a quatre silhouettes en plus du bâtiment d’origine. Le tirage
 dépend de l’identifiant de l’élément et ne change pas d’un lancement à l’autre.
+
+La quatrième silhouette reprend les formes de la carte mère. Les classes ont
+deux puces jumelles, les fonctions des caloducs, les routes un répartiteur et
+les modèles des tiroirs de stockage. Les tests portent des sondes, les tables
+des alvéoles, les pages un objectif, les composants un quartz et les feuilles
+de style des guides lumineux. Ces formes sont aussi disponibles sans GLB.
 
 Une pièce absente ou illisible garde son bâtiment procédural. Pour comparer à
 cadrage identique, ouvre `/?vue=proche` puis `/?vue=proche&modeles=0`.

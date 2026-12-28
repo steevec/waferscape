@@ -5,6 +5,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { REPERES, SILHOUETTES, choisirSilhouette, gardePiece } from '../viewer/silhouettes.js';
 import { buildElement } from '../viewer/kit.js';
+import { seeded } from '../viewer/primitives.js';
 
 const TRIANGLES_MAX = 12000;
 function matieres() {
@@ -70,6 +71,19 @@ test('un bâtiment regroupé se juge sur la moyenne par fichier, pas sur la somm
     const groupe = (somme) => element(kind, 'groupe', { features: { [trait]: somme }, membres: [{}, {}, {}, {}] });
     assert.notEqual(choisirSilhouette(groupe(4 * seuil - 1)), forme, kind);
     assert.equal(choisirSilhouette(groupe(4 * seuil)), forme, kind);
+  }
+});
+
+test('la quatrième silhouette conserve les emplacements des pièces 3D existantes', () => {
+  for (const [kind, liste] of Object.entries(SILHOUETTES)) {
+    let nouvelles = 0;
+    for (let i = 0; i < 500; i++) {
+      const e = element(kind, kind + i);
+      const origine = seeded(e.id + ':silhouette')() < 0.25;
+      assert.equal(gardePiece(e), origine || seeded(e.id + ':piece')() < 0.5);
+      if (!gardePiece(e) && choisirSilhouette(e) === liste[4]) nouvelles++;
+    }
+    assert.ok(nouvelles > 0, kind);
   }
 });
 

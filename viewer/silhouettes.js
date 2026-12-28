@@ -662,17 +662,157 @@ function repere(e) {
   return regle && e.features?.[regle[0]] / (e.membres?.length || 1) >= regle[1] ? regle[2] : null;
 }
 
+// Platine des modules enfichables, avec quatre vis fendues en retrait.
+function platine(b, M, a, s) {
+  const y = socleBlanc(b, M, a, s);
+  for (const x of [-0.46 * s, 0.46 * s]) for (const z of [-0.46 * s, 0.46 * s]) {
+    b.cyl(M.deep(), s * 0.038, s * 0.038, 0.018, x, y, z, 12);
+    b.cyl(M.metal(), s * 0.026, s * 0.03, 0.018, x, y + 0.018, z, 12);
+    b.slab(M.deep(), s * 0.04, 0.005, s * 0.008, x, y + 0.036, z, 0.7);
+  }
+  return y;
+}
+
+// Deux puces jumelles reliées par des pistes dorées sur un interposeur.
+function jumelles(b, M, e, s, r, o) {
+  const a = couleur(e), y = platine(b, M, a, s), h = haut(e, 0.4, 1.6, 0.045);
+  const n = nombre(e.features.methods, 4, 1, 4, 11);
+  for (let i = 0; i < n; i++) b.slab(M.light(DORE, 0.65), s * 0.3, 0.04, s * 0.025, 0, y, s * 0.7 * ((i + 0.5) / n - 0.5));
+  for (const x of [-0.26 * s, 0.26 * s]) {
+    b.box(M.gunmetal(), s * 0.42, h, s * 0.88, x, y, 0);
+    for (let j = -3; j <= 3; j++) b.slab(M.light(DORE, 0.45), s * 0.018, h * 0.3, s * 0.9, x + j * s * 0.042, y + h * 0.12, 0);
+    b.box(M.light(a, 0.7), s * 0.38, 0.04, s * 0.8, x, y + h, 0, 0, 0.015);
+    b.box(M.metal(), s * 0.39, 0.1, s * 0.81, x, y + h + 0.04, 0, 0, 0.04);
+    toitLong(o, 0, s * 0.34, s * 0.76, x, y + h + 0.14, s);
+  }
+}
+
+// Caloducs parallèles entre deux peignes de refroidissement.
+function caloducs(b, M, e, s, r, o) {
+  const y = socleBlanc(b, M, couleur(e), s), h = haut(e, 0.55, 1.9, 0.055);
+  const n = nombre(e.features.functions, 3, 2, 2, 5);
+  for (const x of [-0.35 * s, 0.35 * s]) {
+    b.box(M.gunmetal(), s * 0.28, h, s * 0.94, x, y, 0);
+    for (let j = 0; j < 6; j++) b.slab(M.metal(), s * 0.3, h * 0.075, s * 0.96, x, y + h * (0.1 + j * 0.14), 0);
+    toitLong(o, 0, s * 0.25, s * 0.86, x, y + h, s);
+  }
+  for (let i = 0; i < n; i++) {
+    const z = s * 0.8 * ((i + 0.5) / n - 0.5);
+    couche(b, M.chrome(), s * 0.058, s * 0.48, 0, y + h * 0.7, z);
+    for (const x of [-0.16 * s, 0.16 * s]) couche(b, M.light(DORE, 0.75), s * 0.065, s * 0.045, x, y + h * 0.7, z);
+  }
+}
+
+// Répartiteur à prises rectangulaires en façade.
+function repartiteur(b, M, e, s) {
+  const a = couleur(e), y = platine(b, M, a, s), h = haut(e, 0.55, 1.7, 0.045);
+  const n = nombre(e.features.routes, 3, 1, 2, 7), p = s * 0.9 / n;
+  b.box(M.ceramic(a), s, h, s * 0.72, 0, y, 0);
+  grille(b, M, s * 0.68, s * 0.4, 0, y + h, 0);
+  for (let i = 0; i < n; i++) for (const k of [-1, 1]) {
+    const x = p * (i - (n - 1) / 2);
+    b.slab(M.gunmetal(), p * 0.9, h * 0.7, s * 0.15, x, y + h * 0.15, k * s * 0.4);
+    b.slab(M.deep(), p * 0.72, h * 0.46, s * 0.02, x, y + h * 0.27, k * s * 0.475);
+    b.slab(M.light(k > 0 ? BLEU : DORE, 1), p * 0.54, h * 0.07, s * 0.02, x, y + h * 0.34, k * s * 0.485);
+  }
+}
+
+// Tiroirs de stockage à poignée et voyant individuel.
+function tiroirs(b, M, e, s) {
+  const a = couleur(e), y = socleBlanc(b, M, a, s), n = nombre(e.features.sql, 8, 3, 2, 6);
+  const h = haut(e, 0.9, 2.8, 0.07), p = h / n;
+  b.box(M.ceramic(a), s * 0.95, h + 0.14, s * 0.8, 0, y, 0);
+  for (let i = 0; i < n; i++) {
+    const t = y + 0.07 + p * i;
+    b.slab(M.gunmetal(), s * 0.83, p * 0.9, s * 0.9, 0, t, 0);
+    b.slab(M.metal(), s * 0.45, p * 0.25, s * 0.96, 0, t + p * 0.32, 0);
+    b.slab(M.light(a, 1), s * 0.065, p * 0.2, s * 0.92, s * 0.33, t + p * 0.35, 0);
+  }
+  grille(b, M, s * 0.52, s * 0.42, 0, y + h + 0.14, 0);
+}
+
+// Banc de mesure à sondes verticales.
+function sondes(b, M, e, s) {
+  const y = platine(b, M, couleur(e), s), h = haut(e, 0.65, 2.2, 0.065);
+  const n = nombre(e.features.tests, 8, 3, 3, 6);
+  for (let i = 0; i < n; i++) {
+    const t = TAU * i / n, x = s * 0.33 * Math.cos(t), z = s * 0.33 * Math.sin(t);
+    b.cyl(M.gunmetal(), s * 0.105, s * 0.13, h * 0.45, x, y, z, 16);
+    for (const k of [0.12, 0.24, 0.36]) b.cyl(M.metal(), s * 0.13, s * 0.13, h * 0.045, x, y + h * k, z, 16);
+    b.cyl(M.metal(), s * 0.046, s * 0.068, h * 0.55, x, y + h * 0.45, z, 16);
+    b.cyl(M.light(DORE, 1), s * 0.04, s * 0.052, h * 0.1, x, y + h, z, 16);
+  }
+  condensateur(b, M, s * 0.15, h * 0.68, 0, y, 0);
+}
+
+// Cartouches de données hexagonales, une cellule centrale entourée de satellites.
+function alveoles(b, M, e, s, r, o) {
+  const a = couleur(e), y = platine(b, M, a, s), h = haut(e, 0.6, 2, 0.06);
+  const n = nombre(e.features.columns, 20, 4, 3, 6);
+  for (let i = 0; i <= n; i++) {
+    const t = TAU * i / n, x = i ? s * 0.34 * Math.cos(t) : 0, z = i ? s * 0.34 * Math.sin(t) : 0;
+    const H = i ? h * 0.7 : h;
+    b.cyl(M.gunmetal(), s * 0.155, s * 0.155, H, x, y, z, 6);
+    b.cyl(M.light(a, 0.8), s * 0.145, s * 0.145, 0.04, x, y + H, z, 6);
+    b.cyl(M.ceramic(a), s * 0.125, s * 0.155, 0.1, x, y + H + 0.04, z, 6);
+    b.cyl(M.deep(), s * 0.09, s * 0.09, 0.025, x, y + H + 0.14, z, 6);
+    b.cyl(M.light(i ? DORE : BLEU, 0.6), s * 0.045, s * 0.045, 0.03, x, y + H + 0.165, z, 6);
+  }
+  o.contacts(y);
+}
+
+// Objectif optique à bague crantée.
+function objectif(b, M, e, s) {
+  const a = couleur(e), y = platine(b, M, a, s), h = haut(e, 0.4, 1.5, 0.04);
+  b.cyl(M.gunmetal(), s * 0.42, s * 0.47, h, 0, y, 0, 48);
+  b.ring(M.metal(), s * 0.37, s * 0.05, 0, y + h, 0, 40);
+  b.ring(M.light(BLEU, 1), s * 0.29, s * 0.015, 0, y + h, 0, 40);
+  b.cyl(M.deep(), s * 0.17, s * 0.22, s * 0.09, 0, y + h, 0, 32);
+  b.ring(M.light(BLEU, 0.5), s * 0.1, s * 0.012, 0, y + h + s * 0.09, 0, 32);
+  b.sphere(M.glass(), s * 0.265, 0, y + h, 0, true);
+  const n = nombre(e.features.dom, 12, 2, 6, 18);
+  for (let i = 0; i < n; i++) {
+    const t = TAU * i / n;
+    b.slab(M.metal(), s * 0.06, h * 0.62, s * 0.08, s * 0.44 * Math.sin(t), y + h * 0.2, s * 0.44 * Math.cos(t), t);
+  }
+}
+
+// Résonateur à quartz entre deux rangées de contacts.
+function quartz(b, M, e, s) {
+  const a = couleur(e), y = platine(b, M, a, s), h = haut(e, 0.6, 2, 0.05);
+  const n = nombre(e.features.dom, 8, 2, 3, 8);
+  b.box(M.metal(), s * 0.58, h, s * 0.93, 0, y, 0, 0, s * 0.14);
+  b.box(M.deep(), s * 0.32, 0.06, s * 0.66, 0, y + h, 0, 0, 0.025);
+  b.slab(M.light(BLEU, 0.8), s * 0.06, 0.02, s * 0.5, 0, y + h + 0.06, 0);
+  for (const k of [-1, 1]) for (let i = 0; i < n; i++) {
+    const z = s * 0.84 * ((i + 0.5) / n - 0.5);
+    b.slab(M.metal(), s * 0.21, h * 0.18, s * 0.055, k * s * 0.37, y, z);
+    b.slab(M.light(DORE, 0.5), s * 0.06, h * 0.19, s * 0.055, k * s * 0.45, y, z);
+  }
+}
+
+// Matrice de guides lumineux dans une cassette graphite.
+function guides(b, M, e, s) {
+  const a = couleur(e), y = platine(b, M, a, s), h = haut(e, 0.5, 1.8, 0.05);
+  const n = nombre(e.lines, 300, 75, 3, 8), p = s * 0.9 / n;
+  for (let i = 0; i < n; i++) {
+    const x = p * (i - (n - 1) / 2), H = h * (0.5 + 0.5 * i / (n - 1));
+    b.box(M.gunmetal(), p * 0.86, H, s * 0.88, x, y, 0, 0, 0.03);
+    b.slab(M.light(i % 3 ? BLEU : DORE, 0.85), p * 0.5, 0.04, s * 0.67, x, y + H, 0);
+  }
+}
+
 // null : le bâtiment d'origine du genre (kit.js), qui garde sa part du tirage.
 export const SILHOUETTES = {
-  class: [null, gradins, barrettes, blocs],
-  functions: [null, atelier, turbine, ilot],
-  routes: [null, prises, portail, commutateur],
-  model: [null, plateaux, coffre, capsules],
-  test: [null, boitier, bobines, caissons],
-  table: [null, batterie, disques, archives],
-  page: [null, ecran, cloitre, holo],
-  component: [null, assemblage, dome, puces],
-  style: [null, reglettes, nuancier, bassin],
+  class: [null, gradins, barrettes, blocs, jumelles],
+  functions: [null, atelier, turbine, ilot, caloducs],
+  routes: [null, prises, portail, commutateur, repartiteur],
+  model: [null, plateaux, coffre, capsules, tiroirs],
+  test: [null, boitier, bobines, caissons, sondes],
+  table: [null, batterie, disques, archives, alveoles],
+  page: [null, ecran, cloitre, holo, objectif],
+  component: [null, assemblage, dome, puces, quartz],
+  style: [null, reglettes, nuancier, bassin, guides],
 };
 
 // Silhouette d'un élément, tirée de son identifiant ; null : bâtiment d'origine du genre.
@@ -680,7 +820,10 @@ export function choisirSilhouette(e) {
   const forme = repere(e);
   if (forme) return forme;
   const liste = SILHOUETTES[e.kind];
-  return liste ? liste[Math.floor(seeded(e.id + ':silhouette')() * liste.length)] : null;
+  if (!liste) return null;
+  // Conserver les quatre cases historiques et la part du bâtiment d'origine (donc des GLB).
+  const caseInitiale = Math.floor(seeded(e.id + ':silhouette')() * 4);
+  return caseInitiale && seeded(e.id + ':carte')() < 0.25 ? liste[4] : liste[caseInitiale];
 }
 
 // Vrai si l'élément garde sa pièce 3D quand elle existe. Sinon il prend sa silhouette : trois bâtiments
