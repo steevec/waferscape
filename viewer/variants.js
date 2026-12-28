@@ -29,10 +29,12 @@ export function profile(e) {
   return { key: null, base, detail: e.kind === 'table' && base ? texte('Wide table', 'Table large') : '' };
 }
 
-// Seconde pièce (<profil>_b) des profils dont la pièce se répète le plus à l'écran. Choisis le 23/12/2026
-// sur la démo et six projets réels, en ne comptant que les bâtiments qui montrent vraiment leur pièce :
-// table_relations, premier profil de la démo, n'en montre aucune (repère de silhouettes.js).
-const doubles = new Set(['functions_light', 'functions_script', 'functions_many', 'page_light', 'page_dom', 'class_plain']);
+// Les secondes pièces (<profil>_b) varient les profils fréquents. Pour la mémoire, les connecteurs
+// et les tubes, les profils sous le seuil des repères de silhouettes.js permettent de les voir en démo.
+const doubles = new Set([
+  'functions_light', 'functions_script', 'functions_many', 'page_light', 'page_dom', 'class_plain',
+  'component_dom', 'routes_edge', 'test_light',
+]);
 export const seconde = (key) => (doubles.has(key) ? key + '_b' : null);
 
 // Noms de toutes les pièces que le serveur accepte de livrer, secondes comprises.

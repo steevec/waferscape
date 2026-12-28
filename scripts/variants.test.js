@@ -59,9 +59,37 @@ test('les vingt-deux variantes sont accessibles sur les données de démo', () =
   assert.deepEqual(new Set([...found, ...[...found].map(seconde).filter(Boolean)]), new Set(variants));
 });
 
+test('les dix pièces de référence sont accessibles sans évincer les repères procéduraux', () => {
+  const parts = new Map(variants.map((key) => [key, key]));
+  for (const [kind, features, cle, groupe] of [
+    ['class', { methods: 12 }, 'class_complex', true],
+    ['functions', { functions: 10 }, 'functions_many', true],
+    ['class', { externalCalls: 1 }, 'class_api'],
+    ['class', { methods: 2 }, 'class_plain'],
+    ['model', { sql: 12 }, 'model_dense'],
+    ['model', { sql: 1 }, 'model_light'],
+    ['component', { dom: 3 }, 'component_dom'],
+    ['test', { tests: 1 }, 'test_light'],
+    ['routes', { routes: 1 }, 'routes_edge'],
+  ]) {
+    const visibles = new Set();
+    for (let i = 0; i < 50; i++) {
+      const e = { id: 'g' + i, kind, features };
+      if (groupe) {
+        assert.equal(gardePiece(e), false);
+        e.membres = [{}, {}];
+      }
+      if (gardePiece(e)) visibles.add(choisirPiece(parts, e));
+    }
+    assert.ok(visibles.has(cle), cle);
+    if (['class_plain', 'component_dom', 'test_light', 'routes_edge'].includes(cle)) {
+      assert.ok(visibles.has(cle + '_b'), cle + '_b');
+    }
+  }
+});
+
 test('un profil répété tire sa pièce entre deux, toujours la même pour un même identifiant', () => {
-  const doubles = variants.filter((key) => seconde(key));
-  assert.equal(doubles.length, 6);
+  assert.equal(variants.filter((key) => seconde(key)).length, 9);
   const parts = new Map(variants.map((key) => [key, key]));
   const e = (i) => ({ id: 'e' + i, kind: 'functions', features: { functions: 3 } });
   // Seuls comptent les bâtiments qui montrent leur pièce : ce tirage-là ne doit pas biaiser l'autre.

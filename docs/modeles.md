@@ -77,20 +77,28 @@ Le serveur cherche d’abord `viewer/models/<nom>.glb`, puis
 génération. Sans variante exploitable, le modèle générique reste disponible,
 puis la géométrie procédurale. Les pièces ne sont pas incluses dans Git.
 
-Deux rôles couvrent les fichiers les plus fréquents des vrais projets (sur dix
-d’entre eux, 33 165 fichiers sans fonction et 3 728 classes simples) :
+Les profils suivants couvrent notamment les deux cas les plus fréquents sur dix
+projets analysés (33 165 fichiers sans fonction et 3 728 classes simples).
+Voici les pièces essayées localement au 28/12/2026.
 
-| Pièce | Élément représenté | Mesure déterminante | Modèle produit le 18/12/2026 |
+| Pièce | Élément représenté | Mesure déterminante | Modèle et nombre de triangles |
 |---|---|---|---|
 | `functions_script` | Fichier de fonctions sans aucune : gabarit, script, configuration | `functions` à 0 | cartouche basse, 11 918 faces |
-| `class_plain` | Classe simple, sans SQL ni appel externe | moins de 12 méthodes | boîtier à couvercle bombé, 19 228 faces |
+| `class_plain` | Classe simple | Moins de 12 méthodes, moins de deux requêtes SQL et aucun appel externe | Boîtier blanc, 24 817 |
+| `class_api` | Classe qui appelle un service externe | Au moins un appel | Tours à barrettes, 24 856 |
+| `class_complex` | Groupe de classes hors profils API et SQL | Au moins 12 méthodes au total | Processeur, 24 840 |
+| `functions_many` | Groupe de fichiers de fonctions | Au moins dix fonctions au total | Radiateur, 24 864 |
+| `model_dense` | Modèle | Au moins 12 requêtes SQL | Blocs gris, 23 838 |
+| `model_light` | Modèle | Une à onze requêtes SQL | Condensateurs, 21 826 |
 
-Sans ces deux GLB, le premier garde son bâtiment procédural et la seconde le
-radiateur de `class.glb` (78 763 triangles, la pièce la plus lourde). L’entrée
-du projet (le cœur du wafer) n’a pas de pièce : c’est un disque dont la taille
-suit le projet, il reste procédural.
+Les repères procéduraux de `viewer/silhouettes.js` priment sur les GLB.
+À partir de 12 méthodes par classe ou de dix fonctions par fichier, la ville dessine
+elle-même le processeur ou le radiateur. Pour voir les deux GLB correspondants,
+ouvre un projet de plus de 400 éléments. Un groupe peut atteindre le seuil en
+total tout en restant en dessous en moyenne, par exemple deux classes de six méthodes.
+Le disque au cœur du wafer reste procédural.
 
-Six profils acceptent une seconde pièce, nommée `<nom>_b` et rangée comme la première.
+Neuf profils acceptent une seconde pièce, nommée `<nom>_b` et rangée comme la première.
 Parmi les bâtiments qui gardent une pièce 3D, un tirage stable par identifiant choisit
 la seconde une fois sur deux. Si elle manque ou ne se charge pas, la visionneuse essaie
 la première du profil, puis celle du genre, puis construit le bâtiment procédural.
@@ -102,16 +110,15 @@ la première du profil, puis celle du genre, puis construit le bâtiment procéd
 | `functions_many_b` | Groupe totalisant au moins dix fonctions | Bloc à deux turbines | 24 934 |
 | `page_light_b` | Page de moins de dix accès au DOM | Plaque octogonale à lentille | 14 670 |
 | `page_dom_b` | Page de dix accès au DOM ou plus | Cadre à quatre écrans | 23 022 |
-| `class_plain_b` | Classe simple | Coffret à poignée (écarté) | 24 958 |
+| `class_plain_b` | Classe simple | Turbine | 24 814 |
+| `component_dom_b` | Composant avec au moins trois accès au DOM, hors profils réseau et événements | Mémoire bleue | 24 813 |
+| `routes_edge_b` | Une à sept routes pour un fichier isolé | Couronne de connecteurs | 19 462 |
+| `test_light_b` | Un à dix-neuf tests | Tubes à reflets ambrés | 24 842 |
 
-L’essai local du 28/12/2026 conserve cinq pièces. Le coffret évoquait une mallette
-de transport. Le profil `class_plain_b` reste disponible pour un autre modèle.
-
-Le bloc à deux turbines a été réduit de 25 187 à 24 934 triangles pour respecter
-le plafond de 25 000 par pièce. Pour le voir, ouvre un projet de plus de 400 éléments.
-Le groupe doit totaliser au moins dix fonctions avec une moyenne inférieure à dix
-par fichier. À partir de dix en moyenne, le radiateur à ailettes est prioritaire,
-comme pour un fichier isolé de dix fonctions ou plus.
+Les dix pièces inspirées de la carte mère (six premières pièces et quatre secondes)
+respectent le plafond de 25 000 triangles chacune. Sept ont été simplifiées avec
+`gltfpack` 1.3.0 (`-noq -sp -se 0.03` et un rapport `-si` adapté à chaque pièce).
+La turbine occupe la place laissée libre par le coffret à poignée écarté.
 
 Sur le bord de chaque secteur, une barre bleue représente un lien entrant
 et une barre ambre un lien sortant entre modules, jusqu’à huit par sens.
