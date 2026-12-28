@@ -342,13 +342,35 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
     return proche !== null && verbatim.get(proche);
   };
   const table = (nom) => parTable.get(nom.toLowerCase());
+  const pagesParScript = new Map();
+  const fichierDemande = (r, u) => {
+    if (!/\.(?:php|phtml)$/i.test(u)) return null;
+    const page = r.langue === 'html' || r.langue === 'php';
+    const bases = u.startsWith('/') ? RACINES_WEB : page ? [dossierDe(r.chemin)]
+      : [...(pagesParScript.get(r) || []), ...RACINES_WEB];
+    let cible = null;
+    for (const base of bases) {
+      const f = parChemin.get(normaliser(base + u));
+      if (f?.langue !== 'php' || f.kind === 'test') continue;
+      if (cible && cible !== f) return null;
+      cible = f;
+    }
+    return cible;
+  };
 
   for (const r of recs) {
     const e = r.e, dossier = dossierDe(r.chemin), differes = new Set((r.langue === 'php' ? e.jsEnLigne : e)?.differes);
     if (e.typesUnParUn && estVerbatim(dossier)) for (const s of e.typesUnParUn) differes.delete(s);
     // Une page charge ses scripts et ses feuilles de style, en PHP comme en HTML statique.
     if (r.langue === 'php' || r.langue === 'html') {
-      for (const s of [...(e.scripts || []), ...(e.styles || [])]) ajouter(r, resoudreBalise(s, dossier), 'include');
+      for (const s of e.scripts || []) {
+        const script = resoudreBalise(s, dossier);
+        ajouter(r, script, 'include');
+        if (!script) continue;
+        if (!pagesParScript.has(script)) pagesParScript.set(script, new Set());
+        pagesParScript.get(script).add(dossier);
+      }
+      for (const s of e.styles || []) ajouter(r, resoudreBalise(s, dossier), 'include');
       const js = r.langue === 'php' ? e.jsEnLigne : e;
       for (const s of js?.imports || []) {
         const cible = s.startsWith('/') ? resoudreWeb(s, dossier) : resoudreJs(s, dossier);
@@ -383,16 +405,25 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
     }
     // Les blocs <style> d'un composant .vue ou .svelte.
     for (const s of e.feuilles || []) ajouter(r, resoudreStyle(s, r.chemin), 'import');
-    // Une adresse n'est une requête que depuis un écran : vers une route déclarée, sinon vers un fichier servi.
-    if (coucheDe(r) === 'interface' || coucheDe(r) === 'front') {
+    for (const c of e.citations || []) ajouter(r, table(c[0]), 'sql');
+  }
+  // Toutes les pages qui chargent un script sont maintenant connues, quel que soit l'ordre des fichiers.
+  for (const r of recs) {
+    const e = r.e, dossier = dossierDe(r.chemin);
+    const demandes = e.demandes && new Set(e.demandes);
+    // Un fragment PHP peut contenir un script ou un formulaire sans être classé comme page.
+    const ecran = coucheDe(r) === 'interface' || coucheDe(r) === 'front';
+    if (ecran) {
       for (const u of (e.urls || []).concat(e.liens || [])) {
+        if (demandes?.has(u)) continue;
         const cible = routePour(u) || resoudreWeb(u, dossier);
         if (cible && cible.layer !== 'front') ajouter(r, cible, 'http');
       }
-      // Une adresse courte ou relative ne mène qu'à une route : « /etat » ne doit pas désigner un fichier etat.js.
-      for (const u of e.demandes || []) ajouter(r, routePour(u), 'http');
     }
-    for (const c of e.citations || []) ajouter(r, table(c[0]), 'sql');
+    // Aucun ajout d'extension : « /etat » ne doit pas désigner un fichier etat.js.
+    if (demandes && (ecran || r.langue === 'php' || pagesParScript.has(r))) {
+      for (const u of demandes) ajouter(r, routePour(u) || fichierDemande(r, u), 'http');
+    }
   }
   // Les langages de langages/ relient eux-mêmes leurs fichiers, au besoin vers ceux d'une autre langue.
   for (const l of LANGAGES.values()) {

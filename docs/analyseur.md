@@ -352,6 +352,17 @@ Un appel sortant n’est pas une route : `xhr.open('GET', '/x')`, `client.reques
 un appel dont la réponse est attendue ou gardée. Un fichier de test ne répond à aucune page.
 Un `fetch` écrit en clair peut viser une route courte (`/etat`) ou relative (`./api/model`, lue depuis la racine du site).
 
+Dans une page PHP ou HTML, `fetch('ajax/save.php')` et `<form action="ajax/save.php">` cherchent le fichier
+dans le dossier de la page. Pour un script chargé par `<script src="…">`, l’analyseur essaie les dossiers des
+pages qui le chargent, la racine du projet et les racines web. Deux fichiers possibles rendent le lien ambigu,
+donc aucun n’est retenu. Une adresse commençant par `/` part uniquement des racines web, dont celle du projet.
+
+La même règle vaut pour `$.ajax({url: …})`, `$.post`, `$.get`, `$.getJSON`, `xhr.open(verbe, …)` et Axios.
+Une route déclarée reste prioritaire. Sinon, le fichier doit exister sous son nom exact (`.php` ou `.phtml`),
+sans les paramètres ni le fragment. Une chaîne relative isolée ne suffit pas à créer un lien HTTP.
+Les scripts intégrés aux pages PHP alimentent les compteurs d’appels réseau, d’événements et d’accès au DOM.
+Leurs fonctions et branchements restent hors du calcul de complexité du PHP.
+
 Les liens HTTP, la recherche et la fiche utilisent l’adresse complète quand le préfixe du routeur est écrit en clair.
 
 - FastAPI additionne le préfixe de `include_router` et celui de `APIRouter`. Avec `app.include_router(x.router, prefix="/v1")`,

@@ -46,6 +46,21 @@ test('l’adresse d’un fetch, courte ou relative', () => {
   assert.equal(demandes("fetch('./donnees.json'); fetch('https://a.b/c'); fetch('//a.b/c'); fetch(u); mandataire.fetch('/x'); fetch(`/notes${y}`); // fetch('/y')"), '');
 });
 
+test('seules les adresses littérales des appels réseau comptent comme demandes relatives', () => {
+  assert.equal(demandes(`
+    fetch('save.php?x=1'); $.ajax({ data: {url: 'non.php'}, "url": './ajax/a.php' });
+    $.post('b.php', {}); $.get('c.php'); $.getJSON('d.php');
+    xhr.open("POST", "../e.php", true); axios.put('f.php#suite', data);
+    axios({url: 'g.php'}); axios.request({method: 'get', url: 'h.php'});
+  `), 'save.php ./ajax/a.php b.php c.php d.php ../e.php f.php g.php h.php');
+  assert.equal(demandes(`
+    const url = 'seul.php', exemple = "fetch('faux.php')";
+    // $.post('ignore.php')
+    fetch('prefixe.php' + suffixe); window.open('page.php'); $.ajax({data: {url:'x.php'}});
+    axios.get('//ailleurs/x.php'); xhr.open('GET', 'https://ailleurs/y.php');
+  `), '');
+});
+
 test('coût linéaire', () => {
   const debut = performance.now();
   for (const code of ["a.b('GET', '/x', ".repeat(20000), "a.b('GET'" + ' '.repeat(200000), 'a.route({ '.repeat(20000), 'createServer(); ' + 'p = '.repeat(40000), 'createServer(); ' + 'a = b.c '.repeat(20000), "path: '/x', ".repeat(20000), "fetch('/".repeat(20000)]) extraire('js', code);
@@ -89,9 +104,49 @@ function analyserRoutes(fichiers) {
     }
     const m = analyser(racine, { cache: false }), noms = new Map(m.elements.map((e) => [e.id, e.path]));
     const liens = m.links.filter((l) => l.kind === 'http').map((l) => `${noms.get(l.from)} ${noms.get(l.to)}`).sort();
-    return { liens, elements: m.elements };
+    return { liens, elements: m.elements, links: m.links };
   } finally { fs.rmSync(racine, { recursive: true, force: true }); }
 }
+
+test('les scripts intégrés et les formulaires visent les fichiers depuis la page', () => {
+  const page = `<form action="ajax/save.php?x=1"></form><main></main>
+    <script>document.querySelector('form').addEventListener('submit', () => fetch('../load.php'));</script>`;
+  const php = '<?php echo 1; ?>' + page;
+  const { liens, elements } = analyserRoutes({
+    'vue/page.php': php, 'vue/page.html': page,
+    'fragment.php': "<script>fetch('load.php')</script>",
+    'vue/ajax/save.php': '<?php echo 1;', 'ajax/save.php': '<?php echo 2;', 'load.php': '<?php echo 3;',
+  });
+  assert.deepEqual(liens, ['fragment.php load.php', 'vue/page.html load.php', 'vue/page.html vue/ajax/save.php',
+    'vue/page.php load.php', 'vue/page.php vue/ajax/save.php']);
+  for (const ext of ['php', 'html']) {
+    assert.deepEqual(elements.find((e) => e.path === 'vue/page.' + ext).features, { fetch: 1, events: 1, dom: 2 });
+  }
+});
+
+test('ni le dossier du script ni un chemin concurrent à la racine ne tranchent une ambiguïté', () => {
+  const { liens, elements, links } = analyserRoutes({
+    'vue/page.html': '<script src="../js/app.js"></script>',
+    'js/app.js': "fetch('ajax/save.php'); fetch('local.php'); fetch('/unique.php');",
+    'js/local.php': '<?php echo 1;', 'vue/ajax/save.php': '<?php echo 2;', 'ajax/save.php': '<?php echo 3;',
+    'www/unique.php': '<?php echo 4;',
+  });
+  assert.deepEqual(liens, ['js/app.js www/unique.php']);
+  const script = elements.find((e) => e.path === 'js/app.js');
+  assert.ok(!links.some((l) => l.from === script.id && l.kind === 'path'));
+});
+
+test('un script chargé depuis plusieurs pages ne devine ni dossier, ni extension', () => {
+  const { liens } = analyserRoutes({
+    'a.js': `$.post('ajax/x.php'); xhr.open("POST","local.php"); $.getJSON('commun.php');
+      fetch('conflit.php'); fetch('/etat'); fetch('seul.js'); fetch('absent.php'); const url = 'seul.php';`,
+    'un/page.php': '<script src="../a.js"></script>', 'deux/page.html': '<script src="/a.js?v=3"></script>',
+    'un/local.php': '<?php echo 1;', 'un/conflit.php': '<?php echo 2;', 'deux/conflit.php': '<?php echo 3;',
+    'ajax/x.php': '<?php echo 4;', 'public/commun.php': '<?php echo 5;',
+    'seul.php': '<?php echo 6;', 'seul.js': 'f()', 'etat.js': 'g()', 'absent.php.js': 'h()',
+  });
+  assert.deepEqual(liens, ['a.js ajax/x.php', 'a.js public/commun.php', 'a.js un/local.php']);
+});
 
 test('chaque routeur Python garde son préfixe, même en présence de chaînes et d’appels imbriqués', () => {
   const e = extraire('py', `

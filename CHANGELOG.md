@@ -4,6 +4,7 @@
 
 ### Analysis
 
+- PHP and HTML forms and JavaScript requests such as `fetch('save.php')` now link to PHP files relative to the page, including calls in scripts loaded by that page. Ambiguous targets are skipped.
 - HTTP links, search and file details now use literal FastAPI, Flask and Express router prefixes, including multiple mounts of the same router.
 - Pages now link to Next.js App Router, Pages API and SvelteKit `+server` endpoints inferred from file paths and exports. For example, `fetch('/api/users')` leads to `app/api/users/route.ts`.
 - C# is read: classes, tests, routes, data and screens are placed, and files are linked by the types they use. A type that could come from two files draws no link. The pieces of a `partial` class are linked to the file named after it (`Card.Render.cs` to `Card.cs`).

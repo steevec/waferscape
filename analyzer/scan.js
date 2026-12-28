@@ -343,7 +343,7 @@ const FLECHEE = /(?<![\w$.])(?:export\s+(?:default\s+)?)?(?:const|let|var)\s+([A
 const BRANCHEMENTS = /\b(?:if|elseif|for|foreach|while|case|catch)\b|&&|\|\||\?\?|\?(?=[\s$'"\d(])/g;
 const BRANCHEMENTS_PY = /\b(?:if|elif|for|while|except|and|or|assert|case)\b/g;
 const DOM = /\bdocument\s*\.|\bwindow\s*\.|\blocalStorage\b|\bsessionStorage\b|\bnavigator\s*\.|\bcustomElements\b|\bHTMLElement\b|\bquerySelector(?:All)?\s*\(|\bgetElementBy\w+\s*\(|\.innerHTML\b|\.classList\b|\blocation\s*\./g;
-const FETCH = /\bfetch\s*\(|\bXMLHttpRequest\b|\baxios\b|\$\.(?:ajax|get|post)\s*\(|\bWebSocket\b|\bEventSource\b/g;
+const FETCH = /\bfetch\s*\(|\bXMLHttpRequest\b|\baxios\b|\$\.(?:ajax|get|getJSON|post)\s*\(|\bWebSocket\b|\bEventSource\b/g;
 const EVENEMENTS_JS = /\bon[A-Z]\w*\s*=\s*[{"']|\bon(?:click|change|input|submit|keydown|keyup|load|error|mouse\w+|focus|blur)\s*=\s*["']/g;
 const EXTERNES_JS = /\bhttps?:\/\/[^\s'"`<>)\\]+/g;
 const TESTS_JS = /(?<![\w$.])(?:it|test)(?:\.(?:skip|only|todo|concurrent|fails|sequential))*(\.each)?\s*\(/g;
@@ -366,8 +366,41 @@ const SORTANT_APRES = /^[^{}]*?[\s,](?:host|hostname|port|socketPath)\s*[:,}]/;
 const CREE_SERVEUR = /\bcreateServer\s*\(/;
 const ADRESSE_RECUE = /(?<![\w$.])([A-Za-z_$][\w$]{0,60})\s*=(?![=>])[^;\n]{0,200}?(?:\.pathname\b|\b(?:req|request)\.url\b)/g;
 const COMPARAISON = /(?<![\w$.])(?:([A-Za-z_$][\w$]{0,60})|[\w$]{1,60}\.pathname|(?:req|request)\.url)\s*={2,3}\s*(['"`])(\/[^'"`\n]*)\2/g;
-// Adresse demandée par un fetch, même courte (« /etat ») ou relative à la page (« ./api/model ») : l'appel dit que c'en est une.
-const ADRESSE_FETCH = /(?<![\w$])(?<!(?<!\bwindow|\bself|\bglobalThis)\.)fetch\s*\(\s*(['"`])(?:\.?\/)([\w\-./:@]*)(?=\1|[?#]|(?<=\/)\$)/g;
+const APPEL_HTTP = /(?<![\w$])(?:(?<!(?<!\bwindow|\bself|\bglobalThis)\.)fetch|\$\.(?:ajax|get|getJSON|post)|axios(?:\.(?:request|get|post|put|patch|delete|head|options|postForm|putForm|patchForm))?)\s*\(\s*|\.open\s*\(\s*/g;
+const VERBE_XHR = /(['"`])(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\1\s*,\s*/iy;
+const ADRESSE_HTTP = /(['"`])((?!\/\/)[\w\-./:@]+)(?=\1\s*[,)}]|[?#]|(?<=\/)\$)/y;
+const FICHIER_PHP = /\.(?:phtml|php)$/i;
+
+function releverDemandes(texte, m, prof, fermeture) {
+  const demandes = new Set();
+  const relever = (i) => {
+    // Dans le texte brut : le masque vide les gabarits (« fetch(`/notes?x=${y}`) »).
+    ADRESSE_HTTP.lastIndex = i;
+    const u = ADRESSE_HTTP.exec(texte)?.[2];
+    if (!u || /^[\w+.-]+:/.test(u) || u === './' || (u === '/' && texte[i + 2] === '$') || STATIQUE.has(u.split('.').pop().toLowerCase())) return;
+    // Conserver le dossier relatif pour les fichiers. Les routes restent exprimées depuis la racine.
+    demandes.add(FICHIER_PHP.test(u) || u.startsWith('/') ? u : '/' + u.replace(/^\.\//, ''));
+  };
+  for (const r of texte.matchAll(APPEL_HTTP)) {
+    if (m[r.index] !== texte[r.index]) continue;
+    const o = r.index + r[0].length;
+    if (r[0].startsWith('.open')) {
+      VERBE_XHR.lastIndex = o;
+      if (VERBE_XHR.test(texte)) relever(VERBE_XHR.lastIndex);
+      continue;
+    }
+    if (m[o] !== '{') { relever(o); continue; }
+    if (!/^(?:\$\.ajax|axios(?:\.request)?)\s*\(/.test(r[0])) continue;
+    // Même borne que pour Fastify. Une clé url dans les données envoyées ne désigne pas le serveur.
+    const f = fermeture(o);
+    if (f < 0) continue;
+    for (const c of texte.slice(o, Math.min(f, o + 4000)).matchAll(/[{,]\s*(?:url|'url'|"url")\s*:\s*/g)) {
+      const i = o + c.index;
+      if (m[i] === c[0][0] && prof[i + 1] === prof[o + 1]) relever(i + c[0].length);
+    }
+  }
+  return demandes;
+}
 
 function releverRoutesVerbe(code, m, prof, fermeture, chemins) {
   // Un appel cité dans une chaîne est visible dans `code`, masqué dans `m`.
@@ -489,7 +522,7 @@ const SOEURS = { li: ['li'], option: ['option'], p: ['p'], dt: ['dt', 'dd'], dd:
 // feuilles liés, pages sœurs liées, formulaires, adresses de navigation et d'envoi.
 function releverHtml(h, debuts) {
   let balises = 0, profondeur = 0, formulaires = 0, pages = 0;
-  const pile = [], ouverts = new Map(), scripts = [], styles = [], liens = new Set();
+  const pile = [], ouverts = new Map(), scripts = [], styles = [], liens = new Set(), actions = new Set();
   const depiler = () => { const n = pile.pop(); ouverts.set(n, ouverts.get(n) - 1); return n; };
   const enLigne = [], debut = /<!--|<(\/?)([a-zA-Z][\w:-]*)(?=[\t\n\f\r />])/g;
   const fins = { script: /<\/script(?=[\t\n\f\r />])/ig, style: /<\/style(?=[\t\n\f\r />])/ig };
@@ -532,7 +565,14 @@ function releverHtml(h, debuts) {
         liens.add(href);
         if (/\.html?($|[?#])/i.test(href)) pages++;
       }
-    } else if (nom === 'form') { formulaires++; if (action && /^\/[\w\-./?=&]*$/.test(action)) liens.add(action); }
+    } else if (nom === 'form') {
+      formulaires++;
+      const u = action?.split(/[?#]/)[0];
+      if (u && /^(?!\/\/)[\w\-./@]+$/.test(u)) {
+        if (u.startsWith('/') && !FICHIER_PHP.test(u)) liens.add(u);
+        actions.add(u);
+      }
+    }
     if (SANS_PROFONDEUR.has(nom)) continue;
     // Fin implicite : <li>, <p>, <td>… un frère de même nom ferme l'élément ouvert.
     for (const s of SOEURS[nom] || []) if (pile[pile.length - 1] === s) depiler();
@@ -540,7 +580,7 @@ function releverHtml(h, debuts) {
     ouverts.set(nom, (ouverts.get(nom) || 0) + 1);
     if (pile.length > profondeur) profondeur = pile.length;
   }
-  return { balises, profondeur, formulaires, pages, scripts, styles, enLigne, liens: [...liens].slice(0, 40) };
+  return { balises, profondeur, formulaires, pages, scripts, styles, enLigne, actions, liens: [...liens].slice(0, 40) };
 }
 
 // ---- Extraction, une fonction par langue -------------------------------------------
@@ -624,15 +664,18 @@ function extrairePhp(texte, signaler) {
   e.tests = compter(/\bfunction\s+test[\p{L}\p{N}_]*\s*\(/gu, m) || (/@test\b|#\[Test\b/.test(texte) || /extends\s+(?:\\?[\w\\]*\\)?TestCase\b/.test(m) ? 1 : 0);
   e.branchements = compter(BRANCHEMENTS, m);
   e.externes = compter(/\bfile_get_contents\s*\(\s*['"]https?:|\bcurl_(?:exec|init)\b|new\s+SoapClient\b|\bfsockopen\b|\bGuzzleHttp\\|\bwp_remote_(?:get|post|request)\b|\bstream_socket_client\b|->(?:request|get|post)\s*\(\s*['"](?:https?:|GET\b|POST\b|PUT\b|DELETE\b|PATCH\b)/g, code);
+  const urls = urlsDesChaines(a.chaines);
   if (html.length) {
-    // Un passage en PHP peut couper un même script. Seuls ses imports comptent pour la vue.
+    // Un passage en PHP peut couper un même script. Ses fonctions et branchements ne sont pas ceux du PHP.
     const r = releverHtml(html.join('\n'));
     if (r.enLigne.length) {
-      const js = {};
-      const script = r.enLigne.join('\n;\n');
-      releverImportsJs(masquerJs(script, false).m, masquerJs(script, true).m, js);
-      if (js.imports) e.jsEnLigne = js;
+      const js = scriptsIntegres(r.enLigne);
+      if (js.imports) e.jsEnLigne = { imports: js.imports, differes: js.differes, noms: js.noms };
+      for (const k of ['dom', 'fetch', 'evenements']) if (js[k]) e[k] = js[k];
+      for (const u of js.urls || []) urls.add(u);
+      for (const u of js.demandes || []) r.actions.add(u);
     }
+    if (r.actions.size) e.demandes = [...r.actions];
     e.balises = r.balises; e.hors = a.hors; e.dans = dans;
     if (r.profondeur) e.profondeur = r.profondeur;
     if (r.formulaires) e.formulaires = r.formulaires;
@@ -641,7 +684,6 @@ function extrairePhp(texte, signaler) {
     if (r.liens.length) e.liens = r.liens;
   }
   // Une adresse d'inclusion relative (« dirname(__DIR__) . '/vendor/init.php' ») n'est pas une adresse web.
-  const urls = urlsDesChaines(a.chaines);
   for (const inc of includes) { urls.delete('/' + inc[0]); urls.delete(inc[0]); }
   if (urls.size) e.urls = [...urls];
   Object.assign(e, sqlDesChaines(a.chaines));
@@ -971,7 +1013,6 @@ function extraireJs(texte, signaler, chemin = '') {
   const designes = releverDesignes(code, m);
   if (designes.size) e.designes = [...designes];
   const depuisRacine = releverDepuisRacine(code, m, a.positions, parentheseFermante, new Set(e.imports));
-  if (depuisRacine.size) e.depuisRacine = [...depuisRacine];
   montagesExpress(code, m, e);
   const chemins = new Set(), groupes = new Map(), autres = new Set();
   for (const r of code.matchAll(ROUTES_JS)) {
@@ -996,23 +1037,19 @@ function extraireJs(texte, signaler, chemin = '') {
     const exp = /\b(?:module\.exports\s*=|export\s+default\b)\s*([\w$]+)[ \t]*(?=;|$)/m.exec(m);
     if (exp) e.exportRouteur = exp[1];
   }
-  const demandes = new Set();
-  // Dans le texte brut : `code` vide les gabarits (« fetch(`/notes?x=${y}`) »).
-  for (const r of texte.matchAll(ADRESSE_FETCH)) {
-    // « / » est la racine, contrairement à « ./ » et au début de « /$… ».
-    if (!r[2] && (!r[0].endsWith(r[1] + '/') || texte[r.index + r[0].length] === '$')) continue;
-    if (m[r.index] === texte[r.index] && !STATIQUE.has(r[2].split('.').pop().toLowerCase())) demandes.add('/' + r[2]);
-  }
+  const demandes = releverDemandes(texte, m, prof, fermeture);
   const urls = urlsDesChaines(a.chaines);
+  // Le chemin brut ne doit pas créer un lien « path » à la racine quand plusieurs pages sont candidates.
+  for (const u of demandes) if (FICHIER_PHP.test(u)) depuisRacine.delete(u.replace(/^\.\//, ''));
+  if (depuisRacine.size) e.depuisRacine = [...depuisRacine];
   e.classes = classes.length; e.methodes = methodes; e.fonctions = fonctions;
   if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
   if (urls.size) e.urls = [...urls];
-  for (const u of urls) demandes.delete(u);
   if (demandes.size) e.demandes = [...demandes];
   e.tests = compterTestsJs(code, m, parentheseFermante);
   e.branchements = compter(BRANCHEMENTS, m);
   e.dom = compter(DOM, m);
-  e.fetch = compter(FETCH, m);
+  e.fetch = compter(FETCH, m) || (demandes.size ? 1 : 0);
   e.evenements = compter(/\baddEventListener\s*\(/g, m) + compter(EVENEMENTS_JS, code);
   e.externes = new Set([...code.matchAll(EXTERNES_JS)].map((r) => r[0].replace(/[?#/].*$/, ''))).size + compter(/\bhttps\.(?:request|get)\s*\(/g, m);
   const marqueurs = compter(COMPOSANT_JS, m) || compter(/<\/[A-Za-z]/g, m);
@@ -1253,7 +1290,7 @@ function extrairePython(texte, chemin, signaler) {
 
 function extraireHtml(texte, signaler) {
   const debuts = signaler && [];
-  const { enLigne, ...page } = releverHtml(texte, debuts);
+  const { enLigne, actions, ...page } = releverHtml(texte, debuts);
   const e = { lang: 'html', lignes: compterLignes(texte), ...page };
   const s = e.scripts, t = e.styles, l = e.liens;
   delete e.scripts; delete e.styles; delete e.liens;
@@ -1263,10 +1300,12 @@ function extraireHtml(texte, signaler) {
   if (enLigne.join('').trim()) {
     const x = scriptsIntegres(enLigne, debuts, signaler);
     for (const k of ['fonctions', 'dom', 'fetch', 'evenements', 'branchements', 'sql', 'tests']) if (x[k]) e[k] = (e[k] || 0) + x[k];
-    for (const k of ['imports', 'differes', 'urls', 'demandes', 'tables', 'fks', 'citations']) if (x[k] && x[k].length) e[k] = x[k];
+    for (const k of ['imports', 'differes', 'urls', 'tables', 'fks', 'citations']) if (x[k] && x[k].length) e[k] = x[k];
+    for (const u of x.demandes || []) actions.add(u);
     if (x.noms) e.noms = x.noms;
     if (x.chemins) { e.routes = x.routes; e.chemins = x.chemins; }
   }
+  if (actions.size) e.demandes = [...actions];
   return e;
 }
 
