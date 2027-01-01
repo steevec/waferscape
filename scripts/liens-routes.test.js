@@ -1,4 +1,4 @@
-// Les routes déclarées en JS/TS (analyzer/scan.js, releverRoutesVerbe) et les liens « http » qui y mènent (analyzer/liens.js).
+// Les routes déclarées en JS/TS et PHP et les liens « http » qui y mènent (analyzer/liens.js).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -61,8 +61,74 @@ test('seules les adresses littérales des appels réseau comptent comme demandes
   `), '');
 });
 
+test('Laravel et Slim cumulent les préfixes littéraux et sortent du groupe à la parenthèse fermante', () => {
+  const e = extraire('php', `<?php
+    Route::middleware('auth')->group(function () {
+      Route::get('pages', 'liste');
+      Route::prefix('/admin/')->group(function () {
+        Route::get('/', 'accueil');
+        Route::middleware(['x', 'y'])->prefix('v1')->group(function () {
+          Route::group(['middleware' => ['a', 'b'], 'prefix' => 'blog'], function () {
+            Route::post('/articles', 'ajout');
+          });
+        });
+        Route::resource('photos', PhotoController::class);
+      });
+      Route::group(['middleware' => 'web'], function () { Route::apiResource('categories', C::class); });
+    });
+    $app->group('/a', function () { $this->group('/b', function () { $this->get('/c', 'action'); }); });
+    Route::get('fin', 'action');`);
+  assert.deepEqual(e.chemins, ['/pages', '/admin', '/admin/v1/blog/articles', '/admin/photos',
+    '/admin/photos/{photo}', '/categories', '/categories/{category}', '/a/b/c', '/fin']);
+});
+
+test('PHP écarte les chemins calculés, les groupes incertains et les clés de collection', () => {
+  const e = extraire('php', `<?php
+    Route::prefix($zone)->middleware('auth')->group(function () {
+      Route::prefix('v1')->group(function () { Route::get('/secret', 'f'); });
+    });
+    Route::group(['prefix' => 'x' . $id], function () { Route::get('/x', 'f'); });
+    Route::group($options, function () { Route::get('/y', 'f'); });
+    $app->group("/$zone", function () { $this->get('/z', 'f'); });
+    Route::get('pages/' . $id, 'f'); Route::post("/pages/$id", 'f');
+    $collection->get('cle'); Cache::get('cle'); $client->get('/api');
+    $exemple = "Route::get('/faux', 'f')";
+    Route::get('/ok', 'f');`);
+  assert.deepEqual(e.chemins, ['/ok']);
+});
+
+test('Laravel relie une requête au fichier monté explicitement par le fournisseur de routes', () => {
+  const { liens, elements } = analyserRoutes({
+    'app/Providers/RouteServiceProvider.php': `<?php Route::group([
+      'namespace' => $this->namespace, 'prefix' => 'api',
+    ], function () { require base_path('routes/api.php'); });`,
+    'routes/api.php': "<?php Route::apiResource('photos', PhotoController::class);",
+    'routes/web.php': "<?php Route::prefix('admin')->group(function () { Route::get('pages', 'f'); });",
+    'public/page.html': "<script>fetch('/api/photos/42'); fetch('/admin/pages')</script>",
+    'public/autre.html': "<script>fetch('/photos'); fetch('/pages')</script>",
+  });
+  assert.deepEqual(elements.find((e) => e.path === 'routes/api.php').routes, ['/api/photos', '/api/photos/{photo}']);
+  assert.deepEqual(liens, ['public/page.html routes/api.php', 'public/page.html routes/web.php']);
+});
+
+test('Laravel ne déduit aucun préfixe du nom api.php et isole les applications', () => {
+  const { elements } = analyserRoutes({
+    'a/app/Providers/RouteServiceProvider.php': "<?php Route::prefix('v2')->group(base_path('routes/api.php'));",
+    'b/app/Providers/RouteServiceProvider.php': "<?php Route::prefix($api)->group(base_path('routes/api.php'));",
+    'a/routes/api.php': "<?php Route::get('pages', 'f');",
+    'b/routes/api.php': "<?php Route::get('pages', 'f');",
+    'c/routes/api.php': "<?php Route::get('pages', 'f');",
+  });
+  const routesDe = (nom) => elements.find((e) => e.path === nom + '/routes/api.php').routes;
+  assert.deepEqual(routesDe('a'), ['/v2/pages']);
+  assert.equal(routesDe('b'), undefined);
+  assert.deepEqual(routesDe('c'), ['/pages']);
+});
+
 test('coût linéaire', () => {
   const debut = performance.now();
+  const imbriques = "Route::middleware('auth')->group(function () {".repeat(10000);
+  assert.deepEqual(extraire('php', '<?php ' + imbriques + "Route::get('ok', 'f');" + '});'.repeat(10000)).chemins, ['/ok']);
   for (const code of ["a.b('GET', '/x', ".repeat(20000), "a.b('GET'" + ' '.repeat(200000), 'a.route({ '.repeat(20000), 'createServer(); ' + 'p = '.repeat(40000), 'createServer(); ' + 'a = b.c '.repeat(20000), "path: '/x', ".repeat(20000), "fetch('/".repeat(20000)]) extraire('js', code);
   assert.ok(performance.now() - debut < 8000);
 });

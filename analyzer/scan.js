@@ -22,11 +22,12 @@ import { releverSql } from './sql.js';
 import { django, laravel, prisma } from './orm.js';
 import { cle, dossiersDe, gardesParGit } from './git.js';
 import {
-  Masque, finChaine, profondeurs, apparier, fermetures, parentheses, entetes, dansPlages, compter, compterLignes, pleins, sqlDesChaines,
+  Masque, finChaine, profondeurs, fermetures, parentheses, entetes, dansPlages, compter, compterLignes, pleins, sqlDesChaines,
 } from './texte.js';
 import { releverDesignesPython } from './chemins-python.js';
 import { sansCommentaires, vuesHtml, vuesPhp, vuesPython } from './gabarits.js';
 import { joindreRoute, lierNom, montagesExpress, routeursPython } from './routeurs.js';
+import { routesPhp } from './routes-php.js';
 import { LANGAGES } from './langages/index.js';
 
 // Extension -> langue. Tout autre fichier n'est pas ouvert.
@@ -507,17 +508,6 @@ function urlsDesChaines(chaines) {
   return urls;
 }
 
-// Plages du corps des groupes de routes (« ->group('/admin', function () { … }) ») : un chemin
-// déclaré à l'intérieur est relatif à un préfixe qu'on ne suit pas.
-function plagesGroupes(code, m) {
-  const plages = [], paires = apparier(m, 40, 41);
-  for (const r of code.matchAll(/(?:->|::)\s*group\s*\(/g)) {
-    const o = r.index + r[0].length - 1;
-    if (paires[o] >= 0) plages.push([o, paires[o]]);
-  }
-  return plages;
-}
-
 // Lire chaque nom entier puis sa valeur avant de chercher le suivant. Un « > » ou un
 // « src= » entre guillemets reste dans la valeur. Le premier attribut de chaque nom gagne.
 function attributsHtml(h, i) {
@@ -688,11 +678,7 @@ function extrairePhp(texte, signaler, chemin) {
     const profonde = (expr.match(/dirname\s*\(/g) || []).length + (expr.match(/dirname\s*\([^)]*,\s*(\d+)/g) || []).reduce((n, s) => n + Number(/(\d+)\s*$/.exec(s)[1]) - 1, 0);
     includes.push([lit.replace(/^\/+/, ''), /__DIR__|__FILE__/.test(expr) ? profonde : 0, /DOCUMENT_ROOT/.test(expr) || (!/__DIR__|__FILE__/.test(expr) && lit.startsWith('/'))]);
   }
-  const chemins = new Set(), groupes = plagesGroupes(code, m);
-  const dansGroupe = dansPlages(groupes);
-  for (const r of code.matchAll(/(?:->|::)(?<!\b(?:client|http|api|guzzle|request|curl|fetch)->)\s*(?:get|post|put|patch|delete|any|all|head|options|route|map|match|addRoute)\s*\(\s*(['"])(\/[^'"\s]*)\1|\bregister_rest_route\s*\(\s*['"][^'"]+['"]\s*,\s*(['"])(\/[^'"]*)\3/g)) {
-    if (!dansGroupe(r.index)) chemins.add(r[2] ?? r[4]);
-  }
+  const chemins = routesPhp(code, m, parentheseFermante, e);
   e.classes = types.length; e.methodes = methodes; e.fonctions = fonctions;
   if (ns) e.ns = ns[1];
   if (types.length) e.types = types.map(([n]) => (ns ? ns[1] + '\\' : '') + n);

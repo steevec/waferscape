@@ -17,6 +17,7 @@
 
 import { CONFIG_JS } from './classer.js';
 import { appliquerMontages } from './routeurs.js';
+import { monterRoutesPhp } from './routes-php.js';
 import { ciblesDePaquet } from './paquets.js';
 import { LANGAGES } from './langages/index.js';
 import { NATURES } from '../viewer/plafond.js';
@@ -310,6 +311,7 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
   // Routes déclarées par les fichiers serveur et données, indexées par leur premier tronçon. Un test qui monte un faux
   // serveur ne répond à aucune page.
   appliquerMontages(recs, dossierDe, resoudrePy, resoudreJs);
+  monterRoutesPhp(recs);
   const indexRoutes = new Map();
   const sansPrefixe = [];
   for (const r of recs) {

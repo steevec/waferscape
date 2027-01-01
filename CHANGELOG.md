@@ -12,6 +12,7 @@
 
 ### Analysis
 
+- Laravel routes now include paths without a leading slash, resource collections and items, and literal prefixes from nested groups and explicit `base_path` mounts. Slim groups also contribute their path prefixes.
 - Laravel, Django and Flask code now links to the templates it renders. Blade, Django and Jinja templates also link to the layouts and partials they use.
 
 - The analyzer skips copied library folders when both their name and a signature file match. The summary lists the libraries and counts skipped folders. Set `"includeLibraries": true` in `.waferscape.json` to include them again.

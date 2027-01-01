@@ -22,7 +22,7 @@ const REGLAGE = '.waferscape.json';
 const DOSSIER_CACHE = '.waferscape-cache';
 const FICHIER_CACHE = 'extraits.json';
 const LANGAGES = 'langages/';
-const VERSION_DE = ['scan.js', 'texte.js', 'sql.js', 'orm.js', 'chemins-python.js', 'routeurs.js', 'gabarits.js'];
+const VERSION_DE = ['scan.js', 'texte.js', 'sql.js', 'orm.js', 'chemins-python.js', 'routeurs.js', 'routes-php.js', 'gabarits.js'];
 
 let version;
 // Numéro de version du format de cache : empreinte du code qui relève les fichiers.

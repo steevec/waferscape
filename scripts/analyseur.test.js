@@ -203,14 +203,14 @@ test('PHP : classes, méthodes, fonctions, usages, inclusions, routes, HTML', ()
   assert.ok(!e.utilise.includes('PasUneClasse') && !e.utilise.includes('Faux'), 'chaînes et commentaires masqués');
   assert.ok(e.appels.includes('strlen') && !e.appels.includes('helper') && !e.appels.includes('trouve'), 'les méthodes et les fonctions du fichier ne sont pas des appels');
   assert.deepEqual(e.includes, [['../lib/outils.php', 0, false], ['vendor_x/init.php', 1, false]]);
-  assert.deepEqual(e.chemins, ['/api/users/:id']);
+  assert.deepEqual(e.chemins, ['/api/users/:id', '/admin/users']);
   assert.ok(e.branchements >= 5);
   assert.equal(e.externes, 1);
   assert.ok(e.balises >= 8 && e.hors > 0 && e.dans > 0);
   assert.deepEqual(e.scripts, ['/js/app.js?v=3']);
   assert.deepEqual(e.styles, ['styles.css']);
   assert.deepEqual(e.liens, ['autre.html', '/save'], 'liens de navigation et action de formulaire');
-  assert.deepEqual(e.urls, ['/api/users/:id'], 'une route dans un groupe n’est pas celle du groupe ; une inclusion relative n’est pas une adresse web');
+  assert.deepEqual(e.urls, ['/api/users/:id'], 'une inclusion relative n’est pas une adresse web');
   assert.ok(e.profondeur >= 2 && e.formulaires === 1);
   assert.equal(e.sql, 2, 'une requête simple et un heredoc');
   assert.deepEqual(e.citations.map((c) => c[0]).sort(), ['commentaires', 'posts', 'users']);
