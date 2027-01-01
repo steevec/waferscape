@@ -41,10 +41,8 @@ function busPortant(model, garde) {
 }
 
 // Ce que garde un filtre, sans compter les genres masqués : { allume(element), garde(lien) }, ou null sans filtre.
-//   genre  : ses bâtiments ; tous les bus restent.
-//   couche : les bâtiments de son anneau, et les bus qui les touchent. Une page hors du cœur est de la couche
-//            interface : isoler une autre couche l'éteint.
-//   module : ses bâtiments, et les bus qui y entrent, en sortent ou le parcourent.
+//   genre, couche, module : ses bâtiments, et les bus qui en touchent au moins un. Le cœur est le seul repère : les
+//            autres pages, parfois des dizaines, s'éteignent si elles ne sont pas de ce qu'on isole.
 //   liens  : le bâtiment, ses voisins directs dans les deux sens, et les seuls bus qui le touchent. Pour un
 //            fichier d'un bâtiment regroupé : son bâtiment, et les seuls bus qui portent un lien de ce fichier.
 //   sans-lien : les bâtiments sans lien, ou qui regroupent au moins un fichier sans lien ; aucun bus.
@@ -79,8 +77,7 @@ function choisir(model, filtre) {
     return { allume: (e) => (e.membres ? e.membres.some((m) => ids.has(m.id)) : ids.has(e.id)), garde: type === 'boucles' ? busPortant(model, lienDeBoucle(ids)) : () => false };
   }
   const cle = CHAMPS[type], coeur = coeurDe(model);
-  const allume = (e) => e[cle] === valeur || (type === 'couche' ? e.id === coeur?.id : e.layer === 'interface');
-  if (type === 'genre') return { allume, garde: () => true };
+  const allume = (e) => e[cle] === valeur || e.id === coeur?.id;
   const dedans = new Set((model.elements || []).filter((e) => e[cle] === valeur).map((e) => e.id));
   return { allume, garde: (l) => dedans.has(l.from) || dedans.has(l.to) };
 }
@@ -106,7 +103,7 @@ export function appliquer(model, filtre, masques = new Set()) {
 // l'ensemble reçu, le même objet.
 export function accorder(model, filtre, masques) {
   if (!filtre || !masques.size) return masques;
-  // Pas tout ce qui reste allumé : la couche interface, simple repère d'un genre ou d'un module, ne compte pas.
+  // Pas tout ce qui reste allumé : le cœur, simple repère, ne compte pas.
   const { type, valeur } = filtre, coeur = coeurDe(model);
   const vise = type === 'liens' || type === 'dependants' ? ((id) => (e) => e.id === id)(model.origine?.vers.get(valeur) ?? valeur)
     : LISTES[type] ? choisir(model, filtre).allume

@@ -70,7 +70,7 @@
 - Resizing the window adjusts the automatic legend and framing. On narrow screens the title stays inside its frame and the card lines up with search.
 - The selected building keeps its materials and details: an amber frame on the ground marks it.
 - Up close, the nearest buildings show their name, without overlap and without getting in the way of clicks.
-- Click a kind in the legend, a module name, or "Isolate its links" in a card to keep only that part lit.
+- Click a kind in the legend, a module name, or "Isolate its links" in a card to keep only that part lit. Isolating a kind or a module no longer keeps every page lit: only the core stays as a landmark.
 - The address keeps the open building, the filter and the camera: reload or share it to find the same view.
 - Touch controls and a layout for small screens.
 - Links are capped after grouping, and each card lists all of them.

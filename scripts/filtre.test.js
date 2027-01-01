@@ -12,8 +12,20 @@ const vus = (filtre) => { const f = appliquer(model, filtre); return [model.elem
 
 test('sans filtre, rien à éteindre', () => assert.equal(appliquer(model, null), null));
 
-test('genre : ses bâtiments et le cœur, tous les bus', () => {
-  assert.deepEqual(vus({ type: 'genre', valeur: 'class' }), ['coeur,a,c', 'coeurb,ba,at,ct']);
+test('genre : ses bâtiments et le cœur, les bus qui le touchent', () => {
+  assert.deepEqual(vus({ type: 'genre', valeur: 'class' }), ['coeur,a,c', 'ba,at,ct']);
+});
+
+test('genre et module : plusieurs pages, seul le cœur reste allumé comme repère', () => {
+  const m = { elements: [...model.elements, el('p', 'page', 'ventes', 'interface'), el('q', 'page', 'stock', 'interface')],
+    links: [...model.links, { from: 'p', to: 'b' }, { from: 'q', to: 'c' }] };
+  const vusDans = (type, valeur) => vusSans([], { type, valeur }, m);
+  assert.deepEqual(vusDans('genre', 'class'), ['coeur,a,c', 'ba,at,ct,qc']);
+  // Le lien de p vers b, éteints tous les deux, ne reste pas dessiné seul.
+  assert.deepEqual(vusDans('genre', 'table'), ['coeur,t', 'at,ct']);
+  assert.deepEqual(vusDans('genre', 'page'), ['coeur,p,q', 'pb,qc']);
+  assert.deepEqual(vusDans('module', 'ventes'), ['coeur,a,b,p', 'coeurb,ba,at,pb']);
+  assert.deepEqual(vusDans('module', 'stock'), ['coeur,c,t,q', 'at,ct,qc']);
 });
 
 test('couche : son anneau et le cœur, les bus qui la touchent ; les pages hors du cœur s’éteignent', () => {
@@ -96,7 +108,7 @@ test('isoler ce qui est masqué le réaffiche, sans toucher aux autres genres ma
   assert.deepEqual(apres({ type: 'genre', valeur: 'class' }), ['table']);
   assert.deepEqual(apres({ type: 'module', valeur: 'stock' }), []);
   assert.deepEqual(apres({ type: 'liens', valeur: 'a' }), ['table']);
-  // Les pages, allumées comme repère de n'importe quel genre isolé, ne comptent pas comme quelque chose à voir.
+  // Des pages présentes dans la ville ne changent rien : elles ne sont pas du genre isolé.
   const pages = { ...model, elements: [...model.elements, el('q', 'page', 'ventes', 'interface')] };
   assert.deepEqual([...accorder(pages, { type: 'genre', valeur: 'class' }, masques)], ['table']);
   // Il reste quelque chose à voir, ou pas de filtre : rien ne change.
