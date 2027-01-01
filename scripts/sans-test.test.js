@@ -31,9 +31,29 @@ test('le retour d’un lien compte : deux fichiers qui s’importent n’en ont 
 test('rien sans test, ni quand les tests n’atteignent aucun code', () => {
   assert.equal(seuls(ville('ab', liens('ab'))), '');
   assert.equal(seuls(ville('tab', liens('ab'))), '');
-  assert.equal(sansTest(generateDemo()).size, 0, 'les tests de la démo n’ont pas de lien');
+  assert.equal(seuls(ville('tab', [])), '');
   assert.equal(sansTest({}).size, 0);
   assert.equal(seuls({ elements: [null, ...ville('tab', []).elements], links: [null, ...liens('ta az')] }), 'b');
+});
+
+test('démo : chaque test appelle du code de son module et laisse les routes hors de portée', () => {
+  for (const seed of [0, 1, 7, 42]) {
+    const m = generateDemo({ seed });
+    const nonTestes = sansTest(m);
+    const tests = m.elements.filter((e) => e.kind === 'test');
+    if (seed === 7) assert.equal(tests.length, 8);
+    else assert.ok(tests.length > 0);
+    for (const t of tests) {
+      const appel = m.links.find((l) => l.from === t.id && l.kind === 'call');
+      assert.ok(appel, t.name);
+      const cible = m.elements.find((e) => e.id === appel.to);
+      assert.equal(cible.module, t.module);
+      assert.ok(['class', 'functions'].includes(cible.kind));
+      assert.ok(!nonTestes.has(cible.id));
+      if (seed === 7 && t.name === 'cart.test.php') assert.equal(cible.name, 'CartService1.php');
+    }
+    assert.ok(m.elements.some((e) => e.kind === 'routes' && nonTestes.has(e.id)));
+  }
 });
 
 test('styles, interface et base de données à part ; un script d’écran du front et un serveur au cœur comptent', () => {

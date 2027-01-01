@@ -43,6 +43,7 @@ export function generateDemo({ seed = 7 } = {}) {
   const skew = () => Math.pow(r(), 1.8); // beaucoup de fichiers simples, quelques monstres
   const elements = [];
   const links = [];
+  const appelsTests = [];
   let n = 0;
   const add = (e) => { e.id = 'e' + (n++); elements.push(e); return e; };
 
@@ -66,7 +67,12 @@ export function generateDemo({ seed = 7 } = {}) {
       server.push(add({ name, path: `src/server/${m.name}/${name}`, layer: 'server', module: m.name, kind, lines: Math.round(60 + c * 1400), complexity: c, features: { methods: Math.round(1 + c * 28), functions: kind === 'functions' ? Math.round(3 + c * 20) : 0, routes: kind === 'routes' ? Math.round(3 + c * 18) : 0, sql: Math.round(c * 8 * r()), externalCalls: Math.round(c * 3 * r()) } }));
     }
     server[0].routes = adresses(m.name, server[0].features.routes);
-    if (r() < 0.7) server.push(add({ name: `${m.name}.test.php`, path: `tests/${m.name}.test.php`, layer: 'server', module: m.name, kind: 'test', lines: Math.round(between(80, 500)), complexity: between(0.2, 0.8), features: { tests: Math.round(between(4, 40)) } }));
+    if (r() < 0.7) {
+      const test = add({ name: `${m.name}.test.php`, path: `tests/${m.name}.test.php`, layer: 'server', module: m.name, kind: 'test', lines: Math.round(between(80, 500)), complexity: between(0.2, 0.8), features: { tests: Math.round(between(4, 40)) } });
+      // Premier service du module ou, si le module n’a que des fonctions, son premier fichier d’aide.
+      const cible = server.find((s) => s.kind === 'class') ?? server[1];
+      appelsTests.push({ from: test.id, to: cible.id, kind: 'call', refs: 1 });
+    }
     const nData = Math.max(1, Math.round(between(1, 3) * w));
     for (let i = 0; i < nData; i++) {
       const c = skew();
@@ -85,7 +91,7 @@ export function generateDemo({ seed = 7 } = {}) {
     links.push({ from: entry.id, to: front[0].id, kind: 'include' });
     for (const f of front.slice(1)) links.push({ from: front[0].id, to: f.id, kind: 'import' });
     for (const f of front) if (r() < 0.6) links.push({ from: f.id, to: server[0].id, kind: 'http' });
-    for (const s of server.slice(1)) if (s.kind !== 'test') links.push({ from: server[0].id, to: s.id, kind: 'call' });
+    for (const s of server.slice(1)) links.push({ from: server[0].id, to: s.id, kind: 'call' });
     for (const s of server) if (s.kind === 'class' || s.kind === 'routes') links.push({ from: s.id, to: pick(data).id, kind: 'call' });
     // Nommer après le tirage des liens, sans changer l'ordre ni le nombre des tirages.
     const roles = new Map();
@@ -122,6 +128,8 @@ export function generateDemo({ seed = 7 } = {}) {
   // d'un second générateur pour que la ville elle-même (éléments, liens) reste celle d'avant.
   const rr = rng(seed + 1000);
   for (const l of links) l.refs = 1 + Math.floor(Math.pow(rr(), 2.5) * 40);
+  // Ajouter les appels fictifs après les tirages pour préserver les références des autres liens.
+  links.push(...appelsTests);
 
   return { format: 'waferscape/0', project: { name: 'Demo shop', root: 'demo' }, layers: LAYERS, modules: MODULES.map((m) => m.name), elements, links };
 }

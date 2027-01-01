@@ -16,7 +16,7 @@ const estCode = (e) => {
 };
 
 // Rend un Set d'ids, dans l'ordre du modèle. Lu sur les liens d'avant le regroupement et d'avant le plafond de dessin
-// (plafond.js). Vide sans aucun test, et aussi quand les tests n'atteignent aucun code (la démo) : leurs liens échappent
+// (plafond.js). Vide sans aucun test, et aussi quand les tests n'atteignent aucun code : leurs liens échappent
 // alors à l'analyse, et tout le projet s'afficherait à tort.
 export function sansTest(model) {
   const { elements, links } = model.origine ?? model;
