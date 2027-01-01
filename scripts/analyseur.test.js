@@ -203,7 +203,7 @@ test('PHP : classes, méthodes, fonctions, usages, inclusions, routes, HTML', ()
   assert.ok(!e.utilise.includes('PasUneClasse') && !e.utilise.includes('Faux'), 'chaînes et commentaires masqués');
   assert.ok(e.appels.includes('strlen') && !e.appels.includes('helper') && !e.appels.includes('trouve'), 'les méthodes et les fonctions du fichier ne sont pas des appels');
   assert.deepEqual(e.includes, [['../lib/outils.php', 0, false], ['vendor_x/init.php', 1, false]]);
-  assert.deepEqual(e.chemins, ['/api/users/:id', '/admin/users']);
+  assert.deepEqual(e.chemins, ['/api/users/:id', '/admin/users', '/users'], 'la méthode nom porte aussi une route Symfony');
   assert.ok(e.branchements >= 5);
   assert.equal(e.externes, 1);
   assert.ok(e.balises >= 8 && e.hors > 0 && e.dans > 0);

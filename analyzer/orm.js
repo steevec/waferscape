@@ -59,6 +59,46 @@ export function laravel(e, m, code, fermeture) {
   }
 }
 
+function cibleDoctrine(e, classe, expression, type) {
+  let cible = type;
+  if (expression !== undefined) {
+    const texte = /^(['"])([\p{L}\p{N}_\\]+)\1$/u.exec(expression)?.[2];
+    if (texte?.includes('\\')) return texte.replace(/\\+/g, '\\').replace(/^\\/, '').toLowerCase();
+    cible = texte ?? /^([\p{L}\p{N}_\\]+)::class$/u.exec(expression)?.[1];
+  }
+  const nom = cible?.toLowerCase();
+  if (!nom) return;
+  if (nom.startsWith('\\')) return nom.slice(1);
+  if (nom === 'self') return classe;
+  const base = nom.split('\\')[0];
+  if (Object.hasOwn(e.alias || {}, base)) return e.alias[base] + nom.slice(base.length);
+  return (e.ns ? e.ns.toLowerCase() + '\\' : '') + nom;
+}
+
+export function doctrine(e, classe, tete, champs) {
+  const table = tete.find((a) => a.nom === 'table')?.args;
+  const explicite = table?.get('name') ?? table?.get(0);
+  const nom = explicite === undefined
+    ? classe.replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1_$2').replace(/([\p{Ll}\d])(\p{Lu})/gu, '$1_$2').toLowerCase()
+    : /^(['"])([\w.-]+)\1$/.exec(explicite)?.[2];
+  if (!nom) return;
+  const complet = ((e.ns ? e.ns + '\\' : '') + classe).toLowerCase();
+  (e.doctrine ??= []).push([complet, nom.toLowerCase()]);
+  const cibles = [];
+  let colonnes = 0;
+  for (const { type, attributs } of champs) {
+    for (const { nom, args } of attributs) {
+      if (nom === 'column' || nom === 'joincolumn') colonnes++;
+      if ((nom !== 'manytoone' && nom !== 'onetoone') || args.has('mappedBy')) continue;
+      const cible = cibleDoctrine(e, complet, args.get('targetEntity') ?? args.get(0), type);
+      if (cible) cibles.push(cible);
+    }
+  }
+  // Avant cet indice les références SQL et Laravel visent déjà une table.
+  e.debutFkDoctrine ??= e.fks.length;
+  declarer(e, nom, colonnes, cibles);
+}
+
 // Seules les virgules au niveau de l'appel séparent les options. Les chaînes et
 // commentaires sont masqués dans m, mais les noms entre guillemets restent dans code.
 function relationDjango(m, code, debut) {

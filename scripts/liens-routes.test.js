@@ -61,6 +61,46 @@ test('seules les adresses littérales des appels réseau comptent comme demandes
   `), '');
 });
 
+test('Symfony combine les attributs de classe et de méthode, même groupés ou répétés', () => {
+  const e = extraire('php', String.raw`<?php
+    use Symfony\Component\Routing\Attribute\Route as Adresse;
+    #[Adresse('/admin/'), Acces('a,b')]
+    final class Administration {
+      #[Adresse(
+        defaults: ['options' => [1, 2]], path: 'voir/{id}', methods: ['GET', 'POST'],
+      )]
+      #[Adresse('/lire'), Adresse('/lire')]
+      public function voir() {}
+    }
+    #[Adresse('/profil')]
+    class Profil {
+      #[Adresse('')] function index() {}
+      #[Adresse('/edit')] function modifier() {}
+    }
+    class Libre {
+      #[Adresse('libre')] function page() {}
+    }
+    #[Adresse('/unique')] class Action { public function __invoke() {} }`);
+  assert.deepEqual(e.chemins, ['/admin/voir/{id}', '/admin/lire', '/profil', '/profil/edit', '/libre', '/unique']);
+  assert.equal(e.routes, 6);
+});
+
+test('Symfony ignore les calculs, les traductions, les commentaires et les chaînes', () => {
+  const e = extraire('php', `<?php
+    #[Route(PREFIXE)] class Inconnu {
+      #[Route('/x')] public function page() {}
+    }
+    class Controleur {
+      #[Route(path: ['fr' => '/a', 'en' => '/b'])] function langues() {}
+      #[Route('/x' . SUITE)] function calcul() {}
+      // #[Route('/oublie')]
+      /** @Route("/ancien") */
+      function ancien() { return "#[Route('/chaine')]"; }
+      #[Route('/ok')] public function testRouteValide() {}
+    }`);
+  assert.deepEqual(e.chemins, ['/ok']);
+});
+
 test('Laravel et Slim cumulent les préfixes littéraux et sortent du groupe à la parenthèse fermante', () => {
   const e = extraire('php', `<?php
     Route::middleware('auth')->group(function () {

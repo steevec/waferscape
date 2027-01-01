@@ -300,12 +300,18 @@ la cite le plus, sinon `racine`.
 
 ### Déclarations ORM
 
-Le fichier qui déclare une table lui est relié même sans requête SQL. Trois formes sont reconnues.
+Le fichier qui déclare une table lui est relié même sans requête SQL. Quatre formes sont reconnues.
 
 - **Laravel** — `Schema::create('ventes', function (Blueprint $table) { … })`.
   L’analyseur compte les appels de colonne, dont `id()` et les deux colonnes de `timestamps()`.
   Il suit `foreign('…')->references('…')->on('clients')` et `foreignId('client_id')->constrained()`.
   Sans cible explicite, il estime le pluriel anglais régulier (`clients`).
+- **Doctrine** — une classe PHP portant `#[ORM\Entity]` donne une table. Son nom vient de
+  `#[ORM\Table(name: 'ventes')]` ou du nom de la classe (`BonLivraison` → `bon_livraison`).
+  Seules les colonnes explicites `Column` et `JoinColumn` sont comptées. Pour `ManyToOne` et
+  `OneToOne` sans `mappedBy`, la clé étrangère vise l’entité indiquée par `targetEntity` ou,
+  à défaut, par le type de la propriété. Les alias de `use` et les espaces de noms permettent
+  de retrouver sa table dans un autre fichier.
 - **Django** — une classe qui hérite directement de `models.Model` donne une table, sauf si
   `Meta.abstract = True`. Le nom vient de `Meta.db_table` ou du dossier de l’application et de la
   classe en minuscules (`app/models.py`, classe `Client` → `app_client`). À la racine, le préfixe
@@ -408,6 +414,12 @@ Les liens HTTP, la recherche et la fiche utilisent l’adresse complète quand l
 
 Les montages directs entre fichiers sont résolus à partir des imports. Deux montages explicites donnent deux adresses.
 Pour ces trois frameworks, un préfixe calculé ou un import ambigu laisse le chemin local inchangé. Les montages en cascade ne sont pas suivis.
+
+En PHP, Symfony peut préfixer une classe avec `#[Route('/admin')]`. Sur ses méthodes,
+`#[Route(path: 'pages')]` donne alors `/admin/pages` et `#[Route('')]` donne `/admin`.
+Les attributs répétés ou groupés sont lus ensemble. Le préfixe seul ne compte comme route que
+pour un contrôleur invocable (`__invoke`) sans route de méthode. Les chemins calculés ou traduits
+par tableau sont ignorés, ainsi que les anciennes annotations en commentaire (`@Route`, `@ORM\Table`).
 
 En PHP, `Route::get('pages', …)` donne `/pages`. Un groupe Laravel sans préfixe conserve cette adresse.
 Les préfixes de `Route::prefix('admin')`, de `Route::group(['prefix' => 'admin'], …)` et des groupes Slim
@@ -718,7 +730,8 @@ Le pipeline tient dans `analyzer/` :
 | `git.js` | ce que le `.gitignore` du projet laisse voir, et les fichiers changés depuis le dernier commit |
 | `sql.js` | tables créées, citées, clés étrangères |
 | `chemins-python.js` | les fichiers qu’un script Python désigne par leur chemin |
-| `orm.js` | déclarations de tables et relations Laravel, Django et Prisma |
+| `attributs-php.js` | attributs PHP 8 des routes Symfony et des entités Doctrine |
+| `orm.js` | déclarations de tables et relations Laravel, Doctrine, Django et Prisma |
 | `config.js` | lit et contrôle `.waferscape.json` |
 | `classer.js` | couche, genre et module de chaque fichier |
 | `model.js` | le modèle complet, tables comprises |

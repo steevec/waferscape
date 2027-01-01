@@ -333,9 +333,10 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
   }
 
   // 3. Tables déclarées en SQL ou par un ORM, ou citées assez pour exister.
-  const django = new Map();
+  const django = new Map(), doctrine = new Map();
   for (const r of recs) if (r.kind !== 'test') {
     for (const [alias, nom] of r.e.django || []) django.set(alias, nom.toLowerCase());
+    for (const [classe, nom] of r.e.doctrine || []) doctrine.set(classe, nom);
   }
   const tables = new Map();
   const table = (nom, r) => {
@@ -359,8 +360,11 @@ export function construireModele({ racine, fichiers, extraits, config, compteurs
       t.ecritures += ecrite; t.jointes += jointe;
     }
     for (const [i, [de, vers]] of (r.e.fks || []).entries()) {
-      // Les références SQL d'un fichier Python visent déjà le nom physique.
-      const cible = i >= r.e.debutFkDjango ? django.get(vers) || vers : vers;
+      // Une classe Doctrine inconnue ne désigne pas une table SQL homonyme.
+      let cible = vers;
+      if (i >= r.e.debutFkDjango) cible = django.get(vers) || vers;
+      if (i >= r.e.debutFkDoctrine) cible = doctrine.get(vers);
+      if (!cible) continue;
       table(de, r).fks.push([de, cible]);
     }
   }

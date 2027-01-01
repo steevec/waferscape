@@ -28,6 +28,7 @@ import { releverDesignesPython } from './chemins-python.js';
 import { sansCommentaires, vuesHtml, vuesPhp, vuesPython } from './gabarits.js';
 import { joindreRoute, lierNom, montagesExpress, routeursPython } from './routeurs.js';
 import { routesPhp } from './routes-php.js';
+import { attributsPhp } from './attributs-php.js';
 import { LANGAGES } from './langages/index.js';
 
 // Extension -> langue. Tout autre fichier n'est pas ouvert.
@@ -626,7 +627,7 @@ function extrairePhp(texte, signaler, chemin) {
   const types = [], utilise = new Set();
   for (const [pos, entete, nom, o] of entetes(m, /(?<![\w$\\>])(?:(?:abstract|final|readonly)\s+){0,3}(?:class|interface|trait|enum)\s+([\p{L}_][\p{L}\p{N}_]*)/gu)) {
     signaler?.(nom, pos, 'type');
-    types.push([nom, o, fermeture(o)]);
+    types.push([nom, o, fermeture(o), pos]);
     for (const x of entete.matchAll(/\b(?:extends|implements)\s+((?:\\?[\p{L}_][\p{L}\p{N}_]*\s*,\s*)*\\?[\p{L}_][\p{L}\p{N}_]*)/gu)) for (const n of x[1].split(',')) utilise.add(n.trim());
   }
   // Fonctions nommées : dans le corps d'un type, ce sont des méthodes ; dans le corps d'une autre fonction, des fermetures.
@@ -665,7 +666,7 @@ function extrairePhp(texte, signaler, chemin) {
   // n'a pas de nom après « use » : ignorée.
   const alias = {};
   const lier = (fqn, court) => { alias[(court || fqn.slice(fqn.lastIndexOf('\\') + 1)).toLowerCase()] = fqn.toLowerCase(); };
-  for (const r of m.matchAll(/(?<![\w$\\])use\s+(?:(?:function|const)\s+)?\\*([\p{L}_][\p{L}\p{N}_\\]*)(?:\\\{([^}]*)\}|(?:\s+as\s+([\p{L}_][\p{L}\p{N}_]*))?)\s*[;,{]/gu)) {
+  for (const r of m.matchAll(/(?<![\w$\\])use\s+(?:(?:function|const)\s+)?\\*([\p{L}_][\p{L}\p{N}_\\]*)(?<!\\)(?:\\\{([^{}]*)\}|(?:\s+as\s+([\p{L}_][\p{L}\p{N}_]*))?)\s*[;,{]/gu)) {
     if (r[2] === undefined) lier(r[1], r[3]);
     else for (const n of r[2].split(',')) { const mm = /^\s*([\p{L}_][\p{L}\p{N}_\\]*)\s*(?:as\s+([\p{L}_][\p{L}\p{N}_]*))?/u.exec(n); if (mm) lier(r[1] + '\\' + mm[1], mm[2]); }
   }
@@ -687,7 +688,6 @@ function extrairePhp(texte, signaler, chemin) {
   if (declares.length) e.def = declares;
   if (Object.keys(alias).length) e.alias = alias;
   if (includes.length) e.includes = includes;
-  if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
   e.tests = compter(/\bfunction\s+test[\p{L}\p{N}_]*\s*\(/gu, m) || (/@test\b|#\[Test\b/.test(texte) || /extends\s+(?:\\?[\w\\]*\\)?TestCase\b/.test(m) ? 1 : 0);
   e.branchements = compter(BRANCHEMENTS, m);
   e.externes = compter(/\bfile_get_contents\s*\(\s*['"]https?:|\bcurl_(?:exec|init)\b|new\s+SoapClient\b|\bfsockopen\b|\bGuzzleHttp\\|\bwp_remote_(?:get|post|request)\b|\bstream_socket_client\b|->(?:request|get|post)\s*\(\s*['"](?:https?:|GET\b|POST\b|PUT\b|DELETE\b|PATCH\b)/g, code);
@@ -715,6 +715,8 @@ function extrairePhp(texte, signaler, chemin) {
   if (urls.size) e.urls = [...urls];
   Object.assign(e, sqlDesChaines(a.chaines));
   laravel(e, m, code, fermeture);
+  if (types.length && m.includes('#[')) attributsPhp(e, m, code, types, candidats, chemins);
+  if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
   return e;
 }
 

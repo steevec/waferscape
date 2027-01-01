@@ -135,6 +135,43 @@ function ciblesFk(m, nom) {
     .map((l) => m.elements.find((e) => e.id === l.to).name).sort();
 }
 
+test('Doctrine résout les classes importées et les types des propriétés, y compris depuis le cache', (t) => {
+  const racine = projet(t, {
+    'src/Achat.php': String.raw`<?php
+      namespace Boutique;
+      use Doctrine\ORM\Mapping as D;
+      use Clients\Personne as Client;
+      #[D\Entity, D\Table(name: 'achats')]
+      final class Achat {
+        #[D\Id, D\Column(type: 'integer')] private int $id;
+        #[D\ManyToOne(targetEntity: Client::class)]
+        #[D\JoinColumn(nullable: false)] private $acheteur;
+        #[D\OneToOne] #[D\JoinColumn] private ?BonLivraison $bon;
+        #[D\OneToOne(mappedBy: 'achat')] private ?Facture $facture;
+        #[D\OneToMany(targetEntity: Facture::class)] private $avoirs;
+      }
+      #[D\Entity] class Facture {}
+      /** @ORM\\Entity */ class Ancienne {}`,
+    'src/Bon.php': String.raw`<?php namespace Boutique;
+      #[ORM\Entity] class BonLivraison { #[ORM\Column] private $id; }
+      #[ORM\Entity] class Personne {}`,
+    'src/Personne.php': String.raw`<?php namespace Clients;
+      use Doctrine\ORM\Mapping\{Entity, Table, Column};
+      #[Entity] #[Table(name: 'clients')] class Personne {
+        #[Column] protected string $nom;
+      }`,
+  });
+  for (const reused of [0, 3]) {
+    const m = analyser(racine);
+    assert.equal(m.analysis.cache.reused, reused);
+    assert.equal(m.analysis.tables, 5);
+    assert.deepEqual(table(m, 'achats').features, { columns: 3, foreignKeys: 2, rows: 0 });
+    assert.deepEqual(ciblesFk(m, 'achats'), ['bon_livraison', 'clients']);
+    assert.equal(table(m, 'clients').features.columns, 1);
+    assert.deepEqual(liensDe(m, 'src/Bon.php'), ['sql:bon_livraison', 'sql:personne']);
+  }
+});
+
 test('Laravel : création, colonnes et contraintes explicites ou déduites', (t) => {
   const chemin = 'database/migrations/1.php';
   const m = analyser(projet(t, {
