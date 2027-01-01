@@ -41,6 +41,29 @@ function normaliser(rel) {
 }
 
 const dossierDe = (chemin) => chemin.slice(0, chemin.lastIndexOf('/') + 1);
+
+// Chaque racine de gabarits identifie son application. Pour les homonymes, remonter
+// depuis le fichier appelant plutôt que de parcourir toutes les applications à chaque lien.
+function indexGabarits(recs) {
+  const index = new Map();
+  for (const r of recs) {
+    const dossier = r.chemin.endsWith('.blade.php') ? 'resources/views/' : r.langue === 'html' ? 'templates/' : null;
+    if (!dossier) continue;
+    const i = ('/' + r.chemin).lastIndexOf('/' + dossier);
+    if (i < 0) continue;
+    const nom = dossier + r.chemin.slice(i + dossier.length);
+    if (!index.has(nom)) index.set(nom, new Map());
+    index.get(nom).set(r.chemin.slice(0, i), r);
+  }
+  return (source, nom) => {
+    const candidats = index.get((source.langue === 'php' ? 'resources/views/' : 'templates/') + nom);
+    if (!candidats) return null;
+    if (candidats.size === 1) return candidats.values().next().value;
+    let d = dossierDe(source.chemin);
+    while (d && !candidats.has(d)) d = dossierDe(d.slice(0, -1));
+    return candidats.get(d);
+  };
+}
 const segments = (u) => u.split(/[?#]/)[0].replace(/^\/+|\/+$/g, '').split('/').filter(Boolean).map((s) => s.toLowerCase());
 const dernier = (s) => s.slice(s.lastIndexOf('\\') + 1);
 
@@ -325,6 +348,7 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
   };
 
   const paires = new Map();
+  const gabarit = indexGabarits(recs);
   const ajouter = (a, b, kind, poids = 1, differe = false) => {
     if (!a || !b || a === b) return;
     const cle = a.n < b.n ? a.n + '-' + b.n : b.n + '-' + a.n;
@@ -360,6 +384,7 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
 
   for (const r of recs) {
     const e = r.e, dossier = dossierDe(r.chemin), differes = new Set((r.langue === 'php' ? e.jsEnLigne : e)?.differes);
+    for (const nom of e.gabarits || []) ajouter(r, gabarit(r, nom), 'include');
     if (e.typesUnParUn && estVerbatim(dossier)) for (const s of e.typesUnParUn) differes.delete(s);
     // Une page charge ses scripts et ses feuilles de style, en PHP comme en HTML statique.
     if (r.langue === 'php' || r.langue === 'html') {

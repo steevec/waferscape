@@ -325,7 +325,7 @@ Sept natures :
 
 | Nature | Ce qui le crée |
 |---|---|
-| `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP ; un `source` ou « `.` » de Shell, un `load` de Bats ; un « `.` » de PowerShell ; une vue partielle, une mise en page, un script ou une feuille de style qu’un écran Razor nomme |
+| `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP ; un gabarit Blade, Django ou Jinja ; un `source` ou « `.` » de Shell, un `load` de Bats ; un « `.` » de PowerShell ; une vue partielle, une mise en page, un script ou une feuille de style qu’un écran Razor nomme |
 | `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un type C# employé, un morceau de classe `partial`, un composant Blazor posé dans une balise ; un `import`, `export` ou `part` de Dart ; un `Import-Module` ou `using module` de PowerShell ; un `@import`, `@use` ou `@forward` d’une feuille de style |
 | `http` | une adresse demandée par un écran (un lien, un `fetch`, une adresse en clair) qui mène à une route déclarée ou à un fichier servi |
 | `call` | une fonction PHP définie dans le projet et appelée ailleurs ; un fichier du projet lancé par un script Shell, PowerShell ou Batch |
@@ -335,6 +335,18 @@ Sept natures :
 
 **Un seul lien par paire de bâtiments** : quand deux natures se rencontrent, la plus structurante
 gagne, dans l’ordre du tableau.
+
+**Gabarits.** Le lien part du fichier qui affiche, étend ou inclut le gabarit.
+
+- Laravel cherche `view('pages.home')`, `View::make` et `response()->view` sous
+  `resources/views/` (ici `pages/home.blade.php`). Blade suit `@extends`, `@include`, `@includeIf`,
+  le deuxième argument de `@includeWhen` et `@includeUnless`, les candidats de `@includeFirst`,
+  `@each` et `@component`. La balise `<x-menu.item />` désigne `components/menu/item.blade.php`.
+- En Python, `render(request, 'pages/home.html')`, `TemplateResponse`, `render_template`,
+  `get_template`, `render_to_string` et `template_name` désignent des fichiers sous `templates/`.
+  Les pages HTML peuvent à leur tour les citer par `extends`, `include`, `import` ou `from`.
+- Si le même nom existe dans plusieurs applications, la racine la plus proche qui contient
+  le fichier appelant l’emporte. Sans correspondance locale, le nom doit être unique.
 
 Les adresses sont résolues **sans toucher au disque** : le chemin tel quel, puis sans tenir compte de la
 casse, puis avec chaque extension, puis son `index`.
@@ -610,6 +622,10 @@ express et ses 154 bâtiments sont prêts en 3 à 4 secondes, kanboard et ses 1 
 Sans carte graphique (rendu logiciel), kanboard mettait 108 secondes avant ce regroupement.
 
 ## Limites connues
+
+- **Gabarits.** Seuls les noms écrits en clair dans les dossiers conventionnels sont résolus.
+  Les noms calculés, les vues de paquets comme `notifications::email` et les dossiers configurés
+  ailleurs ne sont pas suivis. Une inclusion conditionnelle indique une dépendance possible.
 
 - **Par motifs, sans analyseur syntaxique.** Chaînes et commentaires sont masqués avant toute
   recherche. Une expression régulière JS exotique, un heredoc mal fermé ou une apostrophe typographique

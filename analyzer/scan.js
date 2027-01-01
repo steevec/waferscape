@@ -25,6 +25,7 @@ import {
   Masque, finChaine, profondeurs, apparier, fermetures, parentheses, entetes, dansPlages, compter, compterLignes, pleins, sqlDesChaines,
 } from './texte.js';
 import { releverDesignesPython } from './chemins-python.js';
+import { sansCommentaires, vuesHtml, vuesPhp, vuesPython } from './gabarits.js';
 import { joindreRoute, lierNom, montagesExpress, routeursPython } from './routeurs.js';
 import { LANGAGES } from './langages/index.js';
 
@@ -622,11 +623,14 @@ function releverHtml(h, debuts) {
 
 // ---- Extraction, une fonction par langue -------------------------------------------
 
-function extrairePhp(texte, signaler) {
+function extrairePhp(texte, signaler, chemin) {
+  const blade = chemin.endsWith('.blade.php');
+  if (blade) texte = sansCommentaires(texte, true);
   const html = [];
   const a = masquerPhp(texte, true, html), b = masquerPhp(texte, false, null);
   const m = a.m, code = b.m;
   const e = { lang: 'php', lignes: compterLignes(texte) };
+  vuesPhp(e, m, code, blade && html.join('\n'));
   const fermeture = fermetures(m), parentheseFermante = parentheses(m);
   // Types nommés (classe, interface, trait, enum). « new class » (classe anonyme) et « ::class » n'en sont pas.
   const types = [], utilise = new Set();
@@ -1243,6 +1247,7 @@ function extrairePython(texte, chemin, signaler) {
   const a = masquerPython(texte, true), b = masquerPython(texte, false);
   const m = a.m, code = b.m;
   const e = { lang: 'py', lignes: compterLignes(texte) };
+  vuesPython(e, m, code);
   // « paquet » pour import, « depuis:noms » pour from (les points d'un import relatif sont conservés).
   const imports = new Set(), releves = [], noms = new Map();
   const relever = (spec, position) => { imports.add(spec); releves.push([position, spec]); };
@@ -1329,6 +1334,7 @@ function extraireHtml(texte, signaler) {
   const debuts = signaler && [];
   const { enLigne, actions, ...page } = releverHtml(texte, debuts);
   const e = { lang: 'html', lignes: compterLignes(texte), ...page };
+  if (texte.includes('{%')) vuesHtml(e, sansCommentaires(texte, false));
   const s = e.scripts, t = e.styles, l = e.liens;
   delete e.scripts; delete e.styles; delete e.liens;
   if (s.length) e.scripts = s;
@@ -1361,7 +1367,7 @@ export function extraire(langue, texte, chemin = '', signaler) {
   const t = texte.charCodeAt(0) === 0xfeff ? texte.slice(1) : texte;
   if (!t.trim() || t.slice(0, 8000).includes('\u0000')) return null;
   switch (langue) {
-    case 'php': return extrairePhp(t, signaler);
+    case 'php': return extrairePhp(t, signaler, chemin);
     case 'js': case 'ts': return extraireJs(t, signaler, chemin);
     case 'vue': case 'svelte': return extraireComposant(t, langue, signaler);
     case 'py': return extrairePython(t, chemin, signaler);
