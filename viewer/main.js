@@ -1250,8 +1250,9 @@ function afficherResultats() {
     return noeud('li', b);
   }));
   const bilan = !total ? texte('No matching file, table or route.', 'Aucun fichier, aucune table ni adresse ne correspond.') : total > resultats.length ? texte(`First ${resultats.length} of ${total.toLocaleString(langue)}`, `${resultats.length} premiers sur ${total.toLocaleString(langue)}`) : `${total.toLocaleString(langue)} ${texte('result', 'résultat')}${total > 1 ? 's' : ''}`;
-  listeResultats.replaceChildren(...[resultats.length ? ul : null, noeud('p', { className: 'bilan' }, bilan)].filter(Boolean));
-  listeResultats.hidden = false; champ.setAttribute('aria-expanded', 'true');
+  listeResultats.replaceChildren(noeud('p', { className: 'bilan' }, bilan));
+  if (resultats.length) listeResultats.append(ul);
+  listeResultats.hidden = false; listeResultats.scrollTop = 0; champ.setAttribute('aria-expanded', 'true');
   marquerActif(0);
 }
 function choisir(n) {
