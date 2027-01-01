@@ -41,6 +41,12 @@ export const EXTENSIONS = {
   ...Object.fromEntries([...LANGAGES.values()].flatMap((l) => l.extensions.map((x) => [x, l.langue]))),
 };
 
+function identifierLangue(chemin) {
+  const extension = path.extname(chemin).slice(1).toLowerCase();
+  const langue = Object.hasOwn(EXTENSIONS, extension) ? EXTENSIONS[extension] : undefined;
+  return { extension, langue };
+}
+
 // Langages connus mais non lus : leurs fichiers sont comptés, jamais ouverts, pour que le bilan dise ce qui
 // manque à la ville. Un .h sert au C comme au C++ : les deux sont comptés ensemble.
 const NON_LUS = new Map(Object.entries({
@@ -144,8 +150,8 @@ export function lister(racine, exclus = () => false, { gitignore = true, include
           try { const { size, mtimeMs } = fs.statSync(path.join(absolu, nom)); reglages.push({ chemin: relatif, taille: size, mtimeMs }); } catch { /* disparu entre-temps */ }
           continue;
         }
-        const point = nom.lastIndexOf('.'), extension = nom.slice(point + 1).toLowerCase(), langue = EXTENSIONS[extension];
-        const nonLu = !langue && point > 0 && NON_LUS.get(extension);
+        const { extension, langue } = identifierLangue(nom);
+        const nonLu = !langue && NON_LUS.get(extension);
         if (nonLu) {
           if (!exclus(relatif) && estGarde(garde, relatif)) comptes.nonLus[nonLu] = (comptes.nonLus[nonLu] || 0) + 1;
           continue;
@@ -154,7 +160,7 @@ export function lister(racine, exclus = () => false, { gitignore = true, include
         if (!langue || exclus(relatif)) { if (langue) comptes.exclus++; continue; }
         if (!estGarde(garde, relatif)) { comptes.gitignore++; continue; }
         if (LANGAGES.get(langue)?.genere?.(relatif)) { comptes.generes = (comptes.generes || 0) + 1; continue; }
-        if (/\.(?:min|packed|bundle|chunk)\.\w+$/.test(nom)) { comptes.compres++; continue; }
+        if (/\.(?:min|packed|bundle|chunk)\.\w+$/i.test(nom)) { comptes.compres++; continue; }
         let etat;
         try { etat = fs.statSync(path.join(absolu, nom)); } catch { continue; }
         if (etat.size > OCTETS_MAX) { comptes.gros++; continue; }
@@ -1397,7 +1403,7 @@ export function extraire(langue, texte, chemin = '', signaler) {
 // Seulement à l'ouverture d'une fiche : aucun nom supplémentaire dans le cache ou le modèle.
 // Les positions sont celles du texte sans BOM. Une seule passe pour numéroter les lignes.
 export function declarations(chemin, texte) {
-  const langue = EXTENSIONS[chemin.slice(chemin.lastIndexOf('.') + 1).toLowerCase()];
+  const { langue } = identifierLangue(chemin);
   const noms = [];
   extraire(langue, texte, chemin, (nom, pos, genre) => noms.push({ nom, pos, genre }));
   let i = 0, ligne = 1;

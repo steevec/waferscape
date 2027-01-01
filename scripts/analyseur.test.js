@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extraire, lister, EXTENSIONS } from '../analyzer/scan.js';
+import { declarations, extraire, lister, EXTENSIONS } from '../analyzer/scan.js';
 import { classer } from '../analyzer/classer.js';
 import { releverSql, nomTable } from '../analyzer/sql.js';
 import { modificationsSelonGit } from '../analyzer/git.js';
@@ -502,6 +502,28 @@ test('Parcours : seuls les sous-dossiers ouverts sans succès comptent comme ina
   assert.match(partielle.empty, /partie accessible/);
   assert.deepEqual(analysePour(partielle, 'en').limits, ['2 inaccessible folders.']);
   assert.match(analysePour(partielle, 'en').empty, /accessible part/);
+});
+
+test('Parcours : extension réelle, clés propres et suffixes compressés sans distinction de casse', (t) => {
+  const d = projet({
+    js: '', sh: '', css: '', '.js': '', 'fiche.constructor': '', 'a.__proto__': '',
+    'x.MIN.JS': '', 'src/x.min.js': '', 'a.Packed.CSS': '', 'b.BUNDLE.js': '', 'c.ChUnK.TS': '',
+    'x.js': '', 'app.JS': '', '.outil.sh': '', 'go': '', 'main.GO': '',
+  });
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const { fichiers, comptes } = lister(d, undefined, { gitignore: false });
+  assert.deepEqual(fichiers.map((f) => f.chemin), ['.outil.sh', 'app.JS', 'x.js']);
+  assert.equal(comptes.compres, 5);
+  assert.equal(comptes.exclus, 0);
+  assert.deepEqual(comptes.nonLus, { Go: 1 });
+});
+
+test('Déclarations : le point initial d’un fichier caché ne suffit pas à définir son extension', () => {
+  const code = 'function exemple() {}';
+  for (const nom of ['js', '.js', 'src/.js', 'fiche.constructor', 'a.__proto__']) {
+    assert.deepEqual(declarations(nom, code), [], nom);
+  }
+  assert.deepEqual(declarations('src/.outil.JS', code).map((d) => d.nom), ['exemple']);
 });
 
 test('Parcours : tiers, exclusions, compressés, ordre déterministe', () => {

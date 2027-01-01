@@ -49,6 +49,8 @@ Un fichier modifié, ajouté ou retiré apparaît dès que tu recharges ; au ret
 | Twig et EJS (pages HTML) | `.twig`, `.ejs` |
 | CSS | `.css`, `.scss`, `.less`, `.sass`, `.styl`, `.pcss` |
 
+La casse de l’extension est indifférente. Un nom sans extension comme `js` ou `.js` est ignoré,
+alors que `.outil.JS` est lu comme du JavaScript.
 Tout autre fichier n’est pas ouvert.
 Le code écrit dans un autre langage connu (Go, Java, Rust, Swift, C/C++…) est compté, et
 le bilan le dit en premier : « 150 fichiers Go non dessinés : Waferscape ne lit pas ce langage. »
@@ -71,7 +73,7 @@ Ne sont jamais parcourus :
   `.tox`, `__pycache__`, `.idea`, `.vscode`, `.waferscape-cache` ;
 - les bibliothèques recopiées reconnues par leur dossier et un fichier caractéristique (voir ci-dessous) ;
 - dans un dépôt git, ce que les `.gitignore` du projet écartent (voir plus bas) ;
-- les fichiers compressés (`*.min.js`, `*.bundle.js`, `*.chunk.js`, `*.packed.js`) ;
+- les fichiers compressés (`*.min.js`, `*.bundle.js`, `*.chunk.js`, `*.packed.js`), quelle que soit la casse ;
 - les fichiers C# écrits par un outil : dossiers `obj/` et `Library/PackageCache/`, `*.g.cs`, `*.g.i.cs`,
   `*.designer.cs`, `*.generated.cs` ; le bilan les compte ;
 - les fichiers Dart écrits par un outil, comptés de même : `*.g.dart`, `*.freezed.dart`, `*.mocks.dart`, `*.pb.dart`…,
