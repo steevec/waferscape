@@ -38,6 +38,24 @@ if (inconnue) {
   console.error(texte(`Unknown option: ${inconnue} (see waferscape --help).`, `Option inconnue : ${inconnue} (waferscape --help pour la liste).`));
   process.exit(2);
 }
+// Number peut arrondir une fraction à un entier, voire à zéro. Comparer les chiffres
+// saisis à ceux de l'entier réellement obtenu, même au-delà de 2^53.
+function graineExacte(valeur, n) {
+  if (!Number.isInteger(n)) return false;
+  if (/^0[box]/i.test(valeur)) return BigInt(valeur) === BigInt(n);
+
+  const [mantisse, exposant = '0'] = valeur.replace(/^[+-]/, '').split(/e/i);
+  const [unites, fraction = ''] = mantisse.split('.');
+  const chiffres = (unites + fraction).replace(/^0+/, '');
+  if (n === 0) return chiffres === '';
+
+  const entier = BigInt(Math.abs(n)).toString();
+  // La virgule déplacée par l’exposant doit tomber juste après les unités.
+  if (chiffres.length - fraction.length + Number(exposant) !== entier.length) return false;
+  const longueur = Math.max(chiffres.length, entier.length);
+  return chiffres.padEnd(longueur, '0') === entier.padEnd(longueur, '0');
+}
+
 // Vérifier chaque occurrence avant toute écoute. Comme auparavant, la première valeur fait foi.
 const nombres = {};
 for (const [i, option] of args.entries()) {
@@ -52,8 +70,8 @@ for (const [i, option] of args.entries()) {
     console.error(texte(`Invalid port: “${valeur}” (expected an integer from 0 to 65535).`, `Port invalide : « ${valeur} » (entier de 0 à 65535 attendu).`));
     process.exit(2);
   }
-  if (option === '--seed' && !Number.isInteger(n)) {
-    console.error(texte(`Invalid seed: “${valeur}” (expected an integer).`, `Graine invalide : « ${valeur} » (entier attendu).`));
+  if (option === '--seed' && !graineExacte(valeur, n)) {
+    console.error(texte(`Invalid seed: “${valeur}” (expected an exactly representable integer).`, `Graine invalide : « ${valeur} » (entier représentable sans arrondi attendu).`));
     process.exit(2);
   }
   nombres[option] ??= n;

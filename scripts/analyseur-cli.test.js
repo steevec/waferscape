@@ -208,15 +208,15 @@ test('sans dossier ni --demo : la démonstration, comme avant', { timeout: 60000
   assert.ok(!('racine' in m));
 });
 
-test('port 0 : la démo conserve la graine par défaut et accepte zéro et les entiers négatifs', { timeout: 30000 }, async () => {
-  for (const seed of [undefined, 0, -3]) {
-    const etat = lancer(['--port', '0', ...(seed === undefined ? [] : ['--seed', String(seed)])]);
+test('port 0 : la démo conserve la graine par défaut et les écritures entières exactes', { timeout: 30000 }, async () => {
+  for (const seed of [undefined, '0', '-3', '+007.00', '.7e1', '-300e-2', '0e-500', '0x1e', '0b11', '0o10', '9007199254740992']) {
+    const etat = lancer(['--port', '0', ...(seed === undefined ? [] : ['--seed', seed])]);
     try {
       const adresse = /http:\/\/127\.0\.0\.1:\d+\//;
       const sortie = await journal(etat, adresse);
       assert.match(sortie, adresse);
       const modele = await (await fetch(sortie.match(adresse)[0] + 'api/model')).json();
-      assert.deepEqual(modele.elements, generateDemo({ seed: seed ?? 7 }).elements);
+      assert.deepEqual(modele.elements, generateDemo({ seed: Number(seed ?? 7) }).elements, seed);
     } finally { etat.enfant.kill(); await etat.fin; }
   }
 });
@@ -224,6 +224,11 @@ test('port 0 : la démo conserve la graine par défaut et accepte zéro et les e
 for (const [args, motif, locale] of [
   [['--port', '0', '--seed', 'abc'], /Graine invalide.*abc/],
   [['--port', '0', '--seed', '7.5'], /Graine invalide.*7\.5/],
+  [['--port', '0', '--seed', '7.0000000000000001'], /Graine invalide.*7\.0000000000000001/],
+  [['--port', '0', '--seed', '1e-500'], /Invalid seed.*1e-500/, 'en'],
+  [['--port', '0', '--seed', '7', '--seed', '-2.9999999999999999'], /Invalid seed.*-2\.9999999999999999/, 'en'],
+  [['--port', '0', '--seed', '9007199254740993'], /Graine invalide.*9007199254740993/],
+  [['--port', '0', '--seed', '0x20000000000001'], /Invalid seed.*0x20000000000001/, 'en'],
   [['--port', '0', '--seed', 'Infinity'], /Invalid seed.*Infinity/, 'en'],
   [['--port', '0', '--seed', '  '], /Valeur manquante.*--seed/],
   [['--port', '0', '--seed'], /Valeur manquante.*--seed/],
