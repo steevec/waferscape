@@ -16,6 +16,7 @@
 - The analyzer reads Symfony routes with class prefixes and Doctrine tables, columns and foreign keys from PHP 8 attributes.
 - Laravel routes now include paths without a leading slash, resource collections and items, and literal prefixes from nested groups and explicit `base_path` mounts. Slim groups also contribute their path prefixes.
 - Laravel, Django and Flask code now links to the templates it renders. Blade, Django and Jinja templates also link to the layouts and partials they use.
+- Twig and EJS files appear as pages, with links from Symfony and Express code and between templates that include one another.
 
 - The analyzer skips copied library folders when both their name and a signature file match. The summary lists the libraries and counts skipped folders. Set `"includeLibraries": true` in `.waferscape.json` to include them again.
 - The analyzer now reads UTF-16 LE and BE files with a byte order mark, including Windows PowerShell scripts and SQL schemas.

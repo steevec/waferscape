@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { extraire } from '../analyzer/scan.js';
+import { EXTENSIONS, extraire } from '../analyzer/scan.js';
 import { construireLiens } from '../analyzer/liens.js';
 
 function liensDe(fichiers) {
   const recs = Object.entries(fichiers).map(([chemin, texte], n) => {
-    const langue = chemin.split('.').at(-1);
+    const langue = EXTENSIONS[chemin.split('.').at(-1)];
     return { chemin, langue, n, e: extraire(langue, texte, chemin) };
   });
   const { liens } = construireLiens({ recs, tables: [], aliasTs: [] });
@@ -70,6 +70,63 @@ test('Django et Jinja : héritage, inclusions et macros hors commentaires', () =
   assert.deepEqual(e.gabarits, ['base.html', 'a.html', 'b.html', 'c.html']);
 });
 
+test('Symfony : appels, attributs et vues Blade coexistent sans suivre les noms calculés', () => {
+  assert.deepEqual(liensDe({
+    'src/Page.php': '<?php use Symfony\\Bridge\\Twig\\Attribute\\Template as Vue; class Page {' +
+      '#[Vue(template: "a.twig")] #[Template("b.twig")] public function page() {' +
+      '$this->render("d/c.html.twig", []); $twig->renderView("d.twig"); view("menu");' +
+      '$this->render("non.twig" . $suffixe); /* $this->render("non.twig"); */ }}',
+    'templates/a.twig': '<p/>', 'templates/b.twig': '<p/>', 'templates/d/c.html.twig': '<p/>',
+    'templates/d.twig': '<p/>', 'templates/non.twig': '<p/>', 'resources/views/menu.blade.php': '<p/>',
+  }), [
+    'include src/Page.php > resources/views/menu.blade.php',
+    'include src/Page.php > templates/a.twig',
+    'include src/Page.php > templates/b.twig',
+    'include src/Page.php > templates/d.twig',
+    'include src/Page.php > templates/d/c.html.twig',
+  ]);
+});
+
+test('Twig : directives et fonctions dans les blocs, HTML et scripts en dehors', () => {
+  const e = extraire('html', `
+    {% extends "base.twig" %}{%- include 'a.twig' with {x: 1} -%}
+    {% embed 'b.twig' %}{% endembed %}{% import 'c.twig' as c %}{% from 'd.twig' import d %}
+    {{ include('e.twig', {x: 1}) }}{% set f = include("f.twig") %}
+    {# {{ include("non.twig") }} #}<!-- {% include 'non.twig' %} -->
+    {{ include('non.twig' ~ nom) }}{{ "include('non.twig') <form>" }}
+    <main>include('non.twig')</main><script src="oui.js"></script>
+  `, 'page.html.twig');
+  assert.deepEqual(e.gabarits, ['base.twig', 'a.twig', 'b.twig', 'c.twig', 'd.twig', 'e.twig', 'f.twig']);
+  assert.equal(e.balises, 2);
+  assert.deepEqual(e.scripts, ['oui.js']);
+  assert.deepEqual(liensDe({
+    'templates/blog/page.twig': "{{ include('menu.twig') }}", 'templates/menu.twig': '<nav/>',
+  }), ['include templates/blog/page.twig > templates/menu.twig']);
+});
+
+test('Express et EJS : vues locales à l’application, inclusions relatives au gabarit', () => {
+  assert.deepEqual(liensDe({
+    'a/src/app.ts': 'res.render("blog/page", {}); response.render("menu.ejs"); res.render("non" + id); // res.render("non")',
+    'a/views/blog/page.ejs': '<%- include("../menu") %><%= include("pied.ejs", {}) %>',
+    'a/views/blog/pied.ejs': '<p/>', 'a/views/menu.ejs': '<nav/>', 'a/views/non.ejs': '<p/>',
+    'b/views/blog/page.ejs': '<p/>', 'b/views/menu.ejs': '<nav/>',
+  }), [
+    'include a/src/app.ts > a/views/blog/page.ejs',
+    'include a/src/app.ts > a/views/menu.ejs',
+    'include a/views/blog/page.ejs > a/views/blog/pied.ejs',
+    'include a/views/blog/page.ejs > a/views/menu.ejs',
+  ]);
+});
+
+test('EJS : commentaires, chaînes et code sans effet sur la page ni les inclusions', () => {
+  const e = extraire('html', `
+    <%# include('non') %><% // include('non') %><% const x = "include('non') <form>"; %>
+    <%- include('non' + id) %><p>include('non')</p><% if (a < b) { %><b/><% } %>
+  `, 'page.ejs');
+  assert.equal(e.gabarits, undefined);
+  assert.equal(e.balises, 2);
+});
+
 test('les homonymes restent dans leur application et les chemins ambigus sont écartés', () => {
   assert.deepEqual(liensDe({
     'a/views.py': 'template_name = "page.html"',
@@ -91,5 +148,7 @@ test('les homonymes restent dans leur application et les chemins ambigus sont é
 test('des ouvertures répétées sans fermeture ne font pas relire la suite du fichier', () => {
   assert.equal(extraire('php', '@includeWhen('.repeat(20000), 'page.blade.php').gabarits, undefined);
   assert.equal(extraire('html', '{# {% include'.repeat(20000)).gabarits, undefined);
+  assert.equal(extraire('html', '{% include'.repeat(20000), 'page.twig').gabarits, undefined);
+  assert.equal(extraire('html', '<%- include('.repeat(20000), 'page.ejs').gabarits, undefined);
   assert.equal(extraire('py', 'render('.repeat(20000)).gabarits, undefined);
 });

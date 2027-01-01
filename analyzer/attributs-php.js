@@ -24,7 +24,8 @@ function attribut(e, m, code, debut, fin) {
   const nom = brut.replace(/^[^\\]+/, (n) => Object.hasOwn(e.alias || {}, n) ? e.alias[n] : n).replace(/^\\/, '');
   const route = /^(?:symfony\\component\\routing\\(?:attribute|annotation)\\)?route$/.test(nom);
   const orm = /^(?:doctrine\\orm\\mapping|orm)\\(\w+)$/.exec(nom);
-  if (!route && !orm) return;
+  const template = /^(?:symfony\\bridge\\twig\\attribute\\)?template$/.test(nom);
+  if (!route && !orm && !template) return;
   const args = new Map();
   if (tete[2]) {
     const appel = liste(m, debut + tete[0].length);
@@ -37,12 +38,13 @@ function attribut(e, m, code, debut, fin) {
       else args.set(args.size, valeur);
     }
   }
-  return { nom: route ? 'route' : orm[1], args };
+  return { nom: route ? 'route' : template ? 'template' : orm[1], args };
 }
 
 // Indexer par position de la déclaration, même avec plusieurs groupes consécutifs.
 function relever(e, m, code) {
   const groupes = new Map();
+  const vues = new Set(e.gabarits);
   let i = 0;
   while ((i = m.indexOf('#[', i)) >= 0) {
     const groupe = liste(m, i + 2);
@@ -51,12 +53,16 @@ function relever(e, m, code) {
     groupes.delete(i);
     for (const [a, b] of groupe.morceaux) {
       const lu = attribut(e, m, code, a, b);
-      if (lu) attributs.push(lu);
+      if (lu?.nom === 'template') {
+        const vue = /^(['"])([\p{L}\p{N}_./-]+\.twig)\1$/iu.exec(lu.args.get('template') ?? lu.args.get(0));
+        if (vue) vues.add(vue[2]);
+      } else if (lu) attributs.push(lu);
     }
     i = groupe.fin;
     while (i < m.length && /\s/.test(m[i])) i++;
     if (attributs.length) groupes.set(i, attributs);
   }
+  if (vues.size) e.gabarits = [...vues];
   return groupes;
 }
 

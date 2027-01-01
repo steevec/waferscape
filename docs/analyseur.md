@@ -46,6 +46,7 @@ Un fichier modifié, ajouté ou retiré apparaît dès que tu recharges ; au ret
 | SQL | `.sql` |
 | Prisma | `schema.prisma` |
 | HTML | `.html`, `.htm` |
+| Twig et EJS (pages HTML) | `.twig`, `.ejs` |
 | CSS | `.css`, `.scss`, `.less`, `.sass`, `.styl`, `.pcss` |
 
 Tout autre fichier n’est pas ouvert.
@@ -331,7 +332,7 @@ Sept natures :
 
 | Nature | Ce qui le crée |
 |---|---|
-| `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP ; un gabarit Blade, Django ou Jinja ; un `source` ou « `.` » de Shell, un `load` de Bats ; un « `.` » de PowerShell ; une vue partielle, une mise en page, un script ou une feuille de style qu’un écran Razor nomme |
+| `include` | une page (HTML ou PHP) charge un script ou une feuille de style ; un `include` ou `require` PHP ; un gabarit Blade, Django, Jinja, Twig ou EJS ; un `source` ou « `.` » de Shell, un `load` de Bats ; un « `.` » de PowerShell ; une vue partielle, une mise en page, un script ou une feuille de style qu’un écran Razor nomme |
 | `import` | un import JS/TS, y compris dans un script en ligne d’une page HTML ou PHP ; un import Python ; une classe PHP employée (`use`, espace de noms) ; un type C# employé, un morceau de classe `partial`, un composant Blazor posé dans une balise ; un `import`, `export` ou `part` de Dart ; un `Import-Module` ou `using module` de PowerShell ; un `@import`, `@use` ou `@forward` d’une feuille de style |
 | `http` | une adresse demandée par un écran (un lien, un `fetch`, une adresse en clair) qui mène à une route déclarée ou à un fichier servi |
 | `call` | une fonction PHP définie dans le projet et appelée ailleurs ; un fichier du projet lancé par un script Shell, PowerShell ou Batch |
@@ -351,6 +352,12 @@ gagne, dans l’ordre du tableau.
 - En Python, `render(request, 'pages/home.html')`, `TemplateResponse`, `render_template`,
   `get_template`, `render_to_string` et `template_name` désignent des fichiers sous `templates/`.
   Les pages HTML peuvent à leur tour les citer par `extends`, `include`, `import` ou `from`.
+- Symfony cherche les noms en `.twig` de `->render()`, `->renderView()` et `#[Template('…')]`
+  sous `templates/`. Twig suit `extends`, `include`, `embed`, `import`, `from` et la fonction `include()`.
+- Express cherche `res.render('blog/page')` ou `response.render('blog/page.ejs')` sous
+  `views/blog/page.ejs`. Dans une vue EJS, `<%- include('../menu') %>` désigne ici `views/menu.ejs`.
+- Twig et EJS ont chacun leur filtre de langue. Le décompte HTML ignore le code des gabarits.
+  Seuls les noms littéraux sont suivis, sans interpréter les dossiers configurés par l’application.
 - Si le même nom existe dans plusieurs applications, la racine la plus proche qui contient
   le fichier appelant l’emporte. Sans correspondance locale, le nom doit être unique.
 

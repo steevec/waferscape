@@ -1,6 +1,6 @@
 # Waferscape
 
-> Status: early prototype (roadmap phases 1 to 4 in place). The demo runs on synthetic data; a local project folder can be analysed (PHP, JS/TS, Python, C# and Razor, Dart, Shell, PowerShell, Batch, SQL, Prisma, HTML, CSS) and explored in the viewer.
+> Status: early prototype (roadmap phases 1 to 4 in place). The demo runs on synthetic data; a local project folder can be analysed (PHP, JS/TS, Python, C# and Razor, Dart, Shell, PowerShell, Batch, SQL, Prisma, HTML, Twig, EJS, CSS) and explored in the viewer.
 
 Waferscape turns a codebase into a 3D city etched on a silicon wafer:
 
@@ -42,7 +42,8 @@ Waferscape : http://127.0.0.1:4173/
 Projet « waferscape » : 26 fichiers, 0 table, 43 liens (51 ms).
 ```
 
-- **Read:** PHP, JS/TS/JSX/Vue/Svelte, Python, C# and Razor (`.razor`, `.cshtml`), Dart, Shell, PowerShell, Batch, SQL, Prisma (`schema.prisma`), HTML, CSS. Third-party and generated folders (`node_modules`, `vendor`, `dist`…), minified files and files over 2 MB are skipped. In a git repository, so is whatever its `.gitignore` excludes. Code in other languages (Go, Java, Rust…) is not drawn, but Waferscape says how many files that leaves out.
+- **Read:** PHP, JS/TS/JSX/Vue/Svelte, Python, C# and Razor (`.razor`, `.cshtml`), Dart, Shell, PowerShell, Batch, SQL, Prisma (`schema.prisma`), HTML, Twig, EJS, CSS. Third-party and generated folders (`node_modules`, `vendor`, `dist`…), minified files and files over 2 MB are skipped. In a git repository, so is whatever its `.gitignore` excludes. Code in other languages (Go, Java, Rust…) is not drawn, but Waferscape says how many files that leaves out.
+- **Templates:** Twig and EJS files appear as pages. Waferscape follows literal view names from Symfony controllers to `templates/` and from Express handlers to `views/`, as well as includes between templates.
 - **Database:** the central disk shows tables and foreign keys from SQL, Laravel `Schema::create` migrations, Django `models.Model` classes and Prisma models. Waferscape reads declarations without running the project or tracing calls to ORM models.
 - **Placed by inference**, from folder names and file contents: a layer (`interface`, `front`, `server`, `data`, `database`), a kind, and a module (the first folder that says something about the project; when more than 40% of the files have none, folders that sort by type, such as `server`, `screens` or `tests`, name the modules).
 - **Linked** by what the code does: `include`, `import`, `http` (a page calling a route), `call`, `sql`, `fk`. At most 2 000 links are drawn (counted between buildings once a large project is grouped); the terminal says so when more were found, and each building’s panel still lists them all.

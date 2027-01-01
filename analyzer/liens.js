@@ -45,11 +45,16 @@ const dossierDe = (chemin) => chemin.slice(0, chemin.lastIndexOf('/') + 1);
 
 // Chaque racine de gabarits identifie son application. Pour les homonymes, remonter
 // depuis le fichier appelant plutôt que de parcourir toutes les applications à chaque lien.
-function indexGabarits(recs) {
+function racineGabarit(nom) {
+  if (nom.endsWith('.blade.php')) return 'resources/views/';
+  return /\.ejs$/i.test(nom) ? 'views/' : 'templates/';
+}
+
+function indexGabarits(recs, parChemin) {
   const index = new Map();
   for (const r of recs) {
-    const dossier = r.chemin.endsWith('.blade.php') ? 'resources/views/' : r.langue === 'html' ? 'templates/' : null;
-    if (!dossier) continue;
+    if (r.langue !== 'html' && !r.chemin.endsWith('.blade.php')) continue;
+    const dossier = racineGabarit(r.chemin);
     const i = ('/' + r.chemin).lastIndexOf('/' + dossier);
     if (i < 0) continue;
     const nom = dossier + r.chemin.slice(i + dossier.length);
@@ -57,7 +62,12 @@ function indexGabarits(recs) {
     index.get(nom).set(r.chemin.slice(0, i), r);
   }
   return (source, nom) => {
-    const candidats = index.get((source.langue === 'php' ? 'resources/views/' : 'templates/') + nom);
+    // EJS résout include depuis la vue elle-même, même hors du dossier views.
+    if (/\.ejs$/i.test(source.chemin)) {
+      if (nom.startsWith('/')) return null;
+      return parChemin.get(normaliser(dossierDe(source.chemin) + nom));
+    }
+    const candidats = index.get(racineGabarit(nom) + nom);
     if (!candidats) return null;
     if (candidats.size === 1) return candidats.values().next().value;
     let d = dossierDe(source.chemin);
@@ -350,7 +360,7 @@ export function construireLiens({ recs, tables, aliasTs, verbatim = new Map(), p
   };
 
   const paires = new Map();
-  const gabarit = indexGabarits(recs);
+  const gabarit = indexGabarits(recs, parChemin);
   const ajouter = (a, b, kind, poids = 1, differe = false) => {
     if (!a || !b || a === b) return;
     const cle = a.n < b.n ? a.n + '-' + b.n : b.n + '-' + a.n;

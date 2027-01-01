@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EXTENSIONS } from '../analyzer/scan.js';
+import { EXTENSIONS, extraire } from '../analyzer/scan.js';
+import { classer } from '../analyzer/classer.js';
+import { chercher, indexer } from '../viewer/recherche.js';
 import { lignesDe } from '../viewer/fiche.js';
 import { accorder, appliquer } from '../viewer/filtre.js';
 import { LANGAGES, fichiersEn, langagesDe, langagesDuProjet } from '../viewer/langages.js';
@@ -14,6 +16,21 @@ const model = {
 
 test('chaque extension lue par l’analyseur a son nom de langue, et aucune autre', () => {
   assert.deepEqual([...LANGAGES.keys()].sort(), Object.keys(EXTENSIONS).sort());
+});
+
+test('Twig et EJS : pages d’interface, noms distincts dans la légende et la recherche', () => {
+  const elements = ['page.html.twig', 'page.ejs'].map((name, i) => {
+    const langue = EXTENSIONS[name.split('.').at(-1)];
+    const role = classer(name, langue, extraire(langue, '<main/>', name));
+    assert.deepEqual(role, { layer: 'interface', kind: 'page' });
+    return { ...el(String(i), name), ...role };
+  });
+  const ville = { elements, links: [] };
+  assert.deepEqual([...langagesDuProjet(ville)], [['EJS', 1], ['Twig', 1]]);
+  for (const [i, valeur] of ['Twig', 'EJS'].entries()) {
+    assert.deepEqual(elements.filter(appliquer(ville, { type: 'langue', valeur }).allume), [elements[i]]);
+    assert.deepEqual(chercher(indexer(ville), valeur).resultats.map(x => x.nom), [elements[i].name]);
+  }
 });
 
 test('langue d’un fichier : par l’extension, sans casse ; une table ou un nom sans extension n’en a pas', () => {

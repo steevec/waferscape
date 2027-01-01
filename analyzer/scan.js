@@ -25,7 +25,7 @@ import {
   Masque, finChaine, profondeurs, fermetures, parentheses, entetes, dansPlages, compter, compterLignes, pleins, sqlDesChaines,
 } from './texte.js';
 import { releverDesignesPython } from './chemins-python.js';
-import { sansCommentaires, vuesHtml, vuesPhp, vuesPython } from './gabarits.js';
+import { pageGabarit, sansCommentaires, vuesExpress, vuesHtml, vuesPhp, vuesPython } from './gabarits.js';
 import { joindreRoute, lierNom, montagesExpress, prefixesJs, routesDecorateurs, routeursPython } from './routeurs.js';
 import { routesPhp } from './routes-php.js';
 import { attributsPhp } from './attributs-php.js';
@@ -35,7 +35,7 @@ import { LANGAGES } from './langages/index.js';
 export const EXTENSIONS = {
   php: 'php', phtml: 'php',
   js: 'js', mjs: 'js', cjs: 'js', jsx: 'js', ts: 'ts', tsx: 'ts', mts: 'ts', cts: 'ts', vue: 'vue', svelte: 'svelte',
-  py: 'py', sql: 'sql', prisma: 'prisma', html: 'html', htm: 'html',
+  py: 'py', sql: 'sql', prisma: 'prisma', html: 'html', htm: 'html', twig: 'html', ejs: 'html',
   css: 'css', scss: 'css', less: 'css', sass: 'css', styl: 'css', pcss: 'css',
   ...Object.fromEntries([...LANGAGES.values()].flatMap((l) => l.extensions.map((x) => [x, l.langue]))),
 };
@@ -716,7 +716,7 @@ function extrairePhp(texte, signaler, chemin) {
   if (urls.size) e.urls = [...urls];
   Object.assign(e, sqlDesChaines(a.chaines));
   laravel(e, m, code, fermeture);
-  if (types.length && m.includes('#[')) attributsPhp(e, m, code, types, candidats, chemins);
+  if (m.includes('#[')) attributsPhp(e, m, code, types, candidats, chemins);
   if (chemins.size) { e.routes = chemins.size; e.chemins = [...chemins]; }
   return e;
 }
@@ -986,6 +986,7 @@ function extraireJs(texte, signaler, chemin = '') {
   const a = masquerJs(texte, true), b = masquerJs(texte, false);
   const m = a.m, code = b.m;
   const e = { lang: 'js', lignes: compterLignes(texte) };
+  vuesExpress(e, m, code);
   const prof = profondeurs(m);
   // Classes nommées et leurs méthodes (deux syntaxes : « nom(…) { » et « nom = (…) => »).
   const fermeture = fermetures(m), parentheseFermante = parentheses(m);
@@ -1326,11 +1327,13 @@ function extrairePython(texte, chemin, signaler) {
   return e;
 }
 
-function extraireHtml(texte, signaler) {
+function extraireHtml(texte, signaler, chemin) {
   const debuts = signaler && [];
+  const e = { lang: 'html', lignes: compterLignes(texte) };
+  if (/\.(twig|ejs)$/i.test(chemin)) texte = pageGabarit(e, texte, /\.ejs$/i.test(chemin), masquerJs);
+  else if (texte.includes('{%')) vuesHtml(e, sansCommentaires(texte, false));
   const { enLigne, actions, ...page } = releverHtml(texte, debuts);
-  const e = { lang: 'html', lignes: compterLignes(texte), ...page };
-  if (texte.includes('{%')) vuesHtml(e, sansCommentaires(texte, false));
+  Object.assign(e, page);
   const s = e.scripts, t = e.styles, l = e.liens;
   delete e.scripts; delete e.styles; delete e.liens;
   if (s.length) e.scripts = s;
@@ -1368,7 +1371,7 @@ export function extraire(langue, texte, chemin = '', signaler) {
     case 'vue': case 'svelte': return extraireComposant(t, langue, signaler);
     case 'py': return extrairePython(t, chemin, signaler);
     case 'prisma': return { lang: 'prisma', lignes: compterLignes(t), ...prisma(masquerJs(t, true).m, t) };
-    case 'html': return extraireHtml(t, signaler);
+    case 'html': return extraireHtml(t, signaler, chemin);
     case 'css': return extraireCss(t);
     case 'sql': return { lang: 'sql', lignes: compterLignes(t), ...releverSql(masquerSql(t)) };
   }

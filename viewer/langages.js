@@ -6,7 +6,7 @@
 const NOMS_LANGAGE = {
   PHP: 'php phtml', JavaScript: 'js mjs cjs jsx', TypeScript: 'ts tsx mts cts', Vue: 'vue', Svelte: 'svelte',
   Python: 'py', 'C#': 'cs', Razor: 'razor cshtml', Dart: 'dart', Shell: 'sh bash zsh bats', PowerShell: 'ps1 psm1', Batch: 'bat cmd',
-  SQL: 'sql', Prisma: 'prisma', HTML: 'html htm', CSS: 'css pcss', Sass: 'scss sass', Less: 'less', Stylus: 'styl',
+  SQL: 'sql', Prisma: 'prisma', HTML: 'html htm', Twig: 'twig', EJS: 'ejs', CSS: 'css pcss', Sass: 'scss sass', Less: 'less', Stylus: 'styl',
 };
 export const LANGAGES = new Map(Object.entries(NOMS_LANGAGE).flatMap(([nom, extensions]) => extensions.split(' ').map((x) => [x, nom])));
 

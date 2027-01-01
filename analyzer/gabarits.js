@@ -1,4 +1,4 @@
-// Les noms relevés sont relatifs à resources/views (Blade) ou templates (Django et Jinja).
+// Les noms relevés sont relatifs à la racine des vues, sauf les inclusions EJS locales.
 import { finChaine, Masque } from './texte.js';
 
 // Un commentaire non fermé masque la fin du fichier sans la reparcourir à chaque ouverture.
@@ -42,6 +42,10 @@ function apresCondition(t, i) {
 
 export function vuesPhp(e, m, code, blade) {
   const vues = new Set();
+  for (const r of m.matchAll(/->\s*render(?:View)?\s*\(/gi)) {
+    const vue = litteral(code, r.index + r[0].length);
+    if (vue && /\.twig$/i.test(vue.nom)) vues.add(vue.nom);
+  }
   const ajouter = (r) => { if (r) vues.add(r.nom.replaceAll('.', '/') + '.blade.php'); };
   for (const r of m.matchAll(/(?<![\w$>:])(?:view|View\s*::\s*make|response\s*\(\s*\)\s*->\s*view)\s*\(/gi)) {
     ajouter(litteral(code, r.index + r[0].length));
@@ -105,8 +109,60 @@ export function vuesPython(e, m, code) {
   if (vues.size) e.gabarits = [...vues];
 }
 
+export function vuesExpress(e, m, code) {
+  const vues = new Set();
+  for (const r of m.matchAll(/\b(?:res|response)\s*\.\s*render\s*\(/g)) {
+    const vue = litteral(code, r.index + r[0].length);
+    if (vue) vues.add(nomEjs(vue.nom));
+  }
+  if (vues.size) e.gabarits = [...vues];
+}
+
+const nomEjs = nom => /\.ejs$/i.test(nom) ? nom : nom + '.ejs';
+const directive = /\{%[-~]?\s*(?:extends|include|embed|import|from)\s+(['"])([\p{L}\p{N}_./-]+)\1\s*(?=[-~]?%\}|(?:import|as|with|without|only|ignore)\b)/gu;
+
 export function vuesHtml(e, texte) {
   const vues = new Set();
-  for (const r of texte.matchAll(/\{%-?\s*(?:extends|include|import|from)\s+(['"])([\p{L}\p{N}_./-]+)\1\s*(?=-?%\}|(?:import|as|with|without|only|ignore)\b)/gu)) vues.add(r[2]);
+  for (const r of texte.matchAll(directive)) vues.add(r[2]);
   if (vues.size) e.gabarits = [...vues];
+}
+
+// Lire les références dans les seuls blocs de code, puis les masquer avant le
+// comptage HTML. Une ouverture sans fermeture consomme le reste du fichier.
+export function pageGabarit(e, texte, ejs, masquerJs) {
+  const vues = new Set(), masque = new Masque(texte);
+  const debut = ejs ? /<!--|<%/g : /<!--|{[{%#]/g;
+  const instruction = new RegExp(directive, 'uy');
+  let r;
+  while ((r = debut.exec(texte))) {
+    const html = r[0] === '<!--', i = debut.lastIndex;
+    const fin = html ? '-->' : ejs ? '%>' : r[0] === '{{' ? '}}' : r[0][1] + '}';
+    const j = texte.indexOf(fin, i);
+    debut.lastIndex = j < 0 ? texte.length : j + fin.length;
+    masque.blanc(r.index, debut.lastIndex);
+    if (j < 0 || html || r[0] === '{#' || (ejs && '#%'.includes(texte[i]))) continue;
+    if (r[0] === '{%') {
+      instruction.lastIndex = r.index;
+      const vue = instruction.exec(texte);
+      if (vue) vues.add(vue[2]);
+    }
+    const bloc = texte.slice(i, j);
+    if (!bloc.includes('include')) continue;
+    // Ignorer les chaînes (et les commentaires JS) sans décaler les arguments.
+    const code = ejs ? masquerJs(bloc, true).m : bloc;
+    const appels = /['"]|(?<![\w$.])include\s*\(/g;
+    let appel;
+    while ((appel = appels.exec(code))) {
+      if (appel[0].length === 1) {
+        appels.lastIndex = finChaine(code, appel.index, appel[0], false);
+        continue;
+      }
+      const nom = /\s*(['"])([\p{L}\p{N}_./-]+)\1\s*(?=[,)])/uy;
+      nom.lastIndex = appels.lastIndex;
+      const vue = nom.exec(bloc);
+      if (vue) vues.add(ejs ? nomEjs(vue[2]) : vue[2]);
+    }
+  }
+  if (vues.size) e.gabarits = [...vues];
+  return masque.texte();
 }
