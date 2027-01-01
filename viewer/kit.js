@@ -457,12 +457,16 @@ function socle(b, M, e, s) {
   b.box(M.deep(), s, H, s, 0, 0, 0, 0, 0.06);
   const lis = M.light(ACCENT[e.kind] || '#ffffff');
   for (const sign of [-1, 1]) b.slab(lis, 0.05, 0.07, s * 0.65, (sign * s) / 2, H / 2 - 0.035, 0);
-  // Liseré au pied, sur les quatre côtés : le genre se lit de loin, quelle que soit la face vue.
+  liserePied(b, lis, s);
+  return H;
+}
+
+// Liseré au pied, sur les quatre côtés : le genre se lit de loin, quelle que soit la face vue.
+function liserePied(b, lis, s) {
   for (const sign of [-1, 1]) {
     b.slab(lis, 0.08, 0.05, s + 0.12, sign * (s / 2 + 0.06), 0, 0);
     b.slab(lis, s + 0.12, 0.05, 0.08, 0, 0, sign * (s / 2 + 0.06));
   }
-  return H;
 }
 
 // Étirement vertical d'une pièce 3D : un long fichier monte. ×0,75 jusqu'à 150 lignes, ×1 à 300,
@@ -679,6 +683,9 @@ export function buildElement(M, e, size, cote = 1, varier = false) {
     };
     dessiner(b, Me, e, taille, r, outils);
   } else (PAR_GENRE[e.kind] || tower)(b, Me, e, taille, r);
+  // Sans cour, pas de socle, donc pas de liseré : les fichiers de fonctions, le genre le plus fréquent,
+  // passaient pour des blocs blancs en vue d'ensemble (01/01/2027). Leur embase fait 1,1 fois leur taille.
+  if (e.kind === 'functions' && !H) liserePied(b, M.light(ACCENT.functions), taille * 1.1);
   // Ce que les toits du bâtiment ont reçu (roofModules), puis ce qui n'a pas tenu et descend dans la cour.
   for (const p of Me.poses) attentes.push(p);
   for (const a of Me.toit) if (cour.length < 7) cour.push(a);

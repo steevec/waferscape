@@ -9,7 +9,7 @@ import * as THREE from 'three';
 // 23/12/2026, dix teintes couvraient tout le cercle et la ville virait au néon.
 export const ACCENT = {
   entry: '#6cc8ff', page: '#1f7dff', component: '#22c4ee', style: '#b9d6ff',
-  class: '#4a78ff', functions: '#ffdca6', routes: '#ff6a35', test: '#46d8c0',
+  class: '#4a78ff', functions: '#ffbd70', routes: '#ff6a35', test: '#46d8c0',
   model: '#ffc64a', table: '#ff951f',
 };
 // L'import est bleu et non turquoise : il se confondait avec le genre « Tests » (25/12/2026).

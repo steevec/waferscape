@@ -5,6 +5,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { REPERES, SILHOUETTES, choisirSilhouette, gardePiece } from '../viewer/silhouettes.js';
 import { buildElement } from '../viewer/kit.js';
+import { ACCENT } from '../viewer/materials.js';
 import { seeded } from '../viewer/primitives.js';
 
 const TRIANGLES_MAX = 12000;
@@ -102,4 +103,21 @@ test('avec les pièces 3D, une part des bâtiments prend sa silhouette, jamais u
     assert.ok(choisirSilhouette(e), 'une silhouette existe');
   }
   assert.ok(silhouettes > 240 && silhouettes < 360, `${silhouettes} sur 800`);
+});
+
+// Le 01/01/2027, aucun des 131 fichiers de fonctions d'un vrai projet n'avait de cour : sans liseré, tous passaient pour blancs.
+test('functions : un liseré à la teinte du genre ceinture le pied de chaque silhouette', () => {
+  for (const [silhouette, id] of identifiants('functions')) {
+    const M = matieres(), teintes = {}, points = new THREE.Box3(), s = 3.4;
+    M.light = (c) => (teintes[c] ??= { nom: 'light' });
+    const g = buildElement(M, element('functions', id, { features: { functions: 6 } }), s);
+    g.updateMatrixWorld(true);
+    g.traverse((o) => {
+      if (!o.isMesh || o.material !== teintes[ACCENT.functions]) return;
+      const pos = o.geometry.attributes.position, v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) if (v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).y < 0.06) points.expandByPoint(v);
+    });
+    const { min, max } = points, nom = silhouette?.name || 'origine';
+    for (const bord of [-min.x, max.x, -min.z, max.z]) assert.ok(bord > s * 0.4, `${nom} : liseré au pied de chaque côté (${bord})`);
+  }
 });
