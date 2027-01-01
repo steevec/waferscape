@@ -1185,7 +1185,11 @@ function fermerResultats() {
 }
 function marquerActif(n) {
   const boutons = listeResultats.querySelectorAll('button');
-  if (!boutons.length) return;
+  if (!boutons.length) {
+    actif = -1;
+    champ.removeAttribute('aria-activedescendant');
+    return;
+  }
   actif = (n + boutons.length) % boutons.length;
   boutons.forEach((b, i) => { b.classList.toggle('actif', i === actif); b.setAttribute('aria-selected', String(i === actif)); });
   boutons[actif].scrollIntoView({ block: 'nearest' });
@@ -1236,7 +1240,7 @@ function afficherResultats() {
   const bilan = !total ? texte('No matching file, table or route.', 'Aucun fichier, aucune table ni adresse ne correspond.') : total > resultats.length ? texte(`First ${resultats.length} of ${total.toLocaleString(langue)}`, `${resultats.length} premiers sur ${total.toLocaleString(langue)}`) : `${total.toLocaleString(langue)} ${texte('result', 'résultat')}${total > 1 ? 's' : ''}`;
   listeResultats.replaceChildren(...[resultats.length ? ul : null, noeud('p', { className: 'bilan' }, bilan)].filter(Boolean));
   listeResultats.hidden = false; champ.setAttribute('aria-expanded', 'true');
-  actif = -1; if (resultats.length) marquerActif(0);
+  marquerActif(0);
 }
 function choisir(n) {
   const r = trouves[n];
