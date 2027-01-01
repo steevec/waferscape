@@ -60,6 +60,19 @@ npx waferscape path/to/your-project
 
 The package ships the analyzer, the viewer and its textures, not the [local GLB models](docs/modeles.md): an installed copy always draws procedural buildings.
 
+### Share a city
+
+```bash
+npx waferscape path/to/your-project --export my-city
+```
+
+This writes an interactive copy of the city to `my-city`, a new or empty folder (about 7 MB, plus your [local GLB models](docs/modeles.md) if you have any), then exits. Put the folder on any static web host, under any path: whoever opens it needs neither your code nor Waferscape.
+
+- **What it reveals:** the names and paths of your files, modules, tables and routes, with their figures (size, complexity, commits) and links. Never their code, nor where the project sits on your machine. Check that this may be public before publishing.
+- **What it leaves out:** « Ouvrir dans VS Code » (**Open in VS Code**), « Fonctions et classes » (**Functions and classes**) and « Le code a changé · Actualiser » (**The code has changed · Refresh**), which all need the local server. The city stays as it was at the time of the export.
+- **A double-click on `index.html` does not work:** browsers refuse to load JavaScript modules from a local file. To look at it on your own machine, serve the folder, for instance with `python -m http.server --directory my-city`.
+- **Exporting inside the project** (`docs/city`, say)? Add that folder to `exclude` in `.waferscape.json`, or the next analysis will draw it too.
+
 ### Options
 
 **Command line** (`node bin/waferscape.js …`):
@@ -70,6 +83,7 @@ The package ships the analyzer, the viewer and its textures, not the [local GLB 
 | `--demo` | Serves the demo city, also the default when no folder is given. |
 | `--port <n>` | Listening port, `4173` by default. Use it when the port is taken by another program. |
 | `--seed <n>` | Seed of the synthetic city (integer, `7` by default): another seed, another city. |
+| `--export <dir>` | Writes the city to this new or empty folder, ready for any static web host, then exits. See [Share a city](#share-a-city). |
 | `--no-open` | Does not open the browser. |
 | `--no-cache` | Analyses without the project's `.waferscape-cache/`: neither read nor written. |
 | `--arret-seul` | Stops the server by itself about 90 s after the last open tab closes. Used by the Windows launcher. |

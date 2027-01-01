@@ -5,6 +5,7 @@
 //   waferscape --port 4173      port d'écoute (défaut 4173)
 //   waferscape --no-open        ne pas ouvrir le navigateur
 //   waferscape --no-cache       analyse sans le cache du projet (.waferscape-cache), ni lu ni écrit
+//   waferscape mon-projet/ --export ville/   écrit la ville dans un dossier autonome (bin/exporter.js), sans rien servir
 //   waferscape --arret-seul     s'arrête quand plus aucune page n'est ouverte (lanceur scripts/demo-windows.vbs)
 //   waferscape --help, --version   aide, version du paquet ; une option inconnue s'arrête en code 2
 // Un projet analysé se règle par un .waferscape.json à sa racine (docs/analyseur.md).
@@ -16,6 +17,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { generateDemo } from '../demo/generate-demo.js';
 import { createVeille, ecouter } from './ecoute.js';
+import { ErreurExport, exporter, verifierSortie } from './exporter.js';
 import { variants } from '../viewer/variants.js';
 import { modelPath, piecesDe } from './modeles.js';
 import { analyser, empreinte, ErreurDossier } from '../analyzer/analyze.js';
@@ -31,7 +33,7 @@ const threeRoot = path.dirname(path.dirname(createRequire(import.meta.url).resol
 const args = process.argv.slice(2);
 const opt = (name) => args.includes(name);
 // Options connues : toute autre option s'explique en une ligne (code 2) au lieu de lancer la démo en silence.
-const AVEC_VALEUR = ['--port', '--seed'];
+const AVEC_VALEUR = ['--port', '--seed', '--export'];
 const OPTIONS = [...AVEC_VALEUR, '--demo', '--no-open', '--no-cache', '--arret-seul', '--help', '-h', '--version', '-v'];
 const inconnue = args.find((a, i) => a.startsWith('-') && !OPTIONS.includes(a) && !AVEC_VALEUR.includes(args[i - 1]));
 if (inconnue) {
@@ -58,6 +60,7 @@ function graineExacte(valeur, n) {
 
 // Vérifier chaque occurrence avant toute écoute. Comme auparavant, la première valeur fait foi.
 const nombres = {};
+let sortie = null; // dossier de --export
 for (const [i, option] of args.entries()) {
   if (!AVEC_VALEUR.includes(option)) continue;
   const valeur = args[i + 1]?.trim();
@@ -65,6 +68,7 @@ for (const [i, option] of args.entries()) {
     console.error(texte(`Missing value for ${option}.`, `Valeur manquante pour ${option}.`));
     process.exit(2);
   }
+  if (option === '--export') { sortie ??= path.resolve(args[i + 1]); continue; }
   const n = Number(valeur);
   if (option === '--port' && (!/^\d{1,5}$/.test(valeur) || n > 65535)) {
     console.error(texte(`Invalid port: “${valeur}” (expected an integer from 0 to 65535).`, `Port invalide : « ${valeur} » (entier de 0 à 65535 attendu).`));
@@ -86,6 +90,8 @@ if (opt('--help') || opt('-h')) {
   --demo          Serves the demo city, also the default when no folder is given.
   --port <n>      Listening port, 4173 by default.
   --seed <n>      Seed of the synthetic city (integer, 7 by default).
+  --export <dir>  Writes the city to this new or empty folder, ready for any static web host, then exits.
+                  It holds file names and paths, never their code.
   --no-open       Does not open the browser.
   --no-cache      Analyses without the project's .waferscape-cache/: neither read nor written.
   --arret-seul    Stops by itself about 90 s after the last open tab closes (Windows launcher).
@@ -98,6 +104,8 @@ A project is configured by a .waferscape.json at its root (docs/analyseur.md).`,
   --demo          Sert la ville de démonstration, aussi par défaut sans dossier.
   --port <n>      Port d’écoute, 4173 par défaut.
   --seed <n>      Graine de la ville synthétique (entier, 7 par défaut).
+  --export <d>    Écrit la ville dans ce dossier, nouveau ou vide, prêt pour un hébergement statique, puis s’arrête.
+                  Il contient les noms et chemins des fichiers, jamais leur code.
   --no-open       N’ouvre pas le navigateur.
   --no-cache      Ne lit ni n’écrit le cache .waferscape-cache/ du projet.
   --arret-seul    S’arrête environ 90 s après la fermeture du dernier onglet (lanceur Windows).
@@ -260,6 +268,13 @@ function ouvrir(url) {
 // Le projet est analysé avant d'écouter : un dossier ou un .waferscape.json fautif s'arrête ici, en une
 // ligne (code de sortie 2 : erreur d'utilisation).
 let bilan = [];
+function refuserExport(err) {
+  if (!(err instanceof ErreurExport)) throw err;
+  console.error(err.message);
+  process.exit(err.code);
+}
+// Avant l'analyse : un dossier d'export refusé se dit tout de suite.
+if (sortie) { try { verifierSortie(sortie); } catch (err) { refuserExport(err); } }
 if (projet) {
   try { modeleDuLancement = getModel(); bilan = bilanDe(modeleDuLancement); }
   catch (err) {
@@ -267,6 +282,19 @@ if (projet) {
     console.error(err.message);
     process.exit(2);
   }
+}
+// Export : des fichiers, puis c'est fini. Ni serveur, ni navigateur.
+if (sortie) {
+  let bilanExport;
+  try { bilanExport = exporter(modeleDuLancement ?? getModel(), sortie, threeRoot); } catch (err) { refuserExport(err); }
+  const mo = (bilanExport.octets / 1e6).toLocaleString(langue, { maximumFractionDigits: 1 });
+  bilan.forEach((ligne) => console.log(ligne));
+  console.log(texte(`City exported to ${sortie} (${bilanExport.fichiers} files, ${mo} MB).`, `Ville exportée dans ${sortie} (${bilanExport.fichiers} fichiers, ${mo} Mo).`));
+  if (projet) console.log(texte('Before sharing: it shows the names and paths of your files, modules, tables and routes, never their code.', 'Avant de partager : on y lit les noms et chemins de tes fichiers, modules, tables et routes, jamais leur code.'));
+  console.log(texte('Put it on any static web host. Opening index.html by double-click does not work: browsers block it.', 'Dépose-le sur un hébergement web statique. Ouvrir index.html par double-clic ne marche pas : les navigateurs le bloquent.'));
+  const dedans = projet && path.relative(projet.dossier, sortie);
+  if (projet && !path.isAbsolute(dedans) && dedans.split(path.sep)[0] !== '..') console.log(texte('This folder is inside the project: add it to "exclude" in .waferscape.json, or the next analysis will draw it too.', 'Ce dossier est dans le projet : ajoute-le à « exclude » dans .waferscape.json, sinon la prochaine analyse le dessinera aussi.'));
+  process.exit(0);
 }
 // Un port occupé ne plante pas : le même projet déjà servi → on rouvre sa page ; un autre Waferscape ou
 // autre chose → message (bin/ecoute.js).

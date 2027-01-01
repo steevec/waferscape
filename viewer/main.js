@@ -108,12 +108,15 @@ const M = createMaterials(renderer);
 // Page ouverte hors de bin/waferscape.js, ou analyse refusée par lui (dossier disparu, .waferscape.json
 // cassé) : la cause du serveur est montrée au lieu d'un « fetch » muet.
 // Les paramètres de la page suivent : un serveur qui héberge plusieurs villes y lit laquelle est demandée.
-const reponseModele = await fetch('./api/model' + location.search, { headers: { 'Accept-Language': langue } });
+// Ville exportée (bin/exporter.js) : la page nomme son modèle, un fichier posé à côté d'elle, et n'a pas de serveur à elle.
+const exporte = document.querySelector('meta[name="waferscape-model"]')?.content;
+const reponseModele = await fetch(exporte || './api/model' + location.search, { headers: { 'Accept-Language': langue } });
 if (!reponseModele.ok) {
   // Un 404 vient d'un autre serveur (son corps, « not found », ne parle pas de ce projet) ; son serveur à lui
   // ne répond jamais 404 ici. « erreur interne du serveur » ne dit rien non plus à qui lit l'écran.
   const cause = (reponseModele.status === 404 ? '' : await reponseModele.text()).trim();
   const nommee = cause && cause !== texte('Internal server error', 'erreur interne du serveur');
+  if (exporte) throw new DemarrageImpossible(texte(`The exported city is incomplete: ${exporte} is missing (HTTP ${reponseModele.status}). Upload the whole folder again.`, `La ville exportée est incomplète : ${exporte} manque (réponse ${reponseModele.status}). Dépose à nouveau le dossier entier.`));
   throw new DemarrageImpossible(nommee ? cause.replace(/^analyse impossible : /, 'Le projet n’a pas pu être analysé : ') : texte(`No model returned by /api/model (HTTP ${reponseModele.status}). Start the server with npm run demo or node bin/waferscape.js <folder> and open its URL.`, `Le serveur n’a pas donné de modèle (/api/model, réponse ${reponseModele.status}). Ouvre la page par son serveur : npm run demo, ou node bin/waferscape.js <dossier>.`));
 }
 // Gros projet : plusieurs fichiers par bâtiment et au plus 30 secteurs (regroupement.js).
@@ -128,7 +131,8 @@ document.getElementById('projet').textContent = nomProjet
   + (rg ? ` · ${rg.elements.toLocaleString(langue)} ${texte('items grouped into', 'éléments regroupés en')} ${rg.batiments.toLocaleString(langue)} ${texte('buildings', 'bâtiments')}` : '');
 // Ce que la ville ne montre pas (textes du serveur, posés en textContent) : au centre quand elle est vide,
 // sinon dans un bloc replié. La démonstration n'a ni l'un ni l'autre.
-const { empty, limits = [], mostlyUnread } = model.analysis || {};
+// Une ville exportée porte les deux langues.
+const { empty, limits = [], mostlyUnread } = model.analyses?.[langue] || model.analysis || {};
 if (empty || limits.length) {
   const bloc = document.getElementById(empty ? 'vide' : 'limites');
   const liste = document.createElement('ul');
@@ -137,7 +141,7 @@ if (empty || limits.length) {
     const message = document.createElement('p'), suite = document.createElement('p');
     message.textContent = empty;
     suite.textContent = texte('Add code or choose another folder, then reload the page.', 'Ajoute du code ou vise un autre dossier, puis recharge la page.');
-    bloc.append(message, ...(limits.length ? [liste] : []), suite);
+    bloc.append(message, ...(limits.length ? [liste] : []), ...(exporte ? [] : [suite]));
   } else {
     bloc.append(liste);
     // Le gros du projet n'est pas lu : la première limite, qui le dit, se voit bloc replié.
