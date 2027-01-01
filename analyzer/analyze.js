@@ -82,6 +82,8 @@ function modifiesDe(releve) {
 function empreinteDe({ fichiers, reglages, comptes }, modifies) {
   const h = crypto.createHash('sha256');
   if (comptes.dossiersIllisibles) h.update(`dossiersIllisibles=${comptes.dossiersIllisibles}\n`);
+  // Le bilan des langages non lus dépend des effectifs, quel que soit l'ordre du parcours.
+  for (const langage of Object.keys(comptes.nonLus).sort()) h.update(`nonLu:${langage}=${comptes.nonLus[langage]}\n`);
   for (const f of [...reglages, ...fichiers]) h.update(`${f.chemin}\0${f.taille}\0${f.mtimeMs}\0${modifies.has(f.chemin) ? 1 : 0}\n`);
   return h.digest('hex').slice(0, 16);
 }

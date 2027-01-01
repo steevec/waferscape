@@ -761,7 +761,9 @@ Le plafond de liens dessinés (`maxLinks`) s’applique après le regroupement, 
 `bin/waferscape.js` appelle `analyser` et sert le modèle sur `/api/model`. La première page reçoit le modèle construit au lancement, chaque rechargement relance l’analyse.
 
 `empreinte(dossier)` (`analyze.js`) rend l’empreinte actuelle du projet sans lire le code : chemins, tailles et dates des fichiers retenus
-et des réglages, état git et nombre de sous-dossiers inaccessibles. L’analyse se poursuit sur les dossiers accessibles
+et des réglages, état git, nombre de sous-dossiers inaccessibles et nombre de fichiers par langage non lu.
+Pour ces langages, modifier le contenu ou renommer un fichier sans changer les effectifs par langage laisse l’empreinte intacte.
+L’analyse se poursuit sur les dossiers accessibles
 et indique le nombre de refus dans `analysis.limits`. Les exclusions volontaires ne comptent pas comme des refus.
 Si la racine est illisible, l’analyse s’arrête avec une erreur et `/api/empreinte` renvoie `{ "fingerprint": null }`.
 Sinon, la page compare l’empreinte servie par cette adresse à `analysis.fingerprint` quand on y revient.

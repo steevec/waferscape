@@ -67,6 +67,47 @@ test('empreinte : un fichier modifié, ajouté ou supprimé, un réglage ou un c
   change('commit : plus rien n’est « modifié »', () => { git(d, 'add', '.'); git(d, 'commit', '-q', '-m', 'suite'); });
 });
 
+test('empreinte : seul le nombre de fichiers par langage non lu compte', (t) => {
+  const { d, ecrire, retirer } = projet(t, { 'app.js': 'let a;\n' });
+  const bilan = () => {
+    const analyse = analyser(d, { cache: false }).analysis;
+    assert.equal(empreinte(d), analyse.fingerprint);
+    return analyse;
+  };
+  const depart = bilan();
+  ecrire('Un.java', '');
+  const un = bilan();
+  assert.notEqual(un.fingerprint, depart.fingerprint);
+  assert.ok(!un.mostlyUnread);
+  ecrire('Deux.java', '');
+  const deux = bilan();
+  assert.equal(deux.mostlyUnread, true);
+  assert.notEqual(deux.fingerprint, un.fingerprint);
+  ecrire('Un.java', 'class Un {}');
+  assert.equal(empreinte(d), deux.fingerprint);
+  retirer('Deux.java');
+  ecrire('Deux.kt', '');
+  const mixte = bilan();
+  assert.notEqual(mixte.fingerprint, deux.fingerprint);
+  retirer('Un.java');
+  ecrire('Trois.java', '');
+  assert.equal(empreinte(d), mixte.fingerprint);
+  retirer('Deux.kt');
+  assert.equal(empreinte(d), un.fingerprint);
+  retirer('Trois.java');
+  assert.equal(empreinte(d), depart.fingerprint);
+});
+
+test('empreinte : les fichiers de langages non lus exclus ou ignorés restent sans effet', (t) => {
+  const { d, ecrire } = projet(t, { '.gitignore': '*.local.java\n', '.waferscape.json': '{"exclude":["generated/**"]}' });
+  git(d, 'init', '-q');
+  const avant = empreinte(d);
+  ecrire('Un.local.java', '');
+  ecrire('generated/Deux.java', '');
+  ecrire('node_modules/trois/Trois.java', '');
+  assert.equal(empreinte(d), avant);
+});
+
 // Horloge et réponses pilotées : `retour` rejoue un retour sur la page.
 function page({ reference = 'aaa', reponses }) {
   const vu = { demandes: 0, signaux: 0, instant: 0 };
