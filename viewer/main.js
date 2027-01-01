@@ -1205,6 +1205,8 @@ function marquerActif(n) {
   boutons[actif].scrollIntoView({ block: 'nearest' });
   champ.setAttribute('aria-activedescendant', boutons[actif].id);
 }
+// Les flèches pilotent la liste depuis le champ. Tab doit sauter les boutons et leur conteneur
+// défilant (lui aussi accessible par Tab dans Chrome), car le blur du champ les fait disparaître.
 // Champ vide : « Par où commencer » (departs.js), calculé à la première ouverture. Rien n'est choisi d'avance :
 // Entrée ne part pas vers un fichier que personne n'a désigné.
 let pistes = null;
@@ -1224,7 +1226,7 @@ function afficherDeparts() {
     ...listes.flatMap(([titre, liste, dire], i) => {
       const h3 = noeud('h3', { id: 'depart-' + i }, titre);
       const ul = noeud('ul', {}, liste.map((f) => {
-        const b = noeud('button', { type: 'button', id: 'resultat-' + n, className: 'depart', title: f.chemin }, noeud('b', f.nom), noeud('span', dire(f.valeur)), f.chemin ? noeud('small', { className: 'chemin' }, f.chemin) : null);
+        const b = noeud('button', { type: 'button', tabIndex: -1, id: 'resultat-' + n, className: 'depart', title: f.chemin }, noeud('b', f.nom), noeud('span', dire(f.valeur)), f.chemin ? noeud('small', { className: 'chemin' }, f.chemin) : null);
         b.setAttribute('role', 'option'); b.setAttribute('aria-selected', 'false'); b.dataset.n = n++;
         const li = noeud('li', b); li.setAttribute('role', 'presentation');
         return li;
@@ -1239,7 +1241,7 @@ function afficherResultats() {
   const { resultats, total } = chercher(entrees, champ.value);
   trouves = resultats;
   const ul = noeud('ul', {}, resultats.map((r, i) => {
-    const b = noeud('button', { type: 'button', id: 'resultat-' + i, title: r.chemin }, noeud('b', r.nom),
+    const b = noeud('button', { type: 'button', tabIndex: -1, id: 'resultat-' + i, title: r.chemin }, noeud('b', r.nom),
       noeud('small', [NOMS[r.genre] || r.genre, r.module && r.module !== '*' ? r.module : ''].filter(Boolean).join(' · ')),
       r.adresse ? noeud('small', { className: 'adresse' }, r.adresse) : null,
       // Le chemin départage deux fichiers de même nom ; « dans » dit sur quel bâtiment regroupé on atterrit.
