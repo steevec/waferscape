@@ -685,6 +685,8 @@ for (const { div } of etiquettes.items) {
 // Fiche de l'élément sélectionné (contenu calculé dans fiche.js). Tout est posé nœud par nœud :
 // le nom et le chemin viennent du projet analysé et ne sont jamais lus comme du HTML.
 const fiche = document.getElementById('fiche');
+const corpsFiche = document.createElement('div');
+corpsFiche.className = 'corps';
 // noeud(balise, { propriétés…}, enfants…) : une classe ou un attribut se posent par leur nom de propriété du DOM.
 const noeud = (balise, ...enfants) => {
   const n = document.createElement(balise), premier = enfants[0];
@@ -731,7 +733,7 @@ function totauxLiens(liens) {
 // Groupes ouverts et défilement de chaque fiche quittée : les groupes se retrouvent à chaque réouverture, le
 // défilement par Précédent et Suivant seulement (appliquerAdresse).
 const fichesQuittees = new Map();
-const noterFiche = () => fichesQuittees.set(ouvert, { haut: fiche.scrollTop, ouverts: new Set([...fiche.querySelectorAll('.groupe[open]')].map((d) => d.dataset.cle)) });
+const noterFiche = () => fichesQuittees.set(ouvert, { haut: corpsFiche.scrollTop, ouverts: new Set([...fiche.querySelectorAll('.groupe[open]')].map((d) => d.dataset.cle)) });
 // Contenu d'un bâtiment regroupé : ses fichiers. Ils n'ont pas de bâtiment à eux, chacun ouvre sa propre fiche.
 // `cherche` : fichier dont on revient, teinté (classe « cherche ») et ramené à l'écran.
 function listeMembres(e, cherche) {
@@ -855,10 +857,11 @@ function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
   const portee = !e.membres && e.kind !== 'table' && dependants(model, e.id);
   const impact = portee && portee.distances.size > 1;
   const declarations = fichier?.editeur && noeud('section', { className: 'declarations', hidden: true });
+  const nom = e.name || e.id || e.kind;
+  fiche.replaceChildren(noeud('header', noeud('h2', { title: nom }, nom), fermer), corpsFiche);
   // replaceChildren écrirait « null » pour une partie absente (chemin vide, aucun contenu) : filtrée.
-  fiche.replaceChildren(...[
+  corpsFiche.replaceChildren(...[
     retour,
-    noeud('header', noeud('h2', e.name || e.id || e.kind), fermer),
     e.path ? noeud('p', { className: 'chemin' }, e.path) : null,
     gestesFichier(fichier),
     totauxLiens(liens),
@@ -885,7 +888,7 @@ function deselectionner() {
   noterVueQuittee(); noterFiche();
   surligner(selection.id, false); selection = ouvert = null; prioriser();
   cadrageSuivi = false;
-  fiche.hidden = true; fiche.replaceChildren();
+  fiche.hidden = true; fiche.replaceChildren(); corpsFiche.replaceChildren();
   noterEtat();
 }
 // Ouvre la fiche d'un bâtiment, ou d'un fichier d'un bâtiment regroupé (la ville surligne alors son bâtiment).
@@ -901,7 +904,7 @@ function selectionner(id, cherche = null) {
   marquerFiltre();
   fiche.hidden = false;
   masquerInfo();
-  fiche.scrollTop = 0;
+  corpsFiche.scrollTop = 0;
   fiche.querySelector('.membre.cherche')?.scrollIntoView({ block: 'nearest' });
   noterEtat();
   return selection;
@@ -1342,7 +1345,7 @@ function appliquerAdresse() {
   deselectionner();
   masques = new Set(caches.filter((g) => g !== 'entry' && NOMS[g] && effectifs.has(g)));
   filtrer(null);
-  if (selectionner(designe(choix))) fiche.scrollTop = fichesQuittees.get(ouvert)?.haut ?? 0;
+  if (selectionner(designe(choix))) corpsFiche.scrollTop = fichesQuittees.get(ouvert)?.haut ?? 0;
   if (voulu?.type === 'liens' || voulu?.type === 'dependants') {
     const f = { type: voulu.type, valeur: designe(voulu.valeur) };
     if (f.valeur != null && (f.type === 'dependants' ? dependants(model, f.valeur).distances.size > 1 : model.links?.some(appliquer(model, f).garde))) filtrer(f);
