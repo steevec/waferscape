@@ -414,6 +414,10 @@ const COMPOSANT_JS = /\bdefineComponent\s*\(|\bVue\.(?:component|extend)\s*\(|\b
 const ROUTES_JS = /(?:(?<![\w$])([\w$]+)\s*|@[\w$.]*)\.(?:get|post|put|patch|delete|all|any|head|options|(route))\s*\(\s*(['"`])(\/[^'"`\n]*)\3|\bpath\s*:\s*(['"`])(\/[^'"`\n]*)\5/g;
 const CLIENT_JS = /^(?:axios|api|http|https|fetch|request|req|superagent|ky|got|ajax|client|resource)$/;
 const VERBE_EXPRESS = /\s*\)\s*\.\s*(?:get|post|put|patch|delete|all|head|options)\s*\(/y;
+// Après l'adresse : un « + » la laisse incomplète ; sans second argument, il n'y a pas de gestionnaire, donc pas de route
+// (« map.get('/x') », « set.delete('/x') », ou le réglage lu par « app.get('/x') » d'Express).
+const ADRESSE_CALCULEE = /\s*\+/y;
+const SANS_GESTIONNAIRE = /\s*(?:,\s*)?\)/y;
 // Verbe en premier (« routeur.ajouter('GET', '/x', … ) ») : routeurs maison et plusieurs bibliothèques. Le nom de la méthode est
 // libre ; ce qui la distingue d'un appel sortant (« xhr.open('GET', '/x') ») est ce qui suit l'adresse, et les noms des clients.
 const ROUTES_VERBE = /\.([\w$]{1,60})\s*\(\s*(?:(['"`])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|\*)\2|null)\s*,\s*(['"`])(\/[^'"`\n]*)\4\s*,(?!\s*(?:(?:true|false|null|undefined)\b|[)\d]))/g;
@@ -477,6 +481,8 @@ function releverRoutesVerbe(code, m, prof, fermeture, chemins) {
   // null et « * » (tous les verbes) ne disent rien seuls (« f.call(null, '/x', y) ») : la même méthode doit aussi recevoir un verbe.
   for (const [methode, verbe, chemin] of trouvees) if (verbe || avecVerbe.has(methode)) chemins.add(chemin);
   if (CREE_SERVEUR.test(m)) {
+    // Noms retenus pour tout le fichier, sans portée : un homonyme comparé à « / » dans une autre fonction passe pour une route.
+    // Se limiter au bloc de la déclaration perdrait « traiter(p) », où l'adresse est comparée dans une fonction qui la reçoit.
     const noms = new Set(['pathname']);
     for (const r of m.matchAll(ADRESSE_RECUE)) noms.add(r[1]);
     for (const r of code.matchAll(COMPARAISON)) if (m[r.index] === code[r.index] && (!r[1] || noms.has(r[1]))) chemins.add(r[3]);
@@ -1075,6 +1081,9 @@ function extraireJs(texte, signaler, chemin = '') {
     const fin = r.index + r[0].length;
     if (m[r.index] !== code[r.index] || options.has(r.index)) continue;
     if (path && (SORTANT_AVANT.test(code.slice(Math.max(0, r.index - 200), r.index)) || SORTANT_APRES.test(code.slice(fin, fin + 200)))) continue;
+    // Dans le masque, un commentaire placé après l'adresse ne compte que pour des blancs.
+    ADRESSE_CALCULEE.lastIndex = SANS_GESTIONNAIRE.lastIndex = fin;
+    if (ADRESSE_CALCULEE.test(m) || (nom && !chaine && SANS_GESTIONNAIRE.test(m))) continue;
     const prefixe = locaux.get(nom);
     if (!prefixe && CLIENT_JS.test(nom)) continue;
     if (chaine) {

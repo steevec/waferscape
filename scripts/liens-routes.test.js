@@ -34,6 +34,20 @@ test('un appel sortant n’est pas une route', () => {
   assert.equal(routes("const r = [{ path: '/x', component: A }];"), '/x', 'la forme « path » d’un routeur reste lue');
 });
 
+test('une clé de collection ou une adresse calculée n’est pas une route', () => {
+  for (const code of [
+    "const urls = new Set(); urls.delete('/' + x);", "const urls = new Set(); urls.delete('/a');", "const m = new Map(); m.get('/a');",
+    "cache.delete('/a/' + id);", "this.cache.get('/a', );", "m.get('/a' /* clé */);", "app.get('/' + x, h);", "app.get('/a'\n  + x, h);", "const r = [{ path: '/a/' + x, component: A }];",
+  ]) assert.equal(routes(code), '', code);
+  for (const [code, attendu] of [
+    ["app.delete('/a', h);", '/a'],
+    ["app.get(\n  '/a', // liste\n  h,\n);", '/a'],
+    ["app.get('/a' /* liste */, h); app.all('/b', garde, h);", '/a /b'],
+    ["router.route('/x').get(h);", '/x'],
+    ["const m = new Map(); m.get('/non'); app.get('/a', h);", '/a'],
+  ]) assert.equal(routes(code), attendu, code);
+});
+
 test('l’adresse comparée à la main, dans un fichier qui crée un serveur', () => {
   const serveur = (corps) => `http.createServer((req, res) => { ${corps} });`;
   assert.equal(routes(serveur("let p; p = decodeURIComponent(new URL(req.url, 'http://x').pathname); if (p === '/api/a') f(); if (nom === '/non') g();")), '/api/a');
