@@ -394,7 +394,8 @@ document.getElementById('symboles').innerHTML = `<div style="margin-top:8px;font
   + `<div style="margin-top:8px;font-weight:600">${texte('Pulses', 'Impulsions')}</div><div style="opacity:.8;max-width:240px">${texte('Frequency reflects code references, not runtime activity. Color indicates a typical operation for this link type. Import links dim when they make up most of the project.', 'Cadence : nombre de références relevées dans le code, pas une mesure d’exécution. Couleur : opération typique de ce genre de lien. Les liens d’import baissent quand ils dominent le projet.')}</div>` + Object.values(OPERATIONS).map((o) => `<div><i style="background:${o.coul};color:${o.coul};width:8px;height:8px;border-radius:50%"></i>${o.nom}</div>`).join('');
 // Couches dépliées si toute la légende tient dans l'écran avec elles ; sinon une ligne, à déplier.
 blocCouches.open = true;
-blocCouches.open = legende.open && legende.scrollHeight <= legende.clientHeight;
+const rubriques = document.getElementById('rubriques');
+blocCouches.open = legende.open && rubriques.scrollHeight <= rubriques.clientHeight;
 
 // Survol : nom et genre de l'élément sous le curseur.
 // L'infobulle se place côté curseur + 14 px, passe de l'autre côté du curseur si elle sortirait
