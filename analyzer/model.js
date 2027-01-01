@@ -225,6 +225,7 @@ function messagesDe(cible, { fichiers, coupes, regroupe, plafond, ignorees, comp
     if (compteurs.gros) notes.push(`${dire(compteurs.gros, 'fichier de plus de 2 Mo ignoré', 'fichiers de plus de 2 Mo ignorés')}.`);
     if (compteurs.compres) notes.push(`${dire(compteurs.compres, 'fichier compressé (*.min.js, bundle) ignoré', 'fichiers compressés (*.min.js, bundles) ignorés')}.`);
     if (compteurs.generes) notes.push(`${dire(compteurs.generes, 'fichier généré par un outil ignoré', 'fichiers générés par un outil ignorés')}.`);
+    if (compteurs.dossiersIllisibles) notes.push(`${dire(compteurs.dossiersIllisibles, 'dossier inaccessible', 'dossiers inaccessibles')}.`);
     if (limites.illisibles) notes.push(`${dire(limites.illisibles, 'fichier illisible', 'fichiers illisibles')}.`);
     if (limites.cacheBloque) notes.push('Cache non écrit : le dossier .waferscape-cache n\'est pas inscriptible, chaque lancement relira tout.');
   } else {
@@ -236,11 +237,19 @@ function messagesDe(cible, { fichiers, coupes, regroupe, plafond, ignorees, comp
     if (compteurs.gros) notes.push(`${dire(compteurs.gros, 'file over 2 MB skipped', 'files over 2 MB skipped')}.`);
     if (compteurs.compres) notes.push(`${dire(compteurs.compres, 'minified or bundled file skipped', 'minified or bundled files skipped')}.`);
     if (compteurs.generes) notes.push(`${dire(compteurs.generes, 'tool-generated file skipped', 'tool-generated files skipped')}.`);
+    if (compteurs.dossiersIllisibles) notes.push(`${dire(compteurs.dossiersIllisibles, 'inaccessible folder', 'inaccessible folders')}.`);
     if (limites.illisibles) notes.push(`${dire(limites.illisibles, 'unreadable file', 'unreadable files')}.`);
     if (limites.cacheBloque) notes.push('Cannot write to .waferscape-cache. Every run will read all files again.');
   }
   const messages = notes.length ? { limits: notes } : {};
   if (vide) {
+    if (compteurs.dossiersIllisibles) {
+      const raison = cible === 'fr'
+        ? 'Aucun fichier à dessiner dans la partie accessible du projet.'
+        : 'No files to draw in the accessible part of the project.';
+      messages.empty = nonLus ? `${raison} ${nonLus}` : raison;
+      return messages;
+    }
     const extensions = Object.keys(EXTENSIONS).map((x) => '.' + x).join(', ');
     const suite = nonLus ? nonLus + ' ' : '';
     messages.empty = cible === 'fr'

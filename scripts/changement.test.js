@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { analyser, empreinte } from '../analyzer/analyze.js';
+import { analyser, empreinte, ErreurDossier } from '../analyzer/analyze.js';
 import { DELAI_MS, creerControle } from '../viewer/changement.js';
 
 const git = (d, ...args) => execFileSync('git', ['-C', d, '-c', 'user.name=essai', '-c', 'user.email=essai@example.invalid', '-c', 'commit.gpgsign=false', ...args], { stdio: 'ignore', windowsHide: true });
@@ -21,6 +21,25 @@ function projet(t, fichiers) {
   for (const [nom, contenu] of Object.entries(fichiers)) ecrire(nom, contenu);
   return { d, ecrire, retirer: (nom) => fs.rmSync(path.join(d, nom)) };
 }
+
+test('empreinte : racine vide, sous-dossier inaccessible et racine inaccessible sont distincts', (t) => {
+  const { d } = projet(t, {});
+  const vide = empreinte(d);
+  assert.match(vide, /^[0-9a-f]{16}$/);
+  assert.equal(vide, analyser(d, { cache: false }).analysis.fingerprint);
+  let interdit = path.join(d, 'prive');
+  fs.mkdirSync(interdit);
+  const lire = fs.readdirSync;
+  t.mock.method(fs, 'readdirSync', (chemin, ...args) => {
+    if (chemin === interdit) throw Object.assign(new Error(), { code: 'EACCES' });
+    return lire(chemin, ...args);
+  });
+  const partielle = empreinte(d);
+  assert.notEqual(partielle, vide);
+  assert.equal(partielle, analyser(d, { cache: false }).analysis.fingerprint);
+  interdit = d;
+  assert.throws(() => empreinte(d), ErreurDossier);
+});
 
 test('empreinte : celle du modèle, tant que rien ne bouge, cache écrit ou non', (t) => {
   const { d } = projet(t, { 'a.js': 'let a;\n', 'package.json': '{"name":"x"}' });

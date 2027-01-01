@@ -12,11 +12,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cle, modificationsSelonGit, modifiesSelonGit } from './git.js';
-import { lister, extraire } from './scan.js';
-import { lireConfig, correspond, ErreurLocalisee } from './config.js';
+import { lister, extraire, lireRacine } from './scan.js';
+import { lireConfig, correspond } from './config.js';
 import { construireModele } from './model.js';
 
-export class ErreurDossier extends ErreurLocalisee {}
+export { ErreurDossier } from './scan.js';
 
 const REGLAGE = '.waferscape.json';
 const DOSSIER_CACHE = '.waferscape-cache';
@@ -59,14 +59,12 @@ function ecrireCache(dossier, fichier, contenu) {
 // Ce que l'analyse et l'empreinte ont en commun : le réglage du projet et la liste de ses fichiers, sans les lire.
 function relever(dossier) {
   const racine = path.resolve(dossier);
-  let estDossier = false;
-  try { estDossier = fs.statSync(racine).isDirectory(); } catch { /* n'existe pas */ }
-  if (!estDossier) throw new ErreurDossier(`“${dossier}” is not a folder.`, `« ${dossier} » n'est pas un dossier.`);
+  const entrees = lireRacine(racine);
   // Daté avant d'être lu : un réglage changé entre les deux donne une empreinte périmée, jamais l'inverse.
   let reglage = null;
   try { const { size, mtimeMs } = fs.statSync(path.join(racine, REGLAGE)); reglage = { chemin: REGLAGE, taille: size, mtimeMs }; } catch { /* pas de réglage */ }
   const config = lireConfig(racine);
-  const { reglages, ...liste } = lister(racine, (c) => config.exclus.some((re) => correspond(c, re)), config);
+  const { reglages, ...liste } = lister(racine, (c) => config.exclus.some((re) => correspond(c, re)), config, entrees);
   return { racine, config, ...liste, reglages: reglage ? [reglage, ...reglages] : reglages };
 }
 
@@ -81,8 +79,9 @@ function modifiesDe(releve) {
 
 // Résume chemins, tailles, dates et état git de ce que la ville montre. Un fichier que git ignore, ou que
 // l'analyse n'utilise pas (un texte, une image), n'y entre pas.
-function empreinteDe({ fichiers, reglages }, modifies) {
+function empreinteDe({ fichiers, reglages, comptes }, modifies) {
   const h = crypto.createHash('sha256');
+  if (comptes.dossiersIllisibles) h.update(`dossiersIllisibles=${comptes.dossiersIllisibles}\n`);
   for (const f of [...reglages, ...fichiers]) h.update(`${f.chemin}\0${f.taille}\0${f.mtimeMs}\0${modifies.has(f.chemin) ? 1 : 0}\n`);
   return h.digest('hex').slice(0, 16);
 }

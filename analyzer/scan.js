@@ -18,6 +18,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { ErreurLocalisee } from './config.js';
 import { releverSql } from './sql.js';
 import { django, laravel, prisma } from './orm.js';
 import { cle, dossiersDe, gardesParGit } from './git.js';
@@ -84,23 +85,38 @@ function reconnue(signature, dossier, entrees, parent, visible) {
   });
 }
 
+export class ErreurDossier extends ErreurLocalisee {}
+
+// Ouvrir la racine avant sa configuration, sinon un refus peut être attribué à .waferscape.json.
+export function lireRacine(dossier) {
+  try { return fs.readdirSync(dossier, { withFileTypes: true }); }
+  catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') throw new ErreurDossier(`“${dossier}” is not a folder.`, `« ${dossier} » n'est pas un dossier.`);
+    throw new ErreurDossier(`Cannot read folder “${dossier}” (${e.code}).`, `Impossible de lire le dossier « ${dossier} » (${e.code}).`);
+  }
+}
+
 // Parcourt `racine` et rend les fichiers de code, en chemin relatif à barres obliques, triés par
 // ordre d'octets (deux analyses du même projet donnent le même modèle). Liens symboliques et
-// jonctions ne sont pas suivis ; un dossier illisible est sauté. Dans un dépôt git, ce que ses
-// .gitignore écartent est compté mais pas rendu (option gitignore à faux : tout est rendu) ; un dossier
+// jonctions ne sont pas suivis. Une racine illisible arrête l'analyse, un sous-dossier illisible est compté et sauté.
+// Dans un dépôt git, ce que ses .gitignore écartent est compté mais pas rendu (option gitignore à faux :
+// tout est rendu). Un dossier
 // où git ne garde aucun fichier n'est pas ouvert, il compte pour un dans `comptes.dossiersGit`.
 // `depots` : les dépôts git rencontrés, en dossiers relatifs finis par une barre ('' pour la racine).
 // `reglages` : les fichiers de réglage gardés, avec taille et date ; ils servent à l'empreinte du projet (analyze.js).
 // `comptes.nonLus` : { langage: fichiers } du code que la ville aurait montré si son langage était lu.
-export function lister(racine, exclus = () => false, { gitignore = true, includeLibraries = false } = {}) {
-  const fichiers = [], reglages = [], depots = [], comptes = { tiers: 0, bibliotheques: [], exclus: 0, compres: 0, gros: 0, limite: 0, gitignore: 0, dossiersGit: 0, nonLus: {} };
+export function lister(racine, exclus = () => false, { gitignore = true, includeLibraries = false } = {}, entreesRacine = lireRacine(racine)) {
+  const fichiers = [], reglages = [], depots = [], comptes = { tiers: 0, bibliotheques: [], exclus: 0, compres: 0, gros: 0, limite: 0, gitignore: 0, dossiersGit: 0, dossiersIllisibles: 0, nonLus: {} };
   // `garde` : null sans git, sinon { liste, dossiers, depuis } — les chemins du dépôt courant et les dossiers
   // qui les contiennent, relatifs à `depuis`.
   const depot = (absolu, rel) => { const liste = gardesParGit(absolu); if (liste) depots.push(rel); return liste && { liste, dossiers: dossiersDe(liste), depuis: rel.length }; };
   const estGarde = (garde, relatif) => !garde || garde.liste.has(cle(relatif.slice(garde.depuis)));
   const parcourir = (absolu, rel, garde, signature, parent) => {
-    let entrees;
-    try { entrees = fs.readdirSync(absolu, { withFileTypes: true }); } catch { return; }
+    let entrees = entreesRacine;
+    if (rel) {
+      try { entrees = fs.readdirSync(absolu, { withFileTypes: true }); }
+      catch { comptes.dossiersIllisibles++; return; }
+    }
     if (signature && reconnue(signature, absolu, entrees, parent, (chemin) => {
       const relatif = path.posix.join(rel, chemin);
       if (!garde) return true;

@@ -14,7 +14,7 @@ import { extraire, lister, EXTENSIONS } from '../analyzer/scan.js';
 import { classer } from '../analyzer/classer.js';
 import { releverSql, nomTable } from '../analyzer/sql.js';
 import { modificationsSelonGit } from '../analyzer/git.js';
-import { analyser } from '../analyzer/analyze.js';
+import { analyser, ErreurDossier } from '../analyzer/analyze.js';
 import { analysePour, construireModele } from '../analyzer/model.js';
 import { motif, correspond } from '../analyzer/config.js';
 import { layoutRadial } from '../viewer/layout.js';
@@ -461,6 +461,49 @@ test('Fichiers illisibles ou vides', () => {
   assert.deepEqual(extraire('js', 'const a = 1;\n'), { lang: 'js', lignes: 1, classes: 0, methodes: 0, fonctions: 0, tests: 0, branchements: 0, dom: 0, fetch: 0, evenements: 0, externes: 0, sql: 0, tables: [], fks: [], citations: [] });
 });
 
+test('Parcours : une racine inaccessible ne passe pas pour un dossier vide', (t) => {
+  const d = projet({});
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const { analysis } = analyser(d, { cache: false });
+  assert.match(analysis.empty, /aucun fichier à lire/);
+  assert.equal(analysis.limits, undefined);
+  const lire = fs.readdirSync;
+  t.mock.method(fs, 'readdirSync', (chemin, ...args) => {
+    if (chemin === d) throw Object.assign(new Error(), { code: 'EACCES' });
+    return lire(chemin, ...args);
+  });
+  assert.throws(() => analyser(d, { cache: false }), (e) => {
+    assert.ok(e instanceof ErreurDossier);
+    assert.equal(e.messages.fr, `Impossible de lire le dossier « ${d} » (EACCES).`);
+    assert.equal(e.messages.en, `Cannot read folder “${d}” (EACCES).`);
+    return true;
+  });
+});
+
+test('Parcours : seuls les sous-dossiers ouverts sans succès comptent comme inaccessibles', (t) => {
+  const d = projet({
+    '.waferscape.json': '{"exclude":["ecarte/"]}', 'ecarte/a.js': 'a', 'vendor/b.js': 'b',
+    'prive/c.js': 'c', 'src/d.js': 'const d = 1;',
+  });
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const lire = fs.readdirSync;
+  let bloquerSrc = false;
+  t.mock.method(fs, 'readdirSync', (chemin, ...args) => {
+    if (chemin !== d && (bloquerSrc || chemin !== path.join(d, 'src'))) throw Object.assign(new Error(), { code: 'EACCES' });
+    return lire(chemin, ...args);
+  });
+  const { analysis, elements } = analyser(d, { cache: false });
+  assert.deepEqual(elements.map((e) => e.path), ['src/d.js']);
+  assert.deepEqual(analysis.limits, ['1 dossier inaccessible.']);
+  assert.deepEqual(analysePour(analysis, 'en').limits, ['1 inaccessible folder.']);
+  bloquerSrc = true;
+  const partielle = analyser(d, { cache: false }).analysis;
+  assert.deepEqual(partielle.limits, ['2 dossiers inaccessibles.']);
+  assert.match(partielle.empty, /partie accessible/);
+  assert.deepEqual(analysePour(partielle, 'en').limits, ['2 inaccessible folders.']);
+  assert.match(analysePour(partielle, 'en').empty, /accessible part/);
+});
+
 test('Parcours : tiers, exclusions, compressés, ordre déterministe', () => {
   const d = projet({
     'src/z.js': 'a', 'src/a.ts': 'a', 'a.php': 'a', 'index.html': 'a', 'b.min.js': 'a', 'x.txt': 'a', 'lire.png': 'a',
@@ -470,7 +513,7 @@ test('Parcours : tiers, exclusions, compressés, ordre déterministe', () => {
   const { fichiers, comptes } = lister(d, (c) => c === 'src/a.ts' || c.startsWith('inde'));
   fs.rmSync(d, { recursive: true, force: true });
   assert.deepEqual(fichiers.map((f) => f.chemin), ['a.php', 'src/z.js']);
-  assert.deepEqual(comptes, { tiers: 4, bibliotheques: [], exclus: 2, compres: 1, gros: 1, limite: 0, gitignore: 0, dossiersGit: 0, nonLus: {} });
+  assert.deepEqual(comptes, { tiers: 4, bibliotheques: [], exclus: 2, compres: 1, gros: 1, limite: 0, gitignore: 0, dossiersGit: 0, dossiersIllisibles: 0, nonLus: {} });
   assert.ok(EXTENSIONS.vue && EXTENSIONS.svelte && EXTENSIONS.py && EXTENSIONS.sql);
 });
 
