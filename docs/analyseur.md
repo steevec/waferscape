@@ -563,7 +563,7 @@ Un fichier facultatif à la racine du projet analysé :
 
 | Clé | Effet | Défaut |
 |---|---|---|
-| `name` | nom affiché | `name` de `package.json`, `composer.json` ou `pyproject.toml`, sinon le nom du dossier |
+| `name` | nom affiché | Premier `name` non vide dans `package.json`, puis `composer.json`, puis `pyproject.toml` (section `[project]` puis `[tool.poetry]`). À défaut, le nom du dossier. |
 | `exclude` | chemins à ignorer | rien |
 | `maxLinks` | plafond de liens dessinés | `2000` |
 | `gitignore` | `false` : montrer aussi ce que le `.gitignore` écarte | `true` |

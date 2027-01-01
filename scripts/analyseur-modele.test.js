@@ -653,6 +653,35 @@ test('nom du projet : package.json, composer.json, pyproject.toml, puis le dossi
   assert.equal(analyser(racine).project.name, path.basename(racine), 'package.json illisible : nom du dossier');
 });
 
+test('nom du projet Python : [project] prime sur les outils et sur Poetry', (t) => {
+  const racine = projet(t, { 'main.py': '', 'pyproject.toml': '[tool.example]\nname = "outil"\n[project]\nname = "vrai"' });
+  assert.equal(analyser(racine).project.name, 'vrai');
+  ecrire(racine, { 'pyproject.toml': [
+    '[tool.poetry]', 'name = "ancien"', '  [project] # métadonnées', '# name = "ignoré"', "  name = 'vrai' # nom affiché",
+  ].join('\r\n') });
+  assert.equal(analyser(racine).project.name, 'vrai');
+});
+
+test('nom du projet Python : repli sur Poetry puis le dossier, jamais sur une source', (t) => {
+  const racine = projet(t, { 'main.py': '', 'pyproject.toml': '[project]\n[[tool.poetry.source]]\nname = "pypi"' });
+  assert.equal(analyser(racine).project.name, path.basename(racine));
+  ecrire(racine, { 'pyproject.toml': '[tool.poetry]\nname = "catalogue"' });
+  assert.equal(analyser(racine).project.name, 'catalogue');
+  ecrire(racine, { 'pyproject.toml': [
+    '[project]', 'description = """Exemple :', 'name = "exemple"', '"""', 'name = "  "',
+    '[project.scripts]', 'name = "commande"', '[tool.poetry]', 'name = "catalogue"',
+  ].join('\n') });
+  assert.equal(analyser(racine).project.name, 'catalogue');
+});
+
+test('nom du projet : les réglages et manifestes JSON priment sur pyproject.toml', (t) => {
+  const racine = projet(t, { 'main.py': '', 'pyproject.toml': '[project]\nname = "python"' });
+  for (const fichier of ['composer.json', 'package.json', '.waferscape.json']) {
+    ecrire(racine, { [fichier]: JSON.stringify({ name: fichier }) });
+    assert.equal(analyser(racine).project.name, fichier);
+  }
+});
+
 test('dossier absent : la cause est dite, sans pile d appels', () => {
   assert.throws(() => analyser(path.join(os.tmpdir(), 'waferscape-inexistant')), (err) => err instanceof ErreurDossier && /n'est pas un dossier\./.test(err.message));
 });

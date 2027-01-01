@@ -1,7 +1,7 @@
 // Waferscape — règlages d'analyse d'un projet : le fichier .waferscape.json à sa racine.
 //
 //   {
-//     "name": "Ma boutique",                       // nom affiché (sinon : package.json, composer.json, dossier)
+//     "name": "Ma boutique",                       // nom affiché (sinon : package.json, composer.json, pyproject.toml, dossier)
 //     "exclude": ["generated/**", "*.pb.go"],     // chemins à ignorer, avec * ** et ?
 //     "maxLinks": 4000,                            // plafond de liens dessinés (2 000 par défaut)
 //     "gitignore": false,                          // montrer aussi ce que le .gitignore écarte
@@ -74,14 +74,44 @@ export function correspond(chemin, re) {
   return false;
 }
 
-// Nom du projet : réglage, puis package.json ou composer.json, puis nom du dossier.
+// Dans pyproject.toml, une source de paquets ou un outil peut aussi avoir un « name ».
+// Chaque en-tête, y compris [[tool.poetry.source]], termine la section précédente.
+function nomPython(texte) {
+  let section, poetry, delimiteur;
+  for (const ligne of texte.split('\n')) {
+    const net = ligne.trim();
+    // Une description sur plusieurs lignes peut contenir un exemple de configuration.
+    if (delimiteur) {
+      if (net.includes(delimiteur)) delimiteur = undefined;
+      continue;
+    }
+    const bloc = /^[\w.-]+\s*=\s*("""|''')/.exec(net);
+    if (bloc) {
+      if (!net.includes(bloc[1], bloc[0].length)) delimiteur = bloc[1];
+      continue;
+    }
+    if (net.startsWith('[')) {
+      section = /^\[\s*(project|tool\s*\.\s*poetry)\s*\]\s*(?:#.*)?$/.exec(net)?.[1];
+      continue;
+    }
+    if (!section) continue;
+    const nom = /^name\s*=\s*(["'])(.*?)\1\s*(?:#.*)?$/.exec(net)?.[2].trim();
+    if (!nom) continue;
+    if (section === 'project') return nom;
+    poetry = nom;
+  }
+  return poetry;
+}
+
+// Nom du projet : réglage, puis manifestes JSON, puis pyproject.toml, puis nom du dossier.
 function nomDuProjet(racine, reglage) {
   if (reglage) return reglage;
-  for (const [fichier, cle] of [['package.json', 'name'], ['composer.json', 'name'], ['pyproject.toml', null]]) {
-    let texte;
-    try { texte = fs.readFileSync(path.join(racine, fichier), 'utf8'); } catch { continue; }
-    if (!cle) { const m = /^name\s*=\s*["']([^"']+)["']/m.exec(texte); if (m) return m[1]; continue; }
-    try { const p = JSON.parse(texte); if (typeof p[cle] === 'string' && p[cle].trim()) return p[cle].trim(); } catch { /* illisible : nom du dossier */ }
+  for (const fichier of ['package.json', 'composer.json', 'pyproject.toml']) {
+    try {
+      const texte = fs.readFileSync(path.join(racine, fichier), 'utf8');
+      const nom = fichier === 'pyproject.toml' ? nomPython(texte) : JSON.parse(texte).name;
+      if (typeof nom === 'string' && nom.trim()) return nom.trim();
+    } catch { /* manifeste absent ou illisible : essayer le suivant */ }
   }
   return path.basename(racine) || racine;
 }
