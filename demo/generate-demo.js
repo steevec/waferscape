@@ -54,20 +54,23 @@ export function generateDemo({ seed = 7 } = {}) {
     for (let i = 0; i < nComp; i++) {
       const c = skew();
       const kind = i === 0 ? 'page' : r() < 0.15 ? 'style' : 'component';
-      front.push(add({ name: `${m.name}-${kind}-${i}.${kind === 'style' ? 'css' : 'js'}`, path: `src/front/${m.name}/${kind}-${i}`, layer: 'front', module: m.name, kind, lines: Math.round(40 + c * 900), complexity: c, features: { functions: Math.round(2 + c * 30), dom: Math.round(c * 25), fetch: Math.round(c * 6), events: Math.round(c * 18) } }));
+      const name = `${m.name}-${kind}-${i}.${kind === 'style' ? 'css' : 'js'}`;
+      front.push(add({ name, path: `src/front/${m.name}/${name}`, layer: 'front', module: m.name, kind, lines: Math.round(40 + c * 900), complexity: c, features: { functions: Math.round(2 + c * 30), dom: Math.round(c * 25), fetch: Math.round(c * 6), events: Math.round(c * 18) } }));
     }
     const nSrv = Math.round(between(2, 6) * w);
     for (let i = 0; i < nSrv; i++) {
       const c = skew();
       const kind = i === 0 ? 'routes' : r() < 0.25 ? 'functions' : 'class';
-      server.push(add({ name: `${m.name[0].toUpperCase() + m.name.slice(1)}${kind === 'class' ? 'Service' + i : kind === 'routes' ? 'Routes' : 'Helpers' + i}.php`, path: `src/server/${m.name}/${kind}-${i}.php`, layer: 'server', module: m.name, kind, lines: Math.round(60 + c * 1400), complexity: c, features: { methods: Math.round(1 + c * 28), functions: kind === 'functions' ? Math.round(3 + c * 20) : 0, routes: kind === 'routes' ? Math.round(3 + c * 18) : 0, sql: Math.round(c * 8 * r()), externalCalls: Math.round(c * 3 * r()) } }));
+      const name = `${m.name[0].toUpperCase() + m.name.slice(1)}${kind === 'class' ? 'Service' + i : kind === 'routes' ? 'Routes' : 'Helpers' + i}.php`;
+      server.push(add({ name, path: `src/server/${m.name}/${name}`, layer: 'server', module: m.name, kind, lines: Math.round(60 + c * 1400), complexity: c, features: { methods: Math.round(1 + c * 28), functions: kind === 'functions' ? Math.round(3 + c * 20) : 0, routes: kind === 'routes' ? Math.round(3 + c * 18) : 0, sql: Math.round(c * 8 * r()), externalCalls: Math.round(c * 3 * r()) } }));
     }
     server[0].routes = adresses(m.name, server[0].features.routes);
     if (r() < 0.7) server.push(add({ name: `${m.name}.test.php`, path: `tests/${m.name}.test.php`, layer: 'server', module: m.name, kind: 'test', lines: Math.round(between(80, 500)), complexity: between(0.2, 0.8), features: { tests: Math.round(between(4, 40)) } }));
     const nData = Math.max(1, Math.round(between(1, 3) * w));
     for (let i = 0; i < nData; i++) {
       const c = skew();
-      data.push(add({ name: `${m.name[0].toUpperCase() + m.name.slice(1)}Repository${i || ''}.php`, path: `src/data/${m.name}/repo-${i}.php`, layer: 'data', module: m.name, kind: 'model', lines: Math.round(50 + c * 700), complexity: c, features: { methods: Math.round(2 + c * 20), sql: Math.round(2 + c * 25) } }));
+      const name = `${m.name[0].toUpperCase() + m.name.slice(1)}Repository${i || ''}.php`;
+      data.push(add({ name, path: `src/data/${m.name}/${name}`, layer: 'data', module: m.name, kind: 'model', lines: Math.round(50 + c * 700), complexity: c, features: { methods: Math.round(2 + c * 20), sql: Math.round(2 + c * 25) } }));
     }
     const nTab = Math.max(1, Math.round(between(1.5, 4.5) * w));
     // Tirage sans remise sur une copie par génération. Un seul tirage par nom pour garder la même ville.
@@ -100,7 +103,8 @@ export function generateDemo({ seed = 7 } = {}) {
   const rs = rng(seed + 2000);
   for (const m of MODULES) {
     const routes = elements.find((e) => e.layer === 'server' && e.module === m.name && e.kind === 'routes');
-    const s = add({ name: `${m.name[0].toUpperCase() + m.name.slice(1)}Config.php`, path: `src/server/${m.name}/config.php`, layer: 'server', module: m.name, kind: 'functions', lines: Math.round(30 + rs() * 150), complexity: rs() * 0.3, features: { functions: 0 } });
+    const name = `${m.name[0].toUpperCase() + m.name.slice(1)}Config.php`;
+    const s = add({ name, path: `src/server/${m.name}/${name}`, layer: 'server', module: m.name, kind: 'functions', lines: Math.round(30 + rs() * 150), complexity: rs() * 0.3, features: { functions: 0 } });
     links.push({ from: routes.id, to: s.id, kind: 'call' });
   }
   // Références relevées par lien (cadence des impulsions) : beaucoup de liens légers, quelques gros. Tirées

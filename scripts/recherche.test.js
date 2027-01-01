@@ -119,6 +119,19 @@ test('l’adresse d’un fichier d’un bâtiment regroupé mène à ce fichier'
   assert.ok(m.elements.find((b) => b.id === r.batiment).membres.some((x) => x.id === 'f7'));
 });
 
+test('chaque fichier de la démonstration a un chemin unique qui se termine par son nom et mène à sa fiche', () => {
+  for (const seed of [0, 1, 7, 20]) {
+    const m = generateDemo({ seed });
+    const fichiers = m.elements.filter((e) => e.kind !== 'table');
+    assert.equal(new Set(fichiers.map((e) => e.path)).size, fichiers.length);
+    const idx = indexer(m);
+    for (const e of fichiers) {
+      assert.equal(e.path.split('/').at(-1), e.name, e.path);
+      assert.equal(chercher(idx, e.path).resultats[0]?.id, e.id, e.path);
+    }
+  }
+});
+
 test('les tables de la démonstration ont des noms uniques, stables et recherchables sans numéro', () => {
   // Ces graines couvrent le nombre maximal de tables de chaque module.
   for (const seed of [0, 1, 3, 7, 10, 15, 20]) {
