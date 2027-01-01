@@ -878,11 +878,12 @@ function remplirFiche({ element: e, batiment, groupe, liens }, cherche) {
 
 const parId = new Map(model.elements.map((e) => [e.id, e])), parIdOrigine = new Map(model.origine?.elements.map((e) => [e.id, e]));
 // selection : bâtiment surligné ; ouvert : id de ce que décrit la fiche, lui ou un seul de ses fichiers.
-let selection = null, ouvert = null;
+let selection = null, ouvert = null, cadrageSuivi = false;
 function deselectionner() {
   if (!selection) return;
   noterVueQuittee(); noterFiche();
   surligner(selection.id, false); selection = ouvert = null; prioriser();
+  cadrageSuivi = false;
   fiche.hidden = true; fiche.replaceChildren();
   noterEtat();
 }
@@ -916,6 +917,7 @@ function cadrer(e = selection) {
   const poser = (d) => { boite.setFromObject(groupe); cadrerBoite(4.1, controls.maxDistance, d); degager(e); };
   const vue = choisirDirection(camera.position.clone().sub(controls.target).toArray(), (d) => { poser(d); return mesurer(); });
   poser(vue.direction);
+  cadrageSuivi = e === selection;
 }
 // Ce que la caméra voit du bâtiment, là où elle est : des segments partent de ses toits et de son cadre au sol
 // vers elle, et le relief des bâtiments traversés dit qui cache quoi. Les annexes, petites, ne comptent pas.
@@ -1017,17 +1019,21 @@ function nommerProches() {
     place.div.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
   }
 }
-// Fiche en bas d'écran (téléphone) : la vue glisse pour poser le bâtiment au milieu de ce qui reste visible,
-// entre la barre du haut et la fiche. Ni l'angle ni le zoom ne changent.
+// La vue glisse au milieu de la place libre, sans changer l'angle ni le zoom.
+// L'axe optique peut déjà être décalé à droite de la légende.
 const BARRE = 106;
 function degager(e) {
   const groupe = maillages.get(e.id)?.[0]?.parent;
-  if (!groupe || fiche.hidden || !ETROIT.matches) return;
+  if (!groupe || fiche.hidden) return;
   camera.updateMatrixWorld();
   boite.setFromObject(groupe).getCenter(centre).applyMatrix4(camera.matrixWorldInverse);
   const demi = -centre.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const voulu = 1 - (BARRE + fiche.offsetTop) / innerHeight;
-  direction.setFromMatrixColumn(camera.matrixWorld, 1).multiplyScalar(centre.y - voulu * demi);
+  const bord = fiche.getBoundingClientRect();
+  const x = ETROIT.matches ? innerWidth / 2 : (bordLegende() + bord.left) / 2;
+  const y = ETROIT.matches ? (BARRE + bord.top) / 2 : innerHeight / 2;
+  const axe = innerWidth / 2 - (camera.view?.offsetX ?? 0);
+  const pas = 2 * demi / innerHeight;
+  direction.set(centre.x - (x - axe) * pas, centre.y + (y - innerHeight / 2) * pas, 0).applyQuaternion(camera.quaternion);
   camera.position.add(direction); controls.target.add(direction);
   controls.update();
 }
@@ -1098,6 +1104,10 @@ function suivreDepart() {
   scene.fog.far = scene.fog.near + radius * 3;
   if (auDepart) vueEnsemble(); else decaler(decalage);
   redessiner();
+}
+function suivreCadrage() {
+  suivreDepart();
+  if (cadrageSuivi) cadrer();
 }
 
 // « Enregistrer l'image » (image.js) : la boucle dessine une image plus fine que l'écran, la copie avec les noms et
@@ -1344,7 +1354,8 @@ function appliquerAdresse() {
   choixNote = ouvert; // l'entrée existe déjà : la réécrire, ne pas en ajouter une
 }
 // Gestes, amorti et cadrages passent tous par controls.update(), qui émet « change » tant que la vue bouge.
-controls.addEventListener('change', () => { redessiner(); dernierGeste = performance.now(); });
+// Tout déplacement ultérieur (geste, vue d'ensemble, autre cadrage) arrête le suivi.
+controls.addEventListener('change', () => { cadrageSuivi = false; redessiner(); dernierGeste = performance.now(); });
 // Une autre adresse collée dans le même onglet ne recharge pas la page, Précédent et Suivant non plus ;
 // replaceState et pushState n'émettent pas cet événement. « popstate » passe avant lui : une écriture encore en
 // attente mettrait l'état que l'on quitte dans l'entrée où l'on arrive.
@@ -1373,11 +1384,11 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
   ajusterLegende();
-  suivreDepart(); // téléphone tourné, fenêtre rétrécie : le wafer tient toujours en entier
   camera.updateProjectionMatrix();
+  suivreCadrage();
 });
 
-legende.addEventListener('toggle', () => suivreDepart());
+legende.addEventListener('toggle', suivreCadrage);
 suivreDepart(); // la légende est remplie : sa largeur est connue
 
 // Ville statique : la carte d'ombre du soleil est calculée une seule fois, au premier rendu.
