@@ -34,6 +34,7 @@ const MODULES = [
 // Adresses d'un fichier de routes, autant que sa fiche en compte (21 au plus). Sans tirage : la ville d'une graine reste la même.
 const SUITES = ['', '/{id}', '/search', '/export', '/{id}/edit', '/{id}/history', '/stats', '/import', '/{id}/duplicate', '/{id}/archive', '/recent', '/{id}/comments', '/tags', '/{id}/files', '/settings', '/{id}/status', '/batch', '/{id}/share', '/drafts', '/{id}/notes', '/preview'];
 const adresses = (module, n) => SUITES.slice(0, n).map((s) => `/api/${module}${s}`);
+const majuscule = (s) => s[0].toUpperCase() + s.slice(1);
 
 export function generateDemo({ seed = 7 } = {}) {
   const r = rng(seed);
@@ -69,8 +70,7 @@ export function generateDemo({ seed = 7 } = {}) {
     const nData = Math.max(1, Math.round(between(1, 3) * w));
     for (let i = 0; i < nData; i++) {
       const c = skew();
-      const name = `${m.name[0].toUpperCase() + m.name.slice(1)}Repository${i || ''}.php`;
-      data.push(add({ name, path: `src/data/${m.name}/${name}`, layer: 'data', module: m.name, kind: 'model', lines: Math.round(50 + c * 700), complexity: c, features: { methods: Math.round(2 + c * 20), sql: Math.round(2 + c * 25) } }));
+      data.push(add({ layer: 'data', module: m.name, kind: 'model', lines: Math.round(50 + c * 700), complexity: c, features: { methods: Math.round(2 + c * 20), sql: Math.round(2 + c * 25) } }));
     }
     const nTab = Math.max(1, Math.round(between(1.5, 4.5) * w));
     // Tirage sans remise sur une copie par génération. Un seul tirage par nom pour garder la même ville.
@@ -87,7 +87,18 @@ export function generateDemo({ seed = 7 } = {}) {
     for (const f of front) if (r() < 0.6) links.push({ from: f.id, to: server[0].id, kind: 'http' });
     for (const s of server.slice(1)) if (s.kind !== 'test') links.push({ from: server[0].id, to: s.id, kind: 'call' });
     for (const s of server) if (s.kind === 'class' || s.kind === 'routes') links.push({ from: s.id, to: pick(data).id, kind: 'call' });
-    for (const d of data) for (const t of tables) if (r() < 0.55) links.push({ from: d.id, to: t.id, kind: 'sql' });
+    // Nommer après le tirage des liens, sans changer l'ordre ni le nombre des tirages.
+    const roles = new Map();
+    for (const d of data) {
+      const cibles = tables.filter(() => r() < 0.55);
+      for (const t of cibles) links.push({ from: d.id, to: t.id, kind: 'sql' });
+      const nomsCibles = cibles.map((t) => t.name.split('_').map(majuscule).join(''));
+      const role = nomsCibles.find((nom) => !roles.has(nom)) ?? nomsCibles[0] ?? majuscule(m.name) + 'NoTable';
+      const rang = (roles.get(role) ?? 0) + 1;
+      roles.set(role, rang);
+      d.name = `${role}${rang > 1 ? rang : ''}Repository.php`;
+      d.path = `src/data/${m.name}/${d.name}`;
+    }
     for (let i = 1; i < tables.length; i++) if (r() < 0.5) {
       links.push({ from: tables[i].id, to: tables[Math.floor(r() * i)].id, kind: 'fk' });
       tables[i].features.foreignKeys++;

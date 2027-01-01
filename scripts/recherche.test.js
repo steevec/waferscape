@@ -132,6 +132,34 @@ test('chaque fichier de la démonstration a un chemin unique qui se termine par 
   }
 });
 
+test('les dépôts de la démonstration se distinguent par les tables interrogées', () => {
+  for (const seed of [0, 1, 7, 20]) {
+    const m = generateDemo({ seed });
+    const depots = m.elements.filter((e) => e.kind === 'model');
+    assert.deepEqual(generateDemo({ seed }).elements.filter((e) => e.kind === 'model'), depots);
+    assert.equal(new Set(depots.map((e) => e.name)).size, depots.length);
+    const idx = indexer(m);
+    for (const d of depots) {
+      const tables = m.links.filter((l) => l.from === d.id && l.kind === 'sql')
+        .map((l) => m.elements.find((e) => e.id === l.to).name);
+      const role = d.name.match(/^([A-Za-z]+)\d*Repository\.php$/)?.[1];
+      assert.ok(role, d.name);
+      if (tables.length) {
+        const table = role.replace(/[A-Z]/g, '_$&').slice(1).toLowerCase();
+        assert.ok(tables.includes(table), d.name);
+      } else {
+        assert.equal(role, d.module[0].toUpperCase() + d.module.slice(1) + 'NoTable');
+      }
+      assert.equal(chercher(idx, d.name).resultats[0].id, d.id);
+    }
+    if (seed === 7) {
+      const catalogue = noms(chercher(idx, 'catalog repository'));
+      assert.equal(catalogue.length, 5);
+      for (const nom of catalogue) assert.match(nom, /^Catalog[A-Z][a-z]+Repository\.php$/);
+    }
+  }
+});
+
 test('les tables de la démonstration ont des noms uniques, stables et recherchables sans numéro', () => {
   // Ces graines couvrent le nombre maximal de tables de chaque module.
   for (const seed of [0, 1, 3, 7, 10, 15, 20]) {
