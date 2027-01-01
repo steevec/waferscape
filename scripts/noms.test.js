@@ -1,7 +1,7 @@
 // Noms des bâtiments proches (viewer/noms.js) : lesquels se montrent, où, et sans clignoter.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { NOMS_MAX, TAILLE, assezPres, choisirNoms, nomCourt, nommerLots } from '../viewer/noms.js';
+import { NOMS_MAX, TAILLE, assezPres, choisirNoms, nomCourt, nommerHomonymes, nommerLots } from '../viewer/noms.js';
 
 const ecran = { largeur: 1000, hauteur: 800 };
 const c = (id, x, y, plus = {}) => ({ id, x, y, l: 100, taille: 200, ...plus });
@@ -91,4 +91,32 @@ test('lot : jamais lu comme un seul fichier, jamais deux fois le même nom', () 
   const bornes = ['depot', 'file'];
   const noms = nommerLots([lot('file-audio', bornes, { id: 'a', module: 'file-audio' }), lot('file-ocr', bornes, { id: 'b', module: 'file-ocr' }), lot('file-ocr', bornes, { id: 'c', module: 'file-ocr' }), { id: 'seul', name: 'x.js' }]);
   assert.deepEqual([...noms], [['a', 'depot → file'], ['b', 'file-ocr · depot → file'], ['c', 'file-ocr · depot → file (2)']]);
+});
+
+const homonymes = (...chemins) => [...nommerHomonymes(chemins.map((path, id) => ({ id, name: path.split('/').pop(), path }))).values()];
+
+test('homonymes : le plus court dossier qui les sépare, et rien pour un nom unique', () => {
+  assert.deepEqual(homonymes('src/cycle/rendre.mjs', 'src/pluie/rendre.mjs', 'src/seul.mjs'), ['cycle/rendre.mjs', 'pluie/rendre.mjs']);
+  assert.deepEqual(homonymes('a/vue/index.js', 'b/vue/index.js', 'b/api/index.js'), ['a/vue/index.js', 'b/vue/index.js', 'api/index.js']);
+  assert.deepEqual(homonymes('index.js', 'src/index.js', 'lib/src/index.js'), ['./index.js', 'src/index.js', 'lib/src/index.js']);
+});
+
+test('homonymes : ni table, ni bâtiment regroupé, ni fichier sans chemin', () => {
+  const e = (id, plus) => ({ id, name: 'users', path: `${id}/users`, ...plus });
+  assert.equal(nommerHomonymes([e('a'), e('b', { kind: 'table' }), e('c', { membres: [{}, {}] }), e('d', { path: '' })]).size, 0);
+});
+
+test('homonymes : trop long, le dossier est coupé avant le nom et distingue encore', () => {
+  const long = 'customer-subscription-renewal-handler.php', court = nomCourt({ name: long });
+  for (const chemins of [
+    [`billing-service-europe/${long}`, `catalog-service-europe/${long}`],
+    [`service-europe-nord/${long}`, `service-europe-sud/${long}`],
+    [`alpha/un/dossier/profond/${long}`, `beta/un/dossier/profond/${long}`],
+  ]) {
+    const noms = homonymes(...chemins);
+    assert.equal(new Set(noms).size, 2, noms.join(' | '));
+    for (const n of noms) { assert.ok([...n].length <= 34, n); assert.ok(n.endsWith('/' + court), n); }
+  }
+  // Même début, même fin : le numéro les sépare encore.
+  assert.equal(new Set(homonymes(...['x', 'y'].map((m) => `service-${m}-europe/${long}`))).size, 2);
 });

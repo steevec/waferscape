@@ -24,6 +24,53 @@ export function nomCourt(e, max = NOM_MAX) {
   return lettres.slice(0, max - 1 - fin).join('').trimEnd() + '…' + lettres.slice(-fin).join('').trimStart();
 }
 
+// Fichiers qui portent le même nom : id → nom précédé du plus court dossier qui les sépare (« cycle/rendre.mjs »),
+// « ./ » à la racine. Un nom unique n'y est pas. Mesuré le 01/01/2027 : 77 fichiers sur 178 dans un même projet.
+// Ni table (son chemin est celui du schéma) ni bâtiment regroupé (nommerLots). Au-delà de NOM_LARGE, le dossier
+// est coupé, pas le nom ; on garde le bout qui distingue, et un numéro ne sert qu'en dernier recours.
+export function nommerHomonymes(elements) {
+  const groupes = new Map(), noms = new Map();
+  for (const e of elements) {
+    if (Array.isArray(e.membres) || e.kind === 'table' || !e.name || !e.path) continue;
+    const dossiers = String(e.path).split(/[\\/]+/).filter((s) => s && s !== '.').slice(0, -1);
+    if (!groupes.has(e.name)) groupes.set(e.name, []);
+    groupes.get(e.name).push({ e, dossiers });
+  }
+  for (const freres of groupes.values()) {
+    if (freres.length < 2) continue;
+    // Combien de frères finissent par les mêmes n dossiers : compté une fois, sans les comparer deux à deux.
+    const fin = (f, n) => f.dossiers.slice(-n).join('/'), comptes = new Map();
+    for (const f of freres) for (let n = 1; n <= f.dossiers.length; n++) comptes.set(fin(f, n), (comptes.get(fin(f, n)) || 0) + 1);
+    for (const f of freres) {
+      let n = 1;
+      while (n < f.dossiers.length && comptes.get(fin(f, n)) > 1) n++;
+      f.suite = f.dossiers.length ? f.dossiers.slice(-n) : ['.'];
+    }
+    const nom = nomCourt(freres[0].e), place = NOM_LARGE - [...nom].length - 1;
+    let choix;
+    for (const couper of [coupe, coupeDebut, (t, max) => nomCourt({ name: t }, max)]) {
+      choix = freres.map((f) => dossierCourt(f.suite, place, couper) + '/' + nom);
+      if (new Set(choix).size === choix.length) break;
+    }
+    const pris = new Set();
+    freres.forEach((f, k) => {
+      let unique = choix[k];
+      for (let i = 2; pris.has(unique); i++) unique = `${choix[k]} (${i})`;
+      pris.add(unique);
+      noms.set(f.e.id, unique);
+    });
+  }
+  return noms;
+}
+
+// Le premier dossier de la suite est celui qui distingue ; ceux du milieu se taisent avant lui.
+function dossierCourt(suite, place, couper) {
+  const entier = suite.join('/');
+  if ([...entier].length <= place) return entier;
+  const tient = [...suite[0]].length <= place - 2;
+  return suite.length > 1 && tient ? suite[0] + '/…' : couper(suite[0], place);
+}
+
 // Noms courts des bâtiments regroupés (dossier et bornes posés par regroupement.js), tous différents : id → nom.
 // Le nom complet reste dans la fiche. Une seule règle, « tête · premier → dernier » :
 //  - chaque borne est coupée entre deux mots et reçoit autant de mots que NOM_MAX le permet ; si un seul mot par
@@ -48,6 +95,7 @@ export function nommerLots(elements) {
 
 const simple = (t) => String(t || '').toLowerCase().replace(/^_+|_+$/g, '').replace(/s$/, '');
 const coupe = (t, n) => { const c = [...t]; return c.length <= n ? t : c.slice(0, n - 1).join('') + '…'; };
+const coupeDebut = (t, n) => { const c = [...t]; return c.length <= n ? t : '…' + c.slice(1 - n).join(''); };
 // Débuts possibles d'un nom, du plus court au nom entier, un mot de plus à chaque fois (tiret, point, espace, souligné
 // ou majuscule). Un mot d'une ou deux lettres ne finit pas un début : « cerveau-de » et « a » n'apprennent rien.
 function debuts(t) {
