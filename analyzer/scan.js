@@ -26,7 +26,7 @@ import {
 } from './texte.js';
 import { releverDesignesPython } from './chemins-python.js';
 import { sansCommentaires, vuesHtml, vuesPhp, vuesPython } from './gabarits.js';
-import { joindreRoute, lierNom, montagesExpress, routeursPython } from './routeurs.js';
+import { joindreRoute, lierNom, montagesExpress, prefixesJs, routesDecorateurs, routeursPython } from './routeurs.js';
 import { routesPhp } from './routes-php.js';
 import { attributsPhp } from './attributs-php.js';
 import { LANGAGES } from './langages/index.js';
@@ -389,8 +389,9 @@ const EXTERNES_JS = /\bhttps?:\/\/[^\s'"`<>)\\]+/g;
 const TESTS_JS = /(?<![\w$.])(?:it|test)(?:\.(?:skip|only|todo|concurrent|fails|sequential))*(\.each)?\s*\(/g;
 const COMPOSANT_JS = /\bdefineComponent\s*\(|\bVue\.(?:component|extend)\s*\(|\bcustomElements\.define\s*\(|\bReact\.createElement\s*\(|(?<![\w$.])createElement\s*\(/g;
 // Un client HTTP (axios, une encapsulation nommée api…) appelle les mêmes méthodes pour appeler une adresse : ce n'est pas une route déclarée.
-const ROUTES_JS = /(?:\b[\w$]+\.|@[\w$.]*\.)(?<!\b(?:axios|api|http|https|fetch|request|req|superagent|ky|got|ajax|client|resource)\.)(?:get|post|put|patch|delete|all|any|head|options)\s*\(\s*(['"`])(\/[^'"`\n]*)\1|\bpath\s*:\s*(['"`])(\/[^'"`\n]*)\3/g;
-const ROUTES_DECORATEUR = /@(?:[\w$]+\.)*(?:Get|Post|Put|Patch|Delete|Route)\s*\(\s*(['"`])(\/[^'"`\n]*)\1/g;
+const ROUTES_JS = /(?:(?<![\w$])([\w$]+)\s*|@[\w$.]*)\.(?:get|post|put|patch|delete|all|any|head|options|(route))\s*\(\s*(['"`])(\/[^'"`\n]*)\3|\bpath\s*:\s*(['"`])(\/[^'"`\n]*)\5/g;
+const CLIENT_JS = /^(?:axios|api|http|https|fetch|request|req|superagent|ky|got|ajax|client|resource)$/;
+const VERBE_EXPRESS = /\s*\)\s*\.\s*(?:get|post|put|patch|delete|all|head|options)\s*\(/y;
 // Verbe en premier (« routeur.ajouter('GET', '/x', … ) ») : routeurs maison et plusieurs bibliothèques. Le nom de la méthode est
 // libre ; ce qui la distingue d'un appel sortant (« xhr.open('GET', '/x') ») est ce qui suit l'adresse, et les noms des clients.
 const ROUTES_VERBE = /\.([\w$]{1,60})\s*\(\s*(?:(['"`])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|\*)\2|null)\s*,\s*(['"`])(\/[^'"`\n]*)\4\s*,(?!\s*(?:(?:true|false|null|undefined)\b|[)\d]))/g;
@@ -990,7 +991,7 @@ function extraireJs(texte, signaler, chemin = '') {
   const fermeture = fermetures(m), parentheseFermante = parentheses(m);
   const classes = [];
   for (const [pos, , nom, o] of entetes(m, /(?<![\w$.])(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/g)) {
-    classes.push([nom, o, fermeture(o)]);
+    classes.push([nom, o, fermeture(o), pos]);
     signaler?.(nom, pos, 'type');
   }
   // Une méthode est à la profondeur du corps de sa classe. Le fichier n'est lu qu'une fois par motif,
@@ -1044,18 +1045,25 @@ function extraireJs(texte, signaler, chemin = '') {
   const depuisRacine = releverDepuisRacine(code, m, a.positions, parentheseFermante, new Set(e.imports));
   montagesExpress(code, m, e);
   const chemins = new Set(), groupes = new Map(), autres = new Set();
+  const locaux = prefixesJs(code, m, prof, parentheseFermante);
+  const options = routesDecorateurs(code, m, prof, parentheseFermante, classes, autres);
   for (const r of code.matchAll(ROUTES_JS)) {
+    const [, nom, chaine, , chemin, , path] = r;
     const fin = r.index + r[0].length;
-    if (r[4] && (SORTANT_AVANT.test(code.slice(Math.max(0, r.index - 200), r.index)) || SORTANT_APRES.test(code.slice(fin, fin + 200)))) continue;
-    if (m[r.index] !== code[r.index]) continue;
-    chemins.add(r[2] ?? r[4]);
-    if (r[2] && !r[0].startsWith('@')) {
-      const nom = r[0].split('.', 1)[0];
-      if (!groupes.has(nom)) groupes.set(nom, { nom, chemins: [] });
-      groupes.get(nom).chemins.push(r[2]);
-    } else autres.add(r[2] ?? r[4]);
+    if (m[r.index] !== code[r.index] || options.has(r.index)) continue;
+    if (path && (SORTANT_AVANT.test(code.slice(Math.max(0, r.index - 200), r.index)) || SORTANT_APRES.test(code.slice(fin, fin + 200)))) continue;
+    const prefixe = locaux.get(nom);
+    if (!prefixe && CLIENT_JS.test(nom)) continue;
+    if (chaine) {
+      VERBE_EXPRESS.lastIndex = fin;
+      if (!nom || !VERBE_EXPRESS.test(code) || chemin.includes('${')) continue;
+    }
+    chemins.add(joindreRoute(prefixe, chemin ?? path));
+    if (nom) {
+      if (!groupes.has(nom)) groupes.set(nom, prefixe ? { nom, prefixe, chemins: [] } : { nom, chemins: [] });
+      groupes.get(nom).chemins.push(chemin);
+    } else autres.add(chemin ?? path);
   }
-  for (const r of code.matchAll(ROUTES_DECORATEUR)) autres.add(r[2]);
   releverRoutesVerbe(code, m, prof, fermeture, autres);
   const route = routeDuFichier(chemin, m, prof, fermeture);
   if (route) { e.routeFichier = route; autres.add(route.adresse); }

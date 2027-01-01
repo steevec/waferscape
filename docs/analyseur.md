@@ -411,9 +411,16 @@ Les liens HTTP, la recherche et la fiche utilisent l’adresse complète quand l
 - Flask utilise le `url_prefix` de `Blueprint`, sauf si `register_blueprint` en indique un autre, qui le remplace.
 - Express reconnaît `app.use('/clients', require('./routes/clients'))` et le même montage avec un nom importé
   par `import` ou `require`. Les routes `/` et `/:id` deviennent `/clients` et `/clients/:id`.
+  Une chaîne comme `router.route('/items').get(lire).post(creer)` déclare une seule adresse.
+- NestJS combine `@Controller('cats')` ou `@Controller({ path: 'cats' })` avec les décorateurs
+  `@Get`, `@Post`, `@Put`, `@Patch`, `@Delete` et `@All` de la classe. Ainsi, `@Get()` et `@Get(':id')`
+  donnent `/cats` et `/cats/:id`.
+- Koa et Hono utilisent le préfixe du routeur local. Avec `new Router({ prefix: '/v1' })`
+  ou `new Hono().basePath('/v1')`, la route `/x` devient `/v1/x`.
 
 Les montages directs entre fichiers sont résolus à partir des imports. Deux montages explicites donnent deux adresses.
-Pour ces trois frameworks, un préfixe calculé ou un import ambigu laisse le chemin local inchangé. Les montages en cascade ne sont pas suivis.
+Pour FastAPI, Flask, Express, Koa et Hono, un préfixe calculé ou un import ambigu laisse le chemin local inchangé.
+Les montages en cascade ne sont pas suivis.
 
 En PHP, Symfony peut préfixer une classe avec `#[Route('/admin')]`. Sur ses méthodes,
 `#[Route(path: 'pages')]` donne alors `/admin/pages` et `#[Route('')]` donne `/admin`.
@@ -645,6 +652,9 @@ express et ses 154 bâtiments sont prêts en 3 à 4 secondes, kanboard et ses 1 
 Sans carte graphique (rendu logiciel), kanboard mettait 108 secondes avant ce regroupement.
 
 ## Limites connues
+
+- **NestJS.** L’analyseur ne suit pas le préfixe global `app.setGlobalPrefix('api')`.
+  Sans contrôleur reconnu, seuls les chemins commençant par `/` sont retenus dans les décorateurs.
 
 - **Gabarits.** Seuls les noms écrits en clair dans les dossiers conventionnels sont résolus.
   Les noms calculés, les vues de paquets comme `notifications::email` et les dossiers configurés

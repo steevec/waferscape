@@ -314,6 +314,66 @@ app.use('/v3', clients);`,
   assert.deepEqual(liens, [...'abcd'].map((lettre) => 'public/' + lettre + '.html server/routes/users.js'));
 });
 
+test('cinq appels HTTP retrouvent les routes Express, NestJS, Koa et Hono', () => {
+  const { liens } = analyserRoutes({
+    'a.html': "<script>fetch('/items')</script>",
+    'b.html': "<script>fetch('/cats')</script>",
+    'c.html': "<script>fetch('/cats/42')</script>",
+    'd.html': "<script>fetch('/v1/x')</script>",
+    'e.html': "<script>fetch('/api/y')</script>",
+    'items.js': "router.route('/items').get(lire).post(creer)",
+    'cats.ts': "@Controller('cats') export class Cats { @Get() liste() {} @Get(':id') un() {} }",
+    'koa.js': "const router = new Router({ prefix: '/v1' }); router.get('/x', f)",
+    'hono.ts': "const app = new Hono().basePath('/api'); app.get('/y', f)",
+  });
+  assert.deepEqual(liens, ['a.html items.js', 'b.html cats.ts', 'c.html cats.ts', 'd.html koa.js', 'e.html hono.ts']);
+});
+
+test('Express monte les chaînes de verbes et ignore les simples appels à route', () => {
+  const { elements } = analyserRoutes({
+    'main.js': "app.use('/v1', require('./items'))",
+    'items.js': `router
+      .route('/')
+      .post(creer).get(lire);
+      router.route('/:id').delete(retirer);
+      router.route('/seul'); router.route('/autre').handler(f);
+      client.route('/sortant').get(f);
+      const exemple = "router.route('/texte').get(f)";
+      module.exports = router;`,
+  });
+  assert.deepEqual(elements.find((e) => e.path === 'items.js').routes, ['/v1', '/v1/:id']);
+});
+
+test('NestJS limite chaque préfixe aux méthodes de la classe décorée', () => {
+  assert.equal(routes(`
+    @Controller({ version: '1', path: '/admin/' })
+    @UseGuards(Auth) export class Admin {
+      @Post('') creer() {}
+      @Put('/a') modifier() {}
+      @Patch('b') corriger() {}
+      @Delete() retirer() {}
+      @All('*') reste() {}
+      @Get(variable) calcul() {}
+    }
+    @Controller({ path: '/vide' }) class Vide {}
+    @Controller() class Base { @Get('etat') etat() {} }
+    class Autre { @Get('ignore') a() {} @Get() b() {} @Get('/public') c() {} }
+    const exemple = "@Get('/texte')";
+  `), '/admin /admin/a /admin/b /admin/* /etat /public');
+});
+
+test('Koa et Hono isolent les routeurs et laissent les préfixes calculés de côté', () => {
+  assert.equal(routes(`
+    const a = new Router({ options: { prefix: '/non' }, prefix: '/a/' });
+    const api = new Hono().basePath('/b');
+    const c = new Router({ prefix: '/c' + version });
+    const d = new Hono().basePath(base);
+    const e = new Hono().basePath(\`/e/\${version}\`);
+    a.get('/', h); api.post('/x', h); c.get('/y', h); d.get('/z', h); e.get('/w', h);
+    autre.get('/local', h);
+  `), '/a /b/x /y /z /w /local');
+});
+
 test('un préfixe calculé ou un import ambigu ne remplace pas les chemins locaux', () => {
   const { elements } = analyserRoutes({
     'main.py': `import a as vues

@@ -12,6 +12,7 @@
 
 ### Analysis
 
+- HTTP links now follow NestJS controller routes, Express `router.route()` chains, and literal Koa `prefix` and Hono `basePath` values.
 - The analyzer reads Symfony routes with class prefixes and Doctrine tables, columns and foreign keys from PHP 8 attributes.
 - Laravel routes now include paths without a leading slash, resource collections and items, and literal prefixes from nested groups and explicit `base_path` mounts. Slim groups also contribute their path prefixes.
 - Laravel, Django and Flask code now links to the templates it renders. Blade, Django and Jinja templates also link to the layouts and partials they use.

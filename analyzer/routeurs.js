@@ -55,6 +55,100 @@ export function routeursPython(code, m, noms, e) {
   return locaux;
 }
 
+// Un chemin littéral complet : ni concaténation, ni interpolation dans un gabarit.
+function cheminJs(valeur) {
+  const r = /^\s*(['"`])([^'"`\\\n]*)\1\s*(?:,\s*)?$/.exec(valeur);
+  if (!r || (r[1] === '`' && r[2].includes('${'))) return null;
+  return r[2].startsWith('/') ? r[2] : '/' + r[2];
+}
+
+// Comme pour Fastify, borner la lecture des options même si les appels sont imbriqués.
+function optionRoute(code, m, prof, debut, fin, cle, ignorer) {
+  const limite = Math.min(fin, debut + 4000);
+  for (const r of m.slice(debut, limite).matchAll(/\b(prefix|path)\s*:/g)) {
+    const i = debut + r.index;
+    if (r[1] !== cle || prof[i] !== prof[debut]) continue;
+    // Le path du contrôleur n'est pas à lui seul une déclaration de route.
+    ignorer?.add(i);
+    const valeur = /^\s*(['"`])[^'"`\\\n]*\1\s*(?=[,}])/.exec(code.slice(i + r[0].length, limite));
+    return valeur && cheminJs(valeur[0]);
+  }
+  return null;
+}
+
+export function prefixesJs(code, m, prof, fermer) {
+  const locaux = new Map();
+  const creation = /\b(?:const|let|var)\s+([\w$]+)\s*=\s*new\s+(Router|Hono)\s*\(/g;
+  const base = /\s*\.basePath\s*\(/y;
+  for (const r of m.matchAll(creation)) {
+    const debut = r.index + r[0].length, fin = fermer(debut - 1);
+    if (fin < 0) continue;
+    let prefixe = null;
+    if (r[2] === 'Router') {
+      const objet = /^\s*\{/.exec(m.slice(debut, fin));
+      if (objet) prefixe = optionRoute(code, m, prof, debut + objet[0].length, fin, 'prefix');
+    } else {
+      base.lastIndex = fin + 1;
+      if (base.test(m)) {
+        const finBase = fermer(base.lastIndex - 1);
+        if (finBase >= 0) prefixe = cheminJs(code.slice(base.lastIndex, finBase));
+      }
+    }
+    // Un homonyme dans une autre portée rend le préfixe incertain.
+    locaux.set(r[1], locaux.has(r[1]) ? null : prefixe);
+  }
+  return locaux;
+}
+
+export function routesDecorateurs(code, m, prof, fermer, classes, chemins) {
+  const ignorer = new Set();
+  if (!m.includes('@')) return ignorer;
+  const controleurs = new Map();
+  const suivant = /\s*(?:@((?:[\w$]+\.)*[\w$]+)\s*\(|(?:export\s+(?:default\s+)?)?(?=(?:abstract\s+)?class\b))/y;
+  for (const r of m.matchAll(/@(?:[\w$]+\.)*Controller\s*\(/g)) {
+    const debut = r.index + r[0].length, fin = fermer(debut - 1);
+    if (fin < 0) continue;
+    const args = code.slice(debut, fin), objet = /^\s*\{/.exec(args);
+    const prefixe = objet ? optionRoute(code, m, prof, debut + objet[0].length, fin, 'path', ignorer)
+      : args.trim() ? cheminJs(args) : '/';
+    if (!prefixe) continue;
+    // Sauter les autres décorateurs de classe avec les parenthèses déjà appariées.
+    suivant.lastIndex = fin + 1;
+    let suite;
+    while ((suite = suivant.exec(m))) {
+      if (!suite[1]) {
+        controleurs.set(suivant.lastIndex, prefixe);
+        break;
+      }
+      if (/(?:^|\.)Controller$/.test(suite[1])) break;
+      const f = fermer(suivant.lastIndex - 1);
+      if (f < 0) break;
+      suivant.lastIndex = f + 1;
+    }
+  }
+  // Même parcours par profondeur que pour le comptage des méthodes dans scan.js.
+  const parNiveau = new Map();
+  let k = 0;
+  for (const r of m.matchAll(/@(?:[\w$]+\.)*(Get|Post|Put|Patch|Delete|All|Route)\s*\(/g)) {
+    while (k < classes.length && classes[k][1] < r.index) {
+      const [, o, fin, pos] = classes[k++];
+      parNiveau.set(prof[o], { fin, prefixe: controleurs.get(pos) });
+    }
+    const classe = parNiveau.get(prof[r.index]);
+    const debut = r.index + r[0].length, fin = fermer(debut - 1);
+    if (fin < 0) continue;
+    const args = code.slice(debut, fin);
+    if (classe?.prefixe && r.index < classe.fin && r[1] !== 'Route') {
+      const chemin = args.trim() ? cheminJs(args) : '/';
+      if (chemin) chemins.add(joindreRoute(classe.prefixe, chemin));
+    } else if (r[1] !== 'All') {
+      const chemin = /^\s*(['"`])(\/[^'"`\n]*)\1/.exec(args)?.[2];
+      if (chemin) chemins.add(chemin);
+    }
+  }
+  return ignorer;
+}
+
 export function montagesExpress(code, m, e) {
   if (!/\.use\s*\(/.test(m)) return;
   const noms = new Map();
