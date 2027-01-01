@@ -109,6 +109,8 @@
   #fiche .voir:hover, #fiche .voir:focus-visible { background:#ffffff; }
   /* Recherche par nom (viewer/main.js, recherche.js) : résultats construits nœud par nœud. */
   #recherche { position:fixed; left:50%; top:16px; transform:translateX(-50%); width:min(380px, calc(100% - 44px)); font-size:12px; color:#dfe6ee; }
+  /* La liste peut recouvrir la fiche : remonter tout le bloc, qui crée son propre contexte d'empilement. */
+  #recherche:has(#resultats:not([hidden])) { z-index:1; }
   #champ { box-sizing:border-box; width:100%; padding:7px 12px; font:inherit; font-size:13px; color:inherit; background:rgba(30,36,44,.72); backdrop-filter:blur(8px); border:1px solid rgba(120,170,220,.25); border-radius:999px; outline:none; box-shadow:0 6px 24px rgba(0,0,0,.25); }
   #champ::placeholder { color:#7a838e; }
   #champ:focus { border-color:rgba(143,201,255,.7); background:rgba(30,36,44,.86); }
